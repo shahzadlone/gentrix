@@ -132,15 +132,23 @@ public:
         auto *cancel = new QPushButton("Cancel");
         cancel->setDefault(true);
         buttons->addWidget(cancel);
-        confirm->setAutoDefault(false);
+        stay->setObjectName("moveOnly");
+        stay->setToolTip("Do not follow the moved pane. If it had focus, choose where to type next.");
         confirm->setObjectName("moveApply");
-        buttons->addWidget(confirm);
-        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        activation.bind(confirm, [this, apply = std::move(apply)] {
+        confirm->setToolTip("Focus this pane after confirming its new location. Never take input from another viewer.");
+        const auto submit = [this, apply = std::move(apply)](bool follow) {
             auto change = std::move(approved);
+            change.follow = follow;
             auto *stage = this->split.anchor.isEmpty() ? nullptr : qobject_cast<QDialog *>(parentWidget());
             if (acceptLayer(this, stage)) apply(std::move(change));
-        });
+        };
+        for (auto *action : {stay, confirm}) {
+            action->setAutoDefault(false);
+            action->setAccessibleDescription(action->toolTip());
+            buttons->addWidget(action);
+            activation.bind(action, [submit, follow = action == confirm] { submit(follow); });
+        }
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(destination, &QComboBox::currentIndexChanged, this, &MoveDialog::choose);
         for (auto *combo : {anchor, side})
             connect(combo, &QComboBox::currentIndexChanged, this, &MoveDialog::review);
@@ -182,6 +190,7 @@ private:
         ++generation;
         delay.stop();
         approved = {};
+        stay->setEnabled(false);
         confirm->setEnabled(false);
         left->clear();
         right->clear();
@@ -225,9 +234,11 @@ private:
             else if (!split.anchor.isEmpty())
                 text += QString("\nTile %1 at %2% in this window, subject to minimum sizes.").arg(split.side).arg(split.percent);
             text += "\nSame job, folder and input owner. No restart. All windows see the new layout.";
+            text += "\nMove only keeps focus here. If the focused pane moves, choose where to type next.";
             status->setText(text);
             copy->verified(read);
             paths->verified(source, src, target, dest);
+            stay->setEnabled(true);
             confirm->setEnabled(true);
             // The verified destination and retirement warning can wrap over
             // several lines. Don't squeeze them into the preflight label.
@@ -286,7 +297,7 @@ private:
     QJsonObject target;
     QComboBox *destination = new QComboBox, *anchor = new QComboBox, *side = new QComboBox;
     QLabel *left = new QLabel, *right = new QLabel, *status = new QLabel;
-    QPushButton *confirm = new QPushButton("Move pane");
+    QPushButton *stay = new QPushButton("Move only"), *confirm = new QPushButton("Move and follow");
     ButtonActivation activation{this};
     LayoutPreview *copy = new LayoutPreview(activation);
     PanePaths *paths = new PanePaths(this, activation, pane);

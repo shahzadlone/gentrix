@@ -3171,7 +3171,32 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(self.cli('capture', survivor), '')
         self.assertEqual(self.cli('capture', anchor), '')
 
+    def test_move_only_retires_an_empty_source_without_sending_input_to_the_promoted_tab(self):
+        moving = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--move-only', moving, other], env=env, cwd=self.root,
+               timeout=25, check=True)
+        after = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(after['tasks'], before['tasks'])
+        self.assertEqual(int(after['revision']), int(before['revision']) + 2)
+        remaining, = after['tabs']
+        self.assertEqual(remaining['id'], before['tabs'][1]['id'])
+        self.assertEqual(remaining['splits'][0]['target'], before['tabs'][0]['root'])
+        for pane, text in ((moving, 'source'), (other, 'selected')):
+            self.assertEqual(self.cli('capture', pane), text)
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
+    def test_move_only_keeps_the_anchor_and_the_reviewed_share_and_float(self):
+        self.split_existing(True)
+
     def test_split_existing_filters_and_seats_the_reviewed_peer_without_launching(self):
+        self.split_existing(False)
+
+    def split_existing(self, stay):
         first = self.cli('open', '--', '/bin/cat')
         anchor = self.cli('split', first, 'below', '1', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')
@@ -3193,7 +3218,7 @@ with open('typed', 'wb', buffering=0) as record:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-existing', *panes],
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-existing', *panes, *(['stay'] if stay else [])],
                cwd=self.root, env=env, timeout=35, check=True)
         after = json.loads(self.cli('tabs'))['layout']
         self.assertEqual(after['tasks'], initial['tasks'])
@@ -3202,7 +3227,7 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual([(b['anchor'], b['side'], b['target']['pane']) for b in after['tabs'][0]['splits']],
                          [(first, 'below', anchor), (anchor, 'left', moving), (first, 'right', other)])
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
-        for old, text in zip(before, ('', 'local', '', 'peer-moved', '')):
+        for old, text in zip(before, ('', 'local-kept' if stay else 'local', '', 'peer-moved', '')):
             pane = old['target']['pane']
             new = self.status(pane)
             self.assertEqual((new['target'], new['pid']), (old['target'], old['pid']))
@@ -3234,6 +3259,9 @@ with open('typed', 'wb', buffering=0) as record:
         self.assertEqual(live['grants']['writer']['generation'], '1')
         self.assertEqual(self.cli('capture', moving), 'draft-after' if mode == 'lost' else 'draft')
         self.assertEqual(self.cli('capture', first), 'newer' if mode == 'input' else '')
+
+    def test_lost_move_only_receipt_keeps_the_keyboard_off_the_promoted_sibling(self):
+        self.lost_transfer('stay')
 
     def test_lost_pane_move_follows_only_the_original_receipt(self):
         self.lost_transfer('lost')

@@ -7,6 +7,7 @@
 struct PaneTransfer {
     QJsonObject request, after;
     QStringList args;
+    bool follow = false; // Window-local only; never part of the shared request.
     bool accepted(const QJsonObject &receipt) const;
     bool matches(const QJsonObject &layout) const;
 };

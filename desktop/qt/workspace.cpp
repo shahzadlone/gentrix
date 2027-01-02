@@ -247,6 +247,12 @@ struct PaneLink final : QObject {
 };
 using PaneLinks = QHash<QString, PaneLink *>;
 
+// Local geometry can be approved without a request for focus or input.
+struct Arrival {
+    SplitPlan split;
+    QString pane;
+};
+
 class Page final : public QWidget {
 public:
     Page(QWidget *parent, const QString &windowId, InputFence &fence, bool readOnly, const QJsonObject &tab, bool claimRoot, bool cold,
@@ -867,8 +873,9 @@ public:
     }
 
     void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
-                    bool claimAll, const QString &claimPane, const SplitPlan &plan, bool cold, const QJsonArray &remembered)
+                    bool claimAll, const QString &claimPane, const Arrival &arrival, bool cold, const QJsonArray &remembered)
     {
+        const auto &plan = arrival.split;
         detailed = detailedMaps;
         if (tab["revision"] != revision)
             for (auto *link : std::as_const(links))
@@ -895,9 +902,9 @@ public:
         }
         // A local placement belongs only to the exact incoming branch. A
         // delayed or superseded response renders the keeper's ordinary tree.
-        const auto placed = [&plan, &claimPane](const QJsonObject &branch) {
+        const auto placed = [&plan, &arrival](const QJsonObject &branch) {
             return !plan.anchor.isEmpty() && branch["anchor"] == plan.anchor && branch["side"] == plan.side &&
-                   paneId(branch["target"]) == claimPane;
+                   paneId(branch["target"]) == arrival.pane;
         };
         const bool window = plan.floating && !rewrite && old.size() + 1 == branches.size() && placed(branches.last().toObject());
         // A split can arrive while a modal is closing or another window
@@ -1007,7 +1014,7 @@ public:
                 explicitZoom = false;
                 // Split explicitly seats the incoming pane here. A normal tab
                 // transfer and every other window retain their private state.
-                auto *link = links.value(claimPane);
+                auto *link = links.value(arrival.pane);
                 link->bounds = {};
                 link->minimized = false;
             } else if (weights.isEmpty() || !weights[0] || !weights[1])
@@ -1057,7 +1064,7 @@ public:
                 // docking a first split can restore the divider at minimum size.
                 box->activate();
                 rememberSizes();
-                lift(leaves.value(claimPane));
+                lift(leaves.value(arrival.pane));
             }
             measureVisible();
             if (!canZoom())
@@ -3510,7 +3517,7 @@ private:
         }
         // A dismissed picker may deliver its old deactivation after the
         // launch starts. Fence an actual switch away, not that teardown.
-        if (busy && awaitingShell && (type == QEvent::Hide || type == QEvent::WindowActivate)) {
+        if (busy && awaitingPlacement && (type == QEvent::Hide || type == QEvent::WindowActivate)) {
             const auto *other = qobject_cast<QWidget *>(object);
             if (type == QEvent::Hide ? object == pages->window() :
                 other && other->isWindow() && other->isVisible() && other != pages->window() &&
@@ -4327,7 +4334,7 @@ private:
         const bool initial = args.first() == "desk" && args.value(2) == "--remember";
         const bool allocating = args.first() == "allocate";
         browsingAllowed = automatic || navigation || allocating || !launch.result.isEmpty();
-        awaitingShell = initial || allocating || !launch.result.isEmpty() || args.first() == "recovery-shell";
+        awaitingPlacement = initial || allocating || !launch.result.isEmpty() || args.first() == "recovery-shell" || transfer;
         auto *proc = new QProcess(this);
         if (navigation) navigationRead = proc;
         controls();
@@ -4587,8 +4594,15 @@ private:
                 notice->setText("Move recorded. Check current tab placement in the desk and the receipt in Operations.");
                 notice->show();
             }
-            const auto chosen = (request.isEmpty() ? follow : reflect) ? pane : QString();
-            present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, launch.split);
+            const auto placed = (request.isEmpty() ? follow : reflect) ? pane : QString();
+            const bool stay = transfer && !transfer->follow;
+            const bool pause = stay && follow && active() && active()->current == pane;
+            // A disappearing source tab can promote a neighboring page.
+            // Neither that page nor its new root inherits the next key.
+            if (pause) pages->setFocus();
+            const auto chosen = stay ? QString() : placed;
+            present(snapshot, chosen, follow && receipt.recovering ? receipt.tab() : QString(), entering, {launch.split, placed});
+            if (pause) pages->setFocus();
             if (guide && args[0] == "desk" && active() && active()->isVisible() && !storageBlocked &&
                 !data.contains("interrupted") && !data.contains("recoveryFocus") && !data["directory"].isObject() &&
                 !interacting() && (startup ? reflect && active()->current == pane : follow))
@@ -4602,9 +4616,12 @@ private:
                         allocate({"--cwd", folder["source"].toString(), "--review", folder["review"].toString()});
                 });
             }
-            if (transfer)
-                addNotice((follow ? QString("Pane moved · ") : QString("Pane move recorded. Check its current location · ")) +
-                          "Operation " + transfer->request["operation"].toString());
+            if (transfer) {
+                const QString message = !follow ? "Pane move recorded. Check its current location" :
+                    pause ? "Pane moved · Input paused here. Select a pane or press F6" :
+                    stay ? "Pane moved · Focus unchanged" : "Pane moved";
+                addNotice(message + " · Operation " + transfer->request["operation"].toString());
+            }
             if (lifecycle && follow) {
                 pages->window()->layout()->activate();
                 if (receipt.recovering && active() && active()->id == receipt.tab())
@@ -4639,10 +4656,10 @@ private:
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
     }
     void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering,
-                 const SplitPlan &plan = {})
+                 const Arrival &arrival = {})
     {
         const bool first = !ready;
-        render(data, select, recovered, entering, plan);
+        render(data, select, recovered, entering, arrival);
         if (first || entering || !select.isEmpty())
             remember();
         controls();
@@ -4696,7 +4713,7 @@ private:
     }
 
     void render(const QJsonObject &data, const QString &select, const QString &recovered, bool entering,
-                const SplitPlan &plan)
+                const Arrival &arrival)
     {
         QScopedValueRollback guard(presenting, true);
         const bool first = !ready;
@@ -4861,7 +4878,7 @@ private:
             }
             const bool revised = !page->revision.isEmpty() && tab["revision"] != page->revision;
             const auto remembered = id == restored.tab ? focus["dividers"].toObject()["pairs"].toArray() : QJsonArray{};
-            page->updateTree(tab, bindings, detailed, claimAll, select, plan, cold, remembered);
+            page->updateTree(tab, bindings, detailed, claimAll, select, arrival, cold, remembered);
             if (revised) strip.revised(page->button);
             if (id == recovered) {
                 page->requestWriters();
@@ -5020,7 +5037,7 @@ private:
     LaunchProgress progress;
     QByteArray launchErrors;
     QString launchWarning;
-    bool passiveStartup = false, awaitingShell = false;
+    bool passiveStartup = false, awaitingPlacement = false;
     QTimer swipeIdle;
     QPointer<QPushButton> armed;
     const QPointingDevice *swipeDevice = nullptr;

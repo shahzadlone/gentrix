@@ -404,6 +404,7 @@ private slots:
 
     void splitExisting()
     {
+        const bool stay = panes.size() == 6;
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
         const QSize wide(1580, 940);
@@ -535,7 +536,7 @@ private slots:
             QVERIFY(review && review->objectName() == "transferDialog");
             auto *placement = review->parentWidget();
             QVERIFY(placement && placement->objectName() == "splitPlacement");
-            auto *confirm = review->findChild<QPushButton *>("moveApply");
+            auto *confirm = review->findChild<QPushButton *>(stay ? "moveOnly" : "moveApply");
             QTRY_VERIFY(confirm->isEnabled());
             replaceReview(desk.get(), confirm, closeStage ? placement : review, "move-pane");
             if (!closeStage) {
@@ -564,11 +565,18 @@ private slots:
         terminal->setFocus();
         stage();
         review = QApplication::activeModalWidget();
-        apply = review->findChild<QPushButton *>("moveApply");
+        apply = review->findChild<QPushButton *>(stay ? "moveOnly" : "moveApply");
         QTRY_VERIFY(apply->isEnabled());
         apply->click();
         activate();
-        QTRY_VERIFY(to->isAncestorOf(moving) && remote->hasFocus() && first->isVisible() && terminal->isVisible());
+        QTRY_VERIFY(to->isAncestorOf(moving) && first->isVisible() && terminal->isVisible());
+        QTRY_VERIFY((stay ? terminal : remote)->hasFocus());
+        if (stay) {
+            QVERIFY(notice->text().contains("Focus unchanged"));
+            QTest::keyClicks(QApplication::focusWidget(), "-kept");
+            QTRY_COMPARE(terminal->document()->firstBlock().text(), "local-kept");
+            remote->setFocus();
+        }
         QCOMPARE(remote->textCursor().selectedText(), "r");
         auto *pair = qobject_cast<QSplitter *>(moving->parentWidget());
         QVERIFY(pair && pair->widget(0) == moving && pair->widget(1) == anchor);
@@ -595,7 +603,7 @@ private slots:
         pickTool(panes[2], "Move pane");
         dialog->findChild<QPushButton *>("splitOpen")->click();
         review = QApplication::activeModalWidget();
-        apply = review->findChild<QPushButton *>("moveApply");
+        apply = review->findChild<QPushButton *>(stay ? "moveOnly" : "moveApply");
         QTRY_VERIFY(apply->isEnabled());
         QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
         QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("Float here · Shared tile right"));
@@ -604,12 +612,12 @@ private slots:
         apply->click();
         activate();
         QTRY_VERIFY(to->isAncestorOf(peer) && peer->parentWidget()->objectName() == "paneFloat");
-        QTRY_VERIFY(peer->focusProxy()->hasFocus());
+        QTRY_VERIFY((stay ? first : peer)->focusProxy()->hasFocus());
         peer->parentWidget()->findChild<QToolButton *>("floatDock")->click();
         QTRY_VERIFY(peer->parentWidget() == first->parentWidget());
         QCOMPARE(tabs->findChildren<QPushButton *>().size(), 3);
         QCOMPARE(pair->sizes(), shares);
-        QCOMPARE(terminal->document()->firstBlock().text(), "local");
+        QCOMPARE(terminal->document()->firstBlock().text(), stay ? "local-kept" : "local");
         QTRY_VERIFY(place->isEnabled());
         place->click();
         dialog = QApplication::activeModalWidget();
@@ -621,6 +629,56 @@ private slots:
         QVERIFY(!picker->findChild<QPushButton *>("toolOpen")->isEnabled());
         desk->resize(590, 420);
         QTRY_VERIFY(!QApplication::activeModalWidget());
+    }
+
+    void retireWithoutFollowing()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1360, 700);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *stack = desk->findChild<QStackedWidget *>();
+        QTRY_COMPARE(stack->count(), 2);
+        auto *moving = desk->findChild<QWidget *>(panes[1]);
+        auto *original = moving->findChild<QPlainTextEdit *>();
+        auto *next = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(original->hasFocus() && original->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(next->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(original, "source");
+        QTRY_COMPARE(original->document()->firstBlock().text(), "source");
+        moving->findChild<QAction *>("moveFromPane")->trigger();
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review && QTest::qWaitForWindowActive(review));
+        auto *stay = review->findChild<QPushButton *>("moveOnly"), *follow = review->findChild<QPushButton *>("moveApply");
+        auto *side = review->findChild<QComboBox *>("moveSide");
+        QTRY_VERIFY(stay && stay->isEnabled() && follow && follow->isEnabled());
+        QVERIFY(review->findChild<QLabel *>("moveStatus")->text().contains("last pane"));
+        QTest::mousePress(stay, Qt::LeftButton);
+        const int saved = side->currentIndex();
+        side->setCurrentIndex(side->findData("below"));
+        QVERIFY(!stay->isEnabled() && !follow->isEnabled());
+        side->setCurrentIndex(saved);
+        QTRY_VERIFY(stay->isEnabled() && follow->isEnabled());
+        QTest::mouseRelease(stay, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), review);
+        QVERIFY(!holdClient(desk.get(), "move-pane"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".move-only.png", "PNG"));
+        stay->setFocus();
+        QTest::keyClick(stay, Qt::Key_Space);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(stack->count(), 1);
+        QTRY_VERIFY(original->isVisible() && next->isVisible());
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->isVisible() && notice->text().contains("Input paused here"));
+        QCOMPARE(QApplication::focusWidget(), stack);
+        QTest::keyClicks(QApplication::focusWidget(), "not-for-either");
+        QTest::mouseClick(next->viewport(), Qt::LeftButton);
+        QTRY_VERIFY(next->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "selected");
+        QTRY_COMPARE(next->document()->firstBlock().text(), "selected");
+        QCOMPARE(original->document()->firstBlock().text(), "source");
     }
 
     void lostTransfer()
@@ -643,7 +701,7 @@ private slots:
         leaf->findChild<QAction *>("moveFromPane")->trigger();
         auto *review = QApplication::activeModalWidget();
         QVERIFY(review && review->objectName() == "transferDialog");
-        auto *apply = review->findChild<QPushButton *>("moveApply");
+        auto *apply = review->findChild<QPushButton *>(mode == "stay" ? "moveOnly" : "moveApply");
         QTRY_VERIFY(apply->isEnabled());
         apply->click();
         desk->activateWindow();
@@ -688,6 +746,11 @@ private slots:
             QTRY_VERIFY(input->hasFocus() && notice->text().contains("Pane moved"));
             QTest::keyClicks(input, "-after");
             QTRY_COMPARE(input->document()->firstBlock().text(), "draft-after");
+        } else if (mode == "stay") {
+            QTRY_VERIFY(notice->text().contains("Input paused here"));
+            QCOMPARE(QApplication::focusWidget(), desk->findChild<QStackedWidget *>());
+            QTest::keyClicks(QApplication::focusWidget(), "not-routed");
+            QVERIFY(!input->hasFocus() && !survivor->hasFocus());
         } else if (mode == "input") {
             QTRY_VERIFY(survivor->hasFocus());
             QTRY_COMPARE(survivor->document()->firstBlock().text(), "newer");
@@ -37107,7 +37170,9 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryHandoff"});
     if ((test.panes.size() == 1 || test.panes.size() == 2) && test.panes.first() == "--temporary")
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
-    if (test.panes.size() == 6 && test.panes.first() == "--split-existing") {
+    if (test.panes.size() == 3 && test.panes.first() == "--move-only")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "retireWithoutFollowing"});
+    if ((test.panes.size() == 6 || (test.panes.size() == 7 && test.panes.last() == "stay")) && test.panes.first() == "--split-existing") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitExisting"});
     }
