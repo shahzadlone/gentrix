@@ -82,7 +82,19 @@ void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &ac
                  TaskSearch mode, const QList<Ticket> &recent,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
-using LinkedPreview = std::function<void(QWidget *, const QJsonObject &)>;
+// A full Inbox visit holds only the filter and issuer metadata. Counted
+// subsets and single-session lists are never interchangeable with it.
+struct InboxReading {
+    QJsonObject target, question;
+    QString query;
+    SearchFilter::QueryRange range;
+    TreePlace top;
+};
+struct LinkedPreview {
+    std::function<void(QWidget *, const QJsonObject &, std::optional<InboxReading>)> open;
+    std::optional<InboxReading> returning;
+    explicit operator bool() const { return bool(open); }
+};
 void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump);
 void showTaskResources(QWidget *parent, const Ticket &ticket);

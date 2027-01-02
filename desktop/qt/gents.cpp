@@ -504,6 +504,7 @@ public:
         connect(refresh, &QPushButton::clicked, hint, &QLabel::clear);
         new QShortcut(QKeySequence::Find, this, [this] { query->setFocus(); query->selectAll(); });
         connect(query, &QLineEdit::textChanged, this, [this] {
+            blurred.reset();
             apply();
             if (changed) changed();
         });
@@ -513,6 +514,20 @@ public:
     std::function<void()> changed;
     bool filtered() const { return !query->text().trimmed().isEmpty(); }
     void resetCount() { matches->clear(); }
+
+    InboxReading reading(const QJsonObject &question) const
+    {
+        const auto range = !query->hasFocus() && blurred ? *blurred : SearchFilter::QueryRange::capture(query);
+        return {{}, question, query->text(), range, TreePlace::capture(rows)};
+    }
+
+    void restore(const InboxReading &point)
+    {
+        const QSignalBlocker block(query);
+        query->setText(point.query);
+        point.range.restore(query);
+        blurred = point.range;
+    }
 
     QTreeWidgetItem *selected() const
     {
@@ -545,6 +560,7 @@ private:
     {
         if (event->type() == QEvent::InputMethod)
             composing = !static_cast<QInputMethodEvent *>(event)->preeditString().isEmpty();
+        if (object == query && event->type() == QEvent::FocusOut) blurred = SearchFilter::QueryRange::capture(query);
         if (event->type() == QEvent::FocusOut || event->type() == QEvent::Hide) composing = false;
         if (event->type() != QEvent::KeyPress || composing || !isEnabled()) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
@@ -579,6 +595,7 @@ private:
     GentsRows *rows;
     QPushButton *refresh;
     bool composing = false;
+    std::optional<SearchFilter::QueryRange> blurred;
     QLineEdit *query = new LocalField;
     QLabel *matches = new QLabel;
 };
@@ -698,7 +715,7 @@ public:
             const auto &item = entry(row);
             const auto &link = item.origins.at(path->currentIndex()).link;
             if (link.isEmpty()) showSessionTasks(this, owner, item.scope, preview);
-            else preview(this, link);
+            else preview.open(this, link, {});
         });
         detail->setObjectName("gatherOrigin");
         detail->setAccessibleName("Original session identity and sources at open");
@@ -1775,7 +1792,7 @@ QTreeWidgetItem *questionRow(GentsRows *rows, const QJsonObject &entry, bool inb
 
 class SavedTasks final : public QDialog {
 public:
-    SavedTasks(QWidget *parent, const LinkedPreview &preview) : QDialog(parent)
+    SavedTasks(QWidget *parent, const LinkedPreview &preview, std::optional<InboxReading> point = {}) : QDialog(parent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("gentsOrigin");
@@ -1837,7 +1854,7 @@ public:
         connect(rows, &QTreeWidget::itemSelectionChanged, this, select);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         choice.bind(copy, hint, [this] { QApplication::clipboard()->setText("task:" + selected()["task"].toString()); });
-        choice.bind(inspect, hint, [this, preview] { preview(this, selected()); });
+        choice.bind(inspect, hint, [this, open = preview.open, point = std::move(point)] { open(this, selected(), point); });
         rows->installEventFilter(this);
         close->setFocus();
     }
@@ -1959,6 +1976,7 @@ public:
         auto *hint = choiceHint(rows);
         if (inbox) {
             find = new GentsFind(rows, refresh, hint, "gentsInbox", "Find session, agent, requester, document or request ID");
+            if (!counted && selection == InboxSelection::None) returning = preview.returning;
             find->changed = [this] { attention->cancelSeek(); choiceChanged(); };
             box->addWidget(find);
         }
@@ -2133,10 +2151,15 @@ private:
             }
             // Capture the latest choice. Block the intermediate empty model
             // so a surviving route keeps its own cursor and scroll position.
-            const auto original = selected();
-            const auto place = TreePlace::capture(rows);
+            auto point = std::exchange(returning, std::nullopt);
+            const auto source = point ? point->question["scope"].toObject() : QJsonObject{};
+            const bool replaced = point && (source["installation"] != installation || source["nodeDid"] != node);
+            if (replaced) point.reset();
+            const auto original = point ? point->question : selected();
+            const auto place = point ? point->top : TreePlace::capture(rows);
             QSignalBlocker block(rows);
             rows->clear();
+            if (point && !questions.isEmpty()) find->restore(*point);
             QTreeWidgetItem *match = nullptr;
             for (const auto &value : questions) {
                 const auto entry = inbox ? value.toObject() : QJsonObject{{"scope", scope}, {"item", value}};
@@ -2159,13 +2182,13 @@ private:
             } else if (inbox) {
                 summary += QString(" Local sessions checked: %1.").arg(data["sessionCount"].toInt());
             }
-            if (!original.isEmpty() && !match)
-                summary += " The selected question changed or closed.";
+            if (replaced) summary += " Gents source changed since the visit. No filter or question restored.";
+            else if (!original.isEmpty() && !match) summary += " The selected question changed or closed.";
             status->setText(summary);
             place.restore(rows);
             if (opening && (!seeking || attention->seekingOldest()) && (!route || !route->hasFocus())) {
                 if (questions.isEmpty()) refresh->setFocus();
-                else rows->setFocus();
+                else focusListSelection(rows);
             }
         }, input);
     }
@@ -2207,7 +2230,9 @@ private:
             }
             controls();
             status->setText("Checked the selected question and request. Refresh for a new list.");
-            auto *dialog = new SavedTasks(this, preview);
+            std::optional<InboxReading> point;
+            if (inbox && !counted) point = find->reading(entry);
+            auto *dialog = new SavedTasks(this, preview, std::move(point));
             dialog->question(data, guard.last());
             connect(dialog, &QDialog::rejected, this, [this, entry] {
                 if (QApplication::activeModalWidget() == this && selected() == entry && originTasks->isEnabled())
@@ -2370,6 +2395,7 @@ private:
     const bool inbox;
     const QStringList guard;
     const qsizetype counted;
+    std::optional<InboxReading> returning;
     QByteArray input;
     quint64 visit = 0;
     QObject *lookup = nullptr;

@@ -1601,6 +1601,16 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
         self.assertEqual(self.cli('capture', pane), 'kept-safe')
         self.assertEqual(self.status(other)['grants'], original)
+        sp.run([self.bin / 'gentrix-qt-test', '--question-visit', pane, other,
+                *(r['item']['documentId'] for r in routes), CLI, ENDPOINT],
+               cwd=self.root, env=env, timeout=45, check=True)
+        self.assertEqual(json.loads(self.cli('gents', 'inbox', *guard))['questions'], routes[:1])
+        self.assertEqual(json.loads(self.cli('gents', 'attention', *guard, data=json.dumps(routes).encode()))['snoozed'], {})
+        for page in pages:
+            self.assertEqual(json.loads(self.cli('gents', 'read-state', data=json.dumps(page).encode()))['unread'], 1)
+        self.assertEqual(self.cli('capture', pane), 'kept-safeab')
+        self.assertEqual(self.cli('capture', other), '')
+        self.assertEqual(self.status(other)['grants'], original)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
     def test_question_inbox_preserves_only_exact_routes_across_sessions(self):

@@ -8593,6 +8593,132 @@ private slots:
         QTRY_VERIFY(terminal->toPlainText().contains("kept-safe"));
     }
 
+    void questionVisit()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "a");
+        QWidget *inbox = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLineEdit *filter = nullptr;
+        QPushButton *links = nullptr;
+        QPlainTextEdit *route = nullptr;
+        int height = 0;
+        const auto show = [&](const QString &action) {
+            QTRY_VERIFY(search->isEnabled());
+            search->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            auto *field = modal()->findChild<QLineEdit *>("paletteQuery");
+            field->setText(action);
+            QTest::keyClick(field, Qt::Key_Return);
+            if (action == "Gents sessions") {
+                QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+                modal()->findChild<QPushButton *>("gentsInboxOpen")->click();
+            }
+            QTRY_VERIFY(modal() && modal()->objectName() == "gentsInbox");
+            inbox = modal();
+            rows = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+            filter = inbox->findChild<QLineEdit *>("gentsInboxFind");
+            links = inbox->findChild<QPushButton *>("gentsOriginTasks");
+            route = inbox->findChild<QPlainTextEdit *>("gentsInboxRoute");
+            if (height) rows->setFixedHeight(height);
+            QTRY_VERIFY_WITH_TIMEOUT(inbox->findChild<QPushButton *>("gentsQuestionRefresh")->isEnabled(), 9000);
+        };
+        const auto leave = [&] {
+            inbox->findChild<QPushButton *>("gentsQuestionClose")->click();
+            if (modal() && modal()->objectName() == "gentsWork") QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        };
+        show("Question Inbox");
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        filter->setFocus();
+        QTest::keyClicks(filter, "Session:");
+        filter->setSelection(6, -3);
+        QTest::keyClick(filter, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_End);
+        QVERIFY(links->isEnabled() && route->toPlainText().contains(panes[4]));
+        oneVisibleRow(rows);
+        height = rows->height();
+        auto *bar = rows->verticalScrollBar();
+        bar->setValue(bar->maximum() - 3);
+        const int offset = bar->value();
+        QVERIFY(offset > 0 && rows->indexAt(QPoint(1, 0)).row() == 0);
+        QTest::keyClick(links, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsOrigin", 9000);
+        auto *tasks = modal()->findChild<QTreeWidget *>("originTasks");
+        QCOMPARE(tasks->topLevelItemCount(), 1);
+        tasks->setFocus();
+        QTest::keyClick(tasks, Qt::Key_Home);
+        QTest::keyClick(tasks, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        auto *jump = modal()->findChild<QPushButton *>("searchJump");
+        QTRY_VERIFY(jump->isEnabled());
+        jump->click();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(back->isEnabled() && desk->findChild<QWidget *>(panes[2]));
+        auto *observer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(observer->hasFocus() && !observer->testAttribute(Qt::WA_InputMethodEnabled));
+        const auto returned = [&] {
+            QCOMPARE(filter->text(), "Session:");
+            QCOMPARE(filter->selectedText(), "sio");
+            QCOMPARE(filter->cursorPosition(), 3);
+            QVERIFY(rows->currentItem() && rows->currentItem()->text(3) == panes[4] && links->isEnabled());
+            QVERIFY(route->toPlainText().contains(panes[4]) && !route->toPlainText().contains("Which file?"));
+            QCOMPARE(rows->verticalScrollBar()->value(), offset);
+            QVERIFY(spokenRow(rows, 1, 2).contains(panes[4]));
+        };
+        show("Gents sessions");
+        returned();
+        leave();
+        show("Oldest active question");
+        QTRY_VERIFY(links->isEnabled());
+        QVERIFY(filter->text().isEmpty() && route->toPlainText().contains(panes[3]));
+        leave();
+        back->click();
+        QTRY_VERIFY(terminal->hasFocus() && forward->isEnabled());
+        show("Question Inbox");
+        QVERIFY(filter->text().isEmpty() && !links->isEnabled() && route->toPlainText().isEmpty());
+        leave();
+        forward->click();
+        QTRY_VERIFY(observer->hasFocus() && back->isEnabled());
+        show("Question Inbox");
+        returned();
+        if (!capture.isEmpty()) QVERIFY(inbox->grab().save(capture + ".question-visit.png", "PNG"));
+        leave();
+        QProcess issuer;
+        issuer.start(panes[5], {"automation", "mailbox", "dismiss", panes[4], "--graphql", panes[6], "--output", "json"});
+        QVERIFY(issuer.waitForFinished(8000) && issuer.exitCode() == 0);
+        height = 0;
+        show("Question Inbox");
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QCOMPARE(filter->text(), "Session:");
+        QVERIFY(!links->isEnabled() && !inbox->findChild<QPushButton *>("gentsReadQuestion")->isEnabled());
+        QVERIFY(route->toPlainText().isEmpty() && inbox->findChild<QLabel *>("gentsQuestionStatus")->text().contains("changed or closed"));
+        QTest::keyClick(rows, Qt::Key_Return);
+        QVERIFY(modal() == inbox && !links->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(inbox->grab().save(capture + ".inbox-closed.png", "PNG"));
+        leave();
+        back->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(terminal, "b");
+        QTRY_VERIFY(terminal->toPlainText().contains("kept-safeab"));
+    }
+
     void questionTasks()
     {
         const bool earlier = panes[2] == "earlier";
@@ -40128,6 +40254,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsReply"});
     if (test.panes.size() == 4 && test.panes.first() == "--matching-questions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "matchingQuestions"});
+    if (test.panes.size() == 7 && test.panes.first() == "--question-visit")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "questionVisit"});
     if (test.panes.size() == 8 && test.panes.first() == "--gents-origin")
         return QTest::qExec(&test, QStringList{app.applicationName(), "questionTasks"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-delivery")

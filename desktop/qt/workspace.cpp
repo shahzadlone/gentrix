@@ -1853,6 +1853,7 @@ struct Visit {
     bool tray = false;
     std::optional<ProjectReading> projects;
     std::optional<ActivityReading> programs;
+    std::optional<InboxReading> inbox;
     AgentRail::Reading agents;
     FocusDesk::Reading focus;
 };
@@ -2509,7 +2510,7 @@ public:
             const auto ticket = active() ? locate(snapshot["layout"].toObject(), active()->current) : Ticket{};
             linkedPreview([this, ticket, space = currentSpace] {
                 return !focusDesk->isHidden() && currentTarget(space, ticket);
-            })(this->pages->window(), link);
+            }).open(this->pages->window(), link, {});
         };
         files = actions->add("Files");
         files->setObjectName("files");
@@ -2884,10 +2885,13 @@ private:
 
     LinkedPreview linkedPreview(const std::function<bool()> &current)
     {
-        return [this, current](QWidget *source, const QJsonObject &link) {
+        LinkedPreview preview;
+        if (inboxReading && active() && locate(snapshot["layout"].toObject(), active()->current).target == inboxReading->target)
+            preview.returning = inboxReading;
+        preview.open = [this, current](QWidget *source, const QJsonObject &link, std::optional<InboxReading> point) {
             searchLinkedTask(source, snapshot["layout"].toObject()["instance"].toObject(), link, windowNames(true),
                 fence.keys->listKeys("search"), previewMap(), savedPreview(),
-                [this, current, source](Ticket destination) {
+                [this, current, source, point = std::move(point)](Ticket destination) mutable {
                     // Only unwind the dialogs that lead back to this desk.
                     // A new modal opened by a finished handler wins.
                     QPointer<QDialog> layer;
@@ -2902,13 +2906,18 @@ private:
                         layer = next;
                     }
                     if (QApplication::activeModalWidget()) return;
-                    if (current()) travel({std::move(destination), filter}, Direction::Jump);
-                    else {
+                    if (current()) {
+                        Visit next{std::move(destination), filter};
+                        if (point) point->target = next.ticket.target;
+                        next.inbox = std::move(point);
+                        travel(next, Direction::Jump);
+                    } else {
                         notice->setText("The original desk changed. Check the linked task again.");
                         notice->show();
                     }
                 });
         };
+        return preview;
     }
 
     QJsonObject windowMap(const QString &revision) const
@@ -3847,6 +3856,7 @@ private:
         Visit point{ticket, filter};
         if (projectReading && projectReading->selected.target == ticket.target) point.projects = projectReading;
         if (activityReading && activityReading->selected.target == ticket.target) point.programs = activityReading;
+        if (inboxReading && inboxReading->target == ticket.target) point.inbox = inboxReading;
         recent.prepend(std::move(point));
         if (recent.size() > 64)
             recent.removeLast();
@@ -4378,6 +4388,7 @@ private:
             recordDeparture(here(), Direction::Jump);
             projectReading.reset();
             activityReading.reset();
+            inboxReading.reset();
             currentSpace = id;
             present(snapshot, {}, {}, true);
         } else if (active()) {
@@ -4397,6 +4408,7 @@ private:
                 origin.projects = projectReading;
             if (activityReading && origin.ticket.target == activityReading->selected.target)
                 origin.programs = activityReading;
+            if (inboxReading && origin.ticket.target == inboxReading->target) origin.inbox = inboxReading;
             origin.tray = page->collapsed();
             if (!origin.tray) {
                 origin.zoomed = page->zoomed();
@@ -4565,6 +4577,7 @@ private:
         filter = route.to.filter;
         projectReading = route.to.projects;
         activityReading = route.to.programs;
+        inboxReading = route.to.inbox;
         currentSpace = found.space;
         if (!found.tab.isEmpty())
             lastTab[currentSpace] = found.tab;
@@ -5015,6 +5028,7 @@ private:
                 filter = route->to.filter;
                 projectReading = route->to.projects;
                 activityReading = route->to.programs;
+                inboxReading = route->to.inbox;
                 if (filter.state == "Parked") filter.state = "Open";
             }
             const bool startup = args[0] == "desk" && data.contains("allocation");
@@ -5506,6 +5520,7 @@ private:
     QList<Visit> past, future;
     std::optional<ProjectReading> projectReading;
     std::optional<ActivityReading> activityReading;
+    std::optional<InboxReading> inboxReading;
     QList<LayoutRequest> recentLayout;
     QString unconfirmedLayout;
     QStackedLayout *footer = new QStackedLayout;
