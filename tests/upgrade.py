@@ -308,7 +308,9 @@ class Upgrade(runtime.LocalDesk):
         self.cli('footprint', '--capacity', failure='Unsupported')
         self.cli('recovery-evidence', 'task:' + task, '1', '--target', json.dumps(initial['target']),
                  '--instance', original['boot'], original['keeper'], failure='Unsupported')
-        self.cli('send', pane, data=b'-once >> proof\nexit 19\n')
+        self.cli('send', pane, data=b'-once >> proof')
+        self.assertEqual(self.cli('key', pane, 'Enter', '--target', json.dumps(initial['target'])), '1')
+        self.cli('send', pane, data=b'exit 19\n')
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 19)
         self.assertEqual((self.root / 'proof').read_bytes(), b'preserved-live-once\n')
 

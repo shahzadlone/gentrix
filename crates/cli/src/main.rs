@@ -17,6 +17,7 @@ mod gents_move;
 mod guide;
 mod health;
 mod import_json;
+mod keys;
 mod map;
 mod output;
 mod placements;
@@ -288,8 +289,11 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only]  (Ctrl+] detaches)\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
-  gentrix send PANE                 (exact stdin, no added newline)\n\
-  gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
+  gentrix send PANE [--target JSON]  (exact stdin, no added newline)\n\
+  gentrix key PANE KEY [--target JSON]  (one guest key in the current mode; reports encoded bytes)\n\
+      Ctrl+, Alt+, Shift+ with an unshifted US key, or optional modifiers with Enter, Escape, Tab,\n\
+      Space, Backspace, Insert, Delete, Left, Right, Up, Down, Home, End, PageUp, PageDown, F1–F25 or KP0–KP9\n\
+  gentrix paste PANE [--bracketed] [--target JSON]  (UTF-8 stdin, explicit expected mode)\n\
   gentrix paste-status PANE [--target JSON]\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
@@ -297,7 +301,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
   gentrix capture PANE [--command|--output]\n\
-  gentrix resize PANE COLS ROWS\n\
+  gentrix resize PANE COLS ROWS [--target JSON]\n\
   gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
@@ -1669,11 +1673,12 @@ fn run() -> io::Result<()> {
                         break;
                     }
                 }
-                ("send" | "paste", []) | ("paste", [_]) => {
+                ("key", args) => keys::send(client, target, pinned(target, args)?)?,
+                ("send" | "paste", args) => {
                     let paste = command == "paste";
-                    let bracketed = match options {
+                    let bracketed = match pinned(target, args)? {
                         [] => false,
-                        [flag] if flag == "--bracketed" => true,
+                        [flag] if paste && flag == "--bracketed" => true,
                         _ => return Err(invalid()),
                     };
                     let max = if bracketed { PASTE_MAX } else { INPUT_MAX };
@@ -1701,7 +1706,10 @@ fn run() -> io::Result<()> {
                         )));
                     }
                 }
-                ("resize", [cols, rows]) => {
+                ("resize", args) => {
+                    let [cols, rows] = pinned(target, args)? else {
+                        return Err(invalid());
+                    };
                     let size = Size {
                         cols: cols.parse().map_err(|_| invalid())?,
                         rows: rows.parse().map_err(|_| invalid())?,

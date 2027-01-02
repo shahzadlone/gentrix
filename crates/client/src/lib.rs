@@ -429,22 +429,23 @@ impl View {
     }
     /// A release belongs only to a press encoded for this generation.
     /// Ordinary shells do not need a second round trip for every key.
-    pub fn key(&mut self, bytes: &[u8]) -> io::Result<()> {
+    /// Return actual PTY bytes, not the length of the physical key record.
+    pub fn key(&mut self, bytes: &[u8]) -> io::Result<usize> {
         let event = KeyEvent::parse(bytes).map_err(|_| io::ErrorKind::InvalidInput)?;
         if event.action != 2 {
             if let Some(index) = self.releases.iter().position(|&code| code == event.code) {
                 self.releases.swap_remove(index);
             } else if event.action == 3 {
-                return Ok(());
+                return Ok(0);
             }
         }
-        let Outcome::Keyed { release, .. } = self.submit(InputKind::Key, bytes)? else {
+        let Outcome::Keyed { bytes, release } = self.submit(InputKind::Key, bytes)? else {
             return Err(unexpected());
         };
         if release && event.action == 1 {
             self.releases.push(event.code);
         }
-        Ok(())
+        Ok(bytes as usize)
     }
 
     /// Stale or unpaired pointer events consume sequence credit but write no

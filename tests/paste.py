@@ -22,6 +22,106 @@ with open('ready', 'w') as f: print('ready', file=f)
         until(fd, b'ready')
         return pane
 
+    def test_one_named_key_uses_the_live_mode_and_only_the_requested_occupant(self):
+        pane = self.probe(r'''
+def through_marker():
+    while True:
+        data = os.read(0, 4096)
+        log.write(data)
+        if data.endswith(b'!'): return
+with open('gestures', 'wb') as log:
+    through_marker()
+    os.write(1, b'\x1b[?1hcursor-keys')
+    through_marker()
+    os.write(1, b'\x1b[>11uall-keys')
+    through_marker()
+''')
+        address = json.loads(self.cli('address', pane))
+        task = 'task:' + address['task']
+        pin = ('--target', json.dumps(address['target']))
+        other = self.cli('split', task, 'right', '1', '--', '/bin/cat')
+        expected = bytearray()
+        def stroke(key, encoded):
+            self.assertEqual(self.cli('key', task, key, *pin, data=b'not input'), str(len(encoded)), key)
+            expected.extend(encoded)
+
+        def advance():
+            self.assertEqual(self.cli('send', task, *pin, data=b'!'), '1')
+            expected.extend(b'!')
+
+        stroke('Up', b'\x1b[A')
+        stroke('Ctrl+C', b'\x03')
+        stroke('Alt+x', b'\x1bx')
+        stroke('Shift+2', b'@')
+        stroke('Ctrl+]', b'\x1d')
+        stroke('Space', b' ')
+        stroke('Tab', b'\t')
+        stroke('Shift+Tab', b'\x1b[Z')
+        stroke('Backspace', b'\x7f')
+        stroke('Escape', b'\x1b')
+        stroke('Enter', b'\r')
+        stroke('F1', b'\x1bOP')
+        advance()
+        self.cli('wait-output', pane, '3', '--screen', 'cursor-keys')
+        stroke('up', b'\x1bOA')
+        stroke('Ctrl+Up', b'\x1b[1;5A')
+        self.assertEqual(self.cli('paste', task, '--bracketed', *pin, data=b'Enter'), '5')
+        expected.extend(b'\x1b[200~Enter\x1b[201~')
+        advance()
+        self.cli('wait-output', pane, '3', '--screen', 'all-keys')
+        stroke('CTRL+k', b'\x1b[107;5u\x1b[107;5:3u')
+        stroke('Shift+Enter', b'\x1b[13;2u\x1b[13;2:3u')
+        stroke('Shift+1', b'\x1b[49;2u\x1b[49;2:3u')
+        stroke('KP5', b'\x1b[57404u\x1b[57404;1:3u')
+        stroke('F25', b'\x1b[57388u\x1b[57388;1:3u')
+        advance()
+        self.assertEqual(json.loads(self.cli('wait', task, '3'))['exit'], 0)
+        self.assertEqual((self.root / 'gestures').read_bytes(), expected)
+        self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
+        self.assertEqual(self.cli('capture', other), '')
+
+    def test_key_and_literal_control_refusals_precede_a_grant(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        address = json.loads(self.cli('address', pane))
+        task = 'task:' + address['task']
+        target = address['target']
+        before = self.status(pane)
+        pin = ('--target', json.dumps(target))
+        for args in [(), ('Ctrl',), ('Ctrl+',), ('Ctrl+Ctrl+C',), ('Meta+C',), ('x',),
+                     ('Shift++',), ('Ctrl+@',), ('Escape Enter',), ('Enter', 'Enter'), ('Esc\n',),
+                     ('A' * 4096,), ('é',), ('F0',), ('F01',), ('F26',), ('KP10',), ('Left', *pin)]:
+            self.cli('key', task, *args, *pin, failure='expected one key')
+        self.cli('key', 'label:wrong', 'Enter', failure='address first')
+        for changed in [dict(target, occupant='2'), dict(target, run='2' * 32),
+                        dict(target, instance=dict(target['instance'], keeper='2' * 32))]:
+            stale = ('--target', json.dumps(changed))
+            self.cli('key', task, 'Enter', *stale, failure='Stale')
+            self.cli('paste', task, *stale, data=b'bad\n', failure='Stale')
+            self.cli('send', task, *stale, failure='Stale')
+            self.cli('resize', pane, '103', '27', *stale, failure='Stale')
+        self.assertEqual(self.status(pane), before)
+        resized = json.loads(self.cli('resize', task, '103', '27', *pin))
+        self.assertEqual(resized['size'], dict(cols=103, rows=27))
+        self.assertEqual(resized['grants']['writer'], before['grants']['writer'])
+        self.cli('paste', task, *pin, data=b'draft')
+        observer, _ = self.attach(pane, '--read-only')
+        until(observer, b'draft')
+        self.assertEqual(self.cli('key', pane, 'Enter'), '1')
+        until(observer, b'draft')  # incremental repaint of the second row
+        self.assertEqual(self.cli('capture', task), 'draft\ndraft')
+        writer, process = self.attach(pane)
+        until(writer, b'draft')
+        held = self.status(pane)['grants']
+        self.cli('key', task, 'Ctrl+C', *pin, failure='Busy')
+        self.assertEqual(self.status(pane)['grants'], held)
+        os.write(writer, b'\x1d')
+        self.assertEqual(process.wait(timeout=4), 0)
+        self.cli('park', address['tab'], '1', 'unlimited')
+        parked = self.status(pane)['grants']
+        self.cli('key', task, 'Enter', *pin, failure='Busy')
+        self.assertEqual(self.status(pane)['grants'], parked)
+        self.assertEqual(self.cli('capture', task), 'draft\ndraft')
+
     def test_bounds_and_bracketed_paste_are_exact(self):
         sizes = (1, 16383, 16384, 16385, 65535, 65536)
         pane = self.probe('''
@@ -80,10 +180,12 @@ assert os.read(0, 32) == b'fresh'
         self.cli('park', tab['id'], tab['revision'], failure='Conflict')
         watcher, _ = self.attach(pane, '--read-only')
         self.cli('send', pane, data=b'wrong', failure='Busy')
+        self.cli('key', pane, 'Enter', failure='Busy')
         with (self.root / 'go').open('w') as f:
             print('read', file=f)
         until(watcher, b'drained')
         self.cli('send', pane, data=b'wrong', failure='Busy')
+        self.cli('key', pane, 'Ctrl+C', failure='Busy')
         target = controls['target']
         address = 'task:' + json.loads(self.cli('address', pane))['task']
         stale = json.dumps(dict(target, run='4' * 32))

@@ -345,7 +345,7 @@ fn deliver(mailbox: &Mailbox, mut view: View) -> io::Result<()> {
     while let Some(gesture) = mailbox.next_input() {
         let bytes = gesture.bytes;
         let receipt = match gesture.delivery {
-            Delivery::Key => view.key(&bytes).map(|()| bytes.len()),
+            Delivery::Key => view.key(&bytes).map(|_| bytes.len()),
             Delivery::Mouse => view.mouse(&bytes).map(|_| bytes.len()),
             Delivery::Paste(bracketed) => view.paste(&bytes, bracketed),
             Delivery::Bytes => view.send(&bytes),

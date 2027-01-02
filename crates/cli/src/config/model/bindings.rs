@@ -72,8 +72,7 @@ impl Chord {
         };
         // Use the unshifted physical key internally so Shift+5 and % collide,
         // including when Shift comes from a platform expansion of Primary.
-        const BASES: &str = "`1234567890-=[]\\;',./";
-        const SHIFTED: &str = "~!@#$%^&*()_+{}|:\"<>?";
+        use crate::keys::{BASES, SHIFTED};
         if key.len() == 1
             && let Some(i) = SHIFTED.find(key)
         {
