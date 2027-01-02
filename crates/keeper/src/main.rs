@@ -610,7 +610,8 @@ impl Keeper {
             | Action::WaitOutput { target, .. }
             | Action::Watch { target, .. }
             | Action::Viewport { target, .. } => return self.job(target)?.wait(channel, action),
-            Action::PasteStatus { target }
+            Action::Controls { target }
+            | Action::PasteStatus { target }
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
             | Action::Reports { target }

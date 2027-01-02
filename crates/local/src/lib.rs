@@ -560,6 +560,7 @@ fn method(action: &Action) -> &'static str {
         Action::BlockedReports { .. } => "program.blocked",
         Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
+        Action::Controls { .. } => "terminal.controls",
         Action::PasteStatus { .. } | Action::AcknowledgePaste { .. } => "terminal.paste",
         Action::Maintain {
             operation: Maintenance::ClearAbovePrompt,
@@ -1288,6 +1289,7 @@ impl Peer {
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
                         | "terminal.submit"
+                        | "terminal.controls"
                         | "pane.marked"
                         | "program.reports"
                         | "program.blocked"

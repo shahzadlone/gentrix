@@ -70,6 +70,11 @@ class Upgrade(runtime.LocalDesk):
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
         self.assertNotIn('terminal.submit', names)
+        self.assertNotIn('terminal.controls', names)
+        old_controls = json.loads(self.cli('controls', pane, '--target', json.dumps(initial['target'])))
+        self.assertIsNone(old_controls['modes'])
+        self.assertEqual(old_controls['grants'], initial['grants'])
+        self.assertEqual(old_controls['paste'], dict(pending=False, interrupted=None))
         self.cli('paste', pane, '--submit', '--generation', initial['grants']['writer']['generation'],
                  '--target', json.dumps(initial['target']), data=b'wrong', failure='unavailable on this host')
         self.assertEqual(self.status(pane), initial)

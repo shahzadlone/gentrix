@@ -337,6 +337,24 @@ record!(InterruptedPaste {
     total: u32,
     uncertain: bool,
 });
+record!(PasteState {
+    pending: bool,
+    interrupted: Option<InterruptedPaste>,
+});
+record!(InputModes {
+    application_cursor: bool,
+    bracketed_paste: bool,
+    alternate: bool,
+    kitty_flags: u8,
+});
+record!(TerminalControls {
+    target: Target,
+    size: Size,
+    grants: Grants,
+    eof: bool,
+    paste: PasteState,
+    modes: InputModes,
+});
 
 /// Bracket framing belongs to the owner. Neither untrusted escape sequences
 /// nor raw terminal controls can be smuggled through a clipboard gesture.
@@ -374,6 +392,7 @@ impl Resource {
             | "terminal.mouse"
             | "terminal.paste"
             | "terminal.submit"
+            | "terminal.controls"
             | "terminal.resize"
             | "terminal.maintain"
             | "terminal.clear_prompt"
@@ -868,6 +887,9 @@ pub enum Action {
         operation: Maintenance,
     },
     Input(Input),
+    Controls {
+        target: Target,
+    },
     PasteStatus {
         target: Target,
     },
@@ -1063,10 +1085,8 @@ pub enum Outcome {
     PasteStopped {
         bytes: u32,
     },
-    PasteState {
-        pending: bool,
-        interrupted: Option<InterruptedPaste>,
-    },
+    Controls(TerminalControls),
+    PasteState(PasteState),
     Status(Status),
     Output(OutputProgress),
     Retention(Retention),

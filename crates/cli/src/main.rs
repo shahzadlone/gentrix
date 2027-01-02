@@ -288,7 +288,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
                or --project ID with BUDGET (for splits: the anchor's project only)\n\
   gentrix browse [QUERY] [--instance BOOT KEEPER]  (read-only; / filters in place; Ctrl+] returns from preview)\n\
   gentrix attach PANE [--read-only] [--target JSON]  (Ctrl+] detaches)\n\
-  gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
+  gentrix controls PANE [--target JSON]  (read-only input, size, paste and current keyboard modes)\n\
   gentrix send PANE [--generation REV] [--target JSON]  (exact stdin, no added newline)\n\
   gentrix key PANE KEY [--generation REV] [--target JSON]  (one guest key in the current mode; reports encoded bytes)\n\
       Ctrl+, Alt+, Shift+ with an unshifted US key, or optional modifiers with Enter, Escape, Tab,\n\
@@ -1444,6 +1444,18 @@ fn run() -> io::Result<()> {
             };
             match (command.as_str(), options) {
                 ("controls", args) if pinned(target, args)?.is_empty() => {
+                    if client.supports("terminal.controls") {
+                        let Outcome::Controls(sample) =
+                            tabs::checked(&mut client, Action::Controls { target })?
+                        else {
+                            return Err(invalid());
+                        };
+                        if sample.target != target {
+                            return Err(invalid());
+                        }
+                        println!("{}", serde_json::to_string(&sample)?);
+                        return Ok(());
+                    }
                     let status = client.wait(target, 0)?;
                     if status.target != target {
                         return Err(invalid());
@@ -1452,16 +1464,13 @@ fn run() -> io::Result<()> {
                     // scan the process tree or read terminal text for a grant.
                     let mut data = serde_json::json!({
                         "target":target,"grants":status.grants,"size":status.size,
-                        "eof":status.eof,"paste":null
+                        "eof":status.eof,"paste":null,"modes":null
                     });
                     if client.supports("terminal.paste")
-                        && let Ok(Outcome::PasteState {
-                            pending,
-                            interrupted,
-                        }) = client.request(Action::PasteStatus { target })
+                        && let Ok(Outcome::PasteState(paste)) =
+                            client.request(Action::PasteStatus { target })
                     {
-                        data["paste"] =
-                            serde_json::json!({"pending":pending,"interrupted":interrupted});
+                        data["paste"] = serde_json::to_value(paste)?;
                     }
                     println!("{data}");
                 }

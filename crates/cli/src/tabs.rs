@@ -563,11 +563,10 @@ fn park_member(client: &mut Client, target: Target) -> io::Result<ParkMember> {
             "Release terminal size control before parking",
         ));
     }
-    let Outcome::PasteState { interrupted, .. } = checked(client, Action::PasteStatus { target })?
-    else {
+    let Outcome::PasteState(paste) = checked(client, Action::PasteStatus { target })? else {
         return Err(invalid());
     };
-    if interrupted.is_some() {
+    if paste.interrupted.is_some() {
         return Err(io::Error::other(
             "Resolve the interrupted paste before parking",
         ));

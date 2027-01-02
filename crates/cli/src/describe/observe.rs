@@ -292,6 +292,12 @@ const TASK: &[Route] = &[
     ),
     Route(PROCESSES, "jobs", "", "Process ancestry can be incomplete."),
     Route(
+        "terminal.controls",
+        "controls",
+        "",
+        "Current owners, input modes and paste state. No screen text or permission to type.",
+    ),
+    Route(
         "run.folders",
         "jobs",
         "--folders",

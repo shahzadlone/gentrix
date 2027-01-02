@@ -432,12 +432,17 @@ fn keyboard_uses_current_modes_even_before_presentation() -> io::Result<()> {
     assert_eq!(vt.key(up, 1, 0, "", &mut out)?.0, b"\x1bOA");
     vt.feed(b"\x1b[>3u\x1b[?u")?;
     assert_eq!(vt.take_replies(), b"\x1b[?3u");
+    let controls = vt.input_modes()?;
+    assert_eq!(controls.kitty_flags, 3);
+    assert!(controls.application_cursor);
+    assert!(!controls.alternate && !controls.bracketed_paste);
     let (bytes, release) = vt.key(97, 1, 4, "a", &mut out)?;
     assert_eq!(bytes, b"\x1b[97;5u");
     assert!(release);
     assert_eq!(vt.key(97, 2, 4, "a", &mut out)?.0, b"\x1b[97;5:2u");
     assert_eq!(vt.key(97, 3, 4, "", &mut out)?.0, b"\x1b[97;5:3u");
     vt.feed(b"\x1b[<u\x1b[?2026l")?;
+    assert_eq!(vt.input_modes()?.kitty_flags, 0);
     let (bytes, release) = vt.key(97, 1, 4, "", &mut out)?;
     assert_eq!(bytes, b"\x01");
     assert!(!release);

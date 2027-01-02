@@ -500,6 +500,21 @@ os.read(0, 1)
         self.assertEqual(rpc(link=dict(cell, frame=alt['frame'], column=0))['link']['uri'], 'urn:sample:item')
         self._detach()
 
+    def test_control_sample_follows_the_active_screen_without_fetching_its_contents(self):
+        self._mouse_guest(b'private-main\x1b[?2004h\x1b[>3u',
+                          b'\x1b[?1049hprivate-alt\x1b[?2004l\x1b[?1h\x1b[>11u',
+                          b'\x1b[?1049l\x1b[?1l\x1b[?2004h')
+        rpc, _ = self._connect(self.target, ['terminal.controls'])
+        for i, modes in enumerate([(False, True, False, 3), (True, False, True, 11), (False, True, False, 3)]):
+            if i:
+                self._advance(i)
+            sample = rpc(controls=dict(target=self.target))['controls']
+            self.assertEqual(sample['modes'], dict(zip(('alternate', 'bracketedPaste', 'applicationCursor', 'kittyFlags'), modes)))
+            self.assertEqual(sample['grants']['writer'], dict(owner=self.view, generation=self.generation))
+            self.assertNotIn('private-', json.dumps(sample))
+            self.assertEqual(json.loads(self.cli('controls', self.pane)), sample)
+        self._detach()
+
     def test_submit_requires_both_gestures_and_its_own_capability(self):
         pane = self.cli('open', '--', '/bin/cat')
         initial = self.status(pane)

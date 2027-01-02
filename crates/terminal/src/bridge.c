@@ -222,14 +222,20 @@ int gentrix_vt_synchronized(GhosttyTerminal vt, bool *held) {
     return get_mode(vt, GHOSTTY_MODE_SYNCHRONIZED_OUTPUT, held);
 }
 
-int gentrix_vt_modes(GhosttyTerminal vt, GhosttyRenderState state, bool *application_cursor,
-                     bool *bracketed_paste, bool *alternate, uint8_t *cursor_shape) {
+int gentrix_vt_input_modes(GhosttyTerminal vt, bool *application_cursor, bool *bracketed_paste,
+                           bool *alternate, GhosttyKittyKeyFlags *flags) {
     TRY(get_mode(vt, GHOSTTY_MODE_CURSOR_KEYS, application_cursor));
     TRY(get_mode(vt, GHOSTTY_MODE_BRACKETED_PASTE, bracketed_paste));
     GhosttyTerminalScreen screen;
     TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_ACTIVE_SCREEN, &screen));
     *alternate = screen == GHOSTTY_TERMINAL_SCREEN_ALTERNATE;
+    if (flags) TRY(ghostty_terminal_get(vt, GHOSTTY_TERMINAL_DATA_KITTY_KEYBOARD_FLAGS, flags));
+    return GHOSTTY_SUCCESS;
+}
 
+int gentrix_vt_modes(GhosttyTerminal vt, GhosttyRenderState state, bool *application_cursor,
+                     bool *bracketed_paste, bool *alternate, uint8_t *cursor_shape) {
+    TRY(gentrix_vt_input_modes(vt, application_cursor, bracketed_paste, alternate, NULL));
     // The terminal's cursor SGR is the pen style, not the DECSCUSR shape.
     GhosttyCursorStyle shape;
     TRY(ghostty_render_state_get(state, GHOSTTY_RENDER_STATE_DATA_CURSOR_VISUAL_STYLE, &shape));

@@ -830,7 +830,15 @@ impl Owner {
                     eof: self.eof,
                 }))
             }
-            Action::PasteStatus { .. } => Ok(self.paste.status()),
+            Action::Controls { .. } => Ok(Outcome::Controls(TerminalControls {
+                target: self.target,
+                size: self.size,
+                grants: self.control.grants(),
+                eof: self.eof,
+                paste: self.paste.status(),
+                modes: self.terminal.input_modes().map_err(|_| Refusal::Offline)?,
+            })),
+            Action::PasteStatus { .. } => Ok(Outcome::PasteState(self.paste.status())),
             Action::AcknowledgePaste { generation, .. } => {
                 if self.control.grants().writer.owner.is_some() {
                     return Err(Refusal::Busy);

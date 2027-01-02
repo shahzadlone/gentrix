@@ -107,6 +107,13 @@ unsafe extern "C" {
     fn ghostty_render_state_image_iterator_next(iter: Handle) -> bool;
     fn ghostty_render_state_image_iterator_free(iter: Handle);
     fn gentrix_vt_image(vt: Handle, iter: Handle, out: *mut Raster) -> c_int;
+    fn gentrix_vt_input_modes(
+        vt: Handle,
+        application_cursor: *mut bool,
+        bracketed_paste: *mut bool,
+        alternate: *mut bool,
+        kitty_flags: *mut u8,
+    ) -> c_int;
     fn gentrix_vt_modes(
         vt: Handle,
         state: Handle,
@@ -850,6 +857,28 @@ impl Terminal {
         }
         entries.sort_by_key(|p| (p.layer, p.z));
         Ok(entries)
+    }
+
+    pub(super) fn input_modes(&self) -> io::Result<gentrix_protocol::InputModes> {
+        let (mut application_cursor, mut bracketed_paste, mut alternate, mut kitty_flags) =
+            (false, false, false, 0);
+        // SAFETY: the terminal owns its parser; the four outputs are distinct
+        // local bools and a uint8_t, valid until the call returns.
+        check(unsafe {
+            gentrix_vt_input_modes(
+                self.handle.as_ptr(),
+                &mut application_cursor,
+                &mut bracketed_paste,
+                &mut alternate,
+                &mut kitty_flags,
+            )
+        })?;
+        Ok(gentrix_protocol::InputModes {
+            application_cursor,
+            bracketed_paste,
+            alternate,
+            kitty_flags,
+        })
     }
 
     pub(super) fn modes(&self) -> io::Result<Modes> {

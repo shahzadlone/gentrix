@@ -102,7 +102,17 @@ if select.select([gate], [], [], 20)[0]:
         before = self.cli('list'), self.cli('journal')
         sample = json.loads(self.cli('controls', 'task:' + address['task'], '--target', json.dumps(target)))
         self.assertEqual(sample, dict(target=target, size=dict(cols=80, rows=24), grants=self.status(pane)['grants'],
-                                      eof=False, paste=dict(pending=False, interrupted=None)))
+                                      eof=False, paste=dict(pending=False, interrupted=None),
+                                      modes=dict(applicationCursor=False, bracketedPaste=False, alternate=False, kittyFlags=0)))
+        rpc = self.connect(['terminal.controls'])
+        self.assertEqual(rpc(controls=dict(target=target)), {'controls': sample})
+        self.assertEqual(rpc(controls=dict(target=dict(target, occupant='2'))), {'refused': 'stale'})
+        with self.assertRaises(EOFError):
+            rpc(attach=dict(target=target))
+        with self.assertRaises(EOFError):
+            self.connect(['terminal.controls'])(capture=dict(target=target))
+        with self.assertRaises(EOFError):
+            self.connect(['terminal.paste', 'program.wait'])(controls=dict(target=target))
         self.assertNotEqual(sample['grants']['writer']['owner'], sample['grants']['size']['owner'])
         self.assertEqual((self.cli('list'), self.cli('journal')), before)
 
@@ -229,7 +239,8 @@ if select.select([gate], [], [], 20)[0]:
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
-                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','task.references'} <= examples.keys())
+                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','task.references',
+                         'terminal.controls'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
@@ -244,7 +255,7 @@ if select.select([gate], [], [], 20)[0]:
                 self.assertEqual(json.loads(self.cli(*command, failure='Missing')), {'refused': 'missing'})
                 continue
             self.assertIn(command[0], ['describe', 'address', 'health', 'storage', 'journal', 'footprint', 'cache', 'pending', 'projects', 'temporary', 'gents',
-                                       'events', 'jobs', 'memory', 'pressure', 'reports', 'retention', 'task-references', 'evidence', 'history', 'output-cursor', 'wait',
+                                       'events', 'jobs', 'controls', 'memory', 'pressure', 'reports', 'retention', 'task-references', 'evidence', 'history', 'output-cursor', 'wait',
                                        'park-review', 'move-pane-review', 'arrange-review', 'split-review'])
             if '--target' in command:
                 self.assertEqual(json.loads(command[-1]), target)
@@ -357,7 +368,7 @@ if select.select([gate], [], [], 20)[0]:
                 for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
                     self.assertNotIn(secret, payload)
                 result = json.loads(self.cli('observe', data=payload))
-                if name in ('task.resolve', 'task.references', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
+                if name in ('task.resolve', 'task.references', 'terminal.controls', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
                 if name == 'run.folders':
                     self.assertEqual(kind, 'task')

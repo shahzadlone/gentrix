@@ -40,8 +40,8 @@ impl Paste {
     pub fn pending(&self) -> bool {
         self.busy() || !self.staged.is_empty()
     }
-    pub fn status(&self) -> Outcome {
-        Outcome::PasteState {
+    pub fn status(&self) -> PasteState {
+        PasteState {
             pending: self.pending(),
             interrupted: self.interrupted,
         }
@@ -76,7 +76,12 @@ impl Paste {
     ) {
         let result = (|| {
             let bracketed = !matches!(input.kind, InputKind::PlainPaste | InputKind::PlainSubmit);
-            if vt.modes().map_err(|_| Refusal::Offline)?.bracketed_paste != bracketed {
+            if vt
+                .input_modes()
+                .map_err(|_| Refusal::Offline)?
+                .bracketed_paste
+                != bracketed
+            {
                 return Err(Refusal::Stale);
             }
             if self.staged.len() + chunk.len() > PASTE_MAX {
@@ -134,7 +139,10 @@ impl Paste {
         let Some(p) = &mut self.pending else {
             return;
         };
-        let stale = eof || !vt.modes().is_ok_and(|m| m.bracketed_paste == p.bracketed);
+        let stale = eof
+            || !vt
+                .input_modes()
+                .is_ok_and(|m| m.bracketed_paste == p.bracketed);
         if p.reply.is_some() && (stale || Instant::now() >= p.until) {
             self.interrupted = Some(p.receipt(false));
             p.stop();

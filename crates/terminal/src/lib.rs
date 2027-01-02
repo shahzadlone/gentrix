@@ -391,6 +391,12 @@ impl Terminal {
         self.vt.images(self.image_cell(), limit)
     }
 
+    /// Read the live parser even during a presentation hold, without
+    /// constructing a render state or inspecting any guest text.
+    pub fn input_modes(&self) -> io::Result<gentrix_protocol::InputModes> {
+        self.vt.input_modes()
+    }
+
     pub fn modes(&self) -> io::Result<Modes> {
         self.vt.modes()
     }

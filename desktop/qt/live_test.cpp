@@ -5760,6 +5760,7 @@ private slots:
             open(desk.get());
             if (QTest::currentTestFailed()) return;
             QVERIFY(evidence->text().contains("Paste interrupted") && evidence->text().contains("of 65536 bytes"));
+            QVERIFY(evidence->text().contains("Bracketed paste"));
             QVERIFY(!apply->isVisible() && !clean->isVisible());
             QVERIFY(!dialog->findChild<QPushButton *>("ackPaste")->isVisible());
             if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".controls-paste.png", "PNG"));
@@ -5787,6 +5788,7 @@ private slots:
         if (QTest::currentTestFailed()) return;
         QVERIFY(evidence->text().contains("Input · Another view · Generation 1"));
         QVERIFY(evidence->text().contains("Size 80×24 · Another view · Generation 1"));
+        QVERIFY(evidence->text().contains("Primary screen · Plain paste · Normal arrows · Legacy keys"));
         QVERIFY(!apply->isVisible() && !clean->isVisible());
         close();
         open(desk.get());
@@ -14110,6 +14112,16 @@ private slots:
         auto *screen = desk->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_VERIFY(screen->toPlainText().contains("echo preserved"));
+        desk->findChild<QToolButton *>("status")->click();
+        auto *controls = QApplication::activeModalWidget();
+        QVERIFY(controls && controls->objectName() == "terminalControls");
+        auto *sample = controls->findChild<QLabel *>("controlEvidence");
+        QTRY_VERIFY(sample->text().contains("Input modes unavailable"));
+        QVERIFY(!sample->text().contains("Plain paste"));
+        QTest::keyClick(controls, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         plainRetained(screen, false);
         QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
         auto *view = screen->viewport();

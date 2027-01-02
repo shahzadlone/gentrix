@@ -96,6 +96,7 @@ impl Remote {
                         | Action::Reports { .. }
                         | Action::BlockedReports { .. }
                         | Action::Marked { .. }
+                        | Action::Controls { .. }
                         | Action::PasteStatus { .. },
                     ) => Refusal::Offline,
                     _ => Refusal::Unknown,

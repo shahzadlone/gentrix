@@ -184,6 +184,18 @@ void TerminalControls::offer(const QJsonObject &data)
                    grantLine("Input", input, writer) + "\n\n" +
                    grantLine(QString("Size %1×%2").arg(grid["cols"].toInt()).arg(grid["rows"].toInt()), size,
                              sizing->owns(size["generation"].toString()));
+    const auto modes = data["modes"].toObject();
+    const int flags = modes["kittyFlags"].toInt(-1);
+    if (modes["bracketedPaste"].isBool() && modes["applicationCursor"].isBool() &&
+        modes["alternate"].isBool() && flags >= 0 && flags <= 255) {
+        text += QString("\n\n%1 · %2 · %3 · %4")
+                    .arg(modes["alternate"].toBool() ? "Alternate screen" : "Primary screen",
+                         modes["bracketedPaste"].toBool() ? "Bracketed paste" : "Plain paste",
+                         modes["applicationCursor"].toBool() ? "Application arrows" : "Normal arrows",
+                         flags ? QString("Kitty flags %1").arg(flags) : QString("Legacy keys"));
+    } else {
+        text += "\n\nInput modes unavailable · Paste checked separately";
+    }
     if (!stopped.isEmpty()) {
         text += QString("\n\nPaste interrupted · %1 of %2 bytes reported · Generation %3%4")
                     .arg(stopped["written"].toInt()).arg(stopped["total"].toInt()).arg(stopped["generation"].toString())
