@@ -4175,12 +4175,24 @@ with open('gate') as f:
         space = self.cli('space-new', 'Other')
         os.mkfifo(self.root / 'handoff')
         self.addCleanup(os.close, os.open(self.root / 'handoff', os.O_RDWR | os.O_NONBLOCK))
+        os.mkfifo(self.root / 'helper-stage')
+        self.addCleanup(os.close, os.open(self.root / 'helper-stage', os.O_RDWR | os.O_NONBLOCK))
         watched = self.cli('open', '--space', space, '--', '/bin/sh', '-i', '-c',
                            r'''/bin/sh -c '
+child() { printf "\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007"; }
 printf "\033]7501;state=working\007\033]7501;state=blocked:kind=auth\007\033]7501;state=working\007"
 printf "\033]7501;state=done\007\033]7501;state=done\007\033]7501;state=idle:app=builder\007"
-printf "\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007"
+printf "\033]7501;state=blocked:kind=auth:id=review2/test\007"
+child
 printf child-ready
+read stage < helper-stage
+printf "\033]7501;state=working:app=lint:id=review\007parent-arrived\n"
+read stage < helper-stage
+printf "\033]7501;state=clear:id=review\007helper-gone\n"
+read stage < helper-stage
+printf "\033]7501;state=clear:id=review2\007"
+child
+printf helper-restored
 read step < handoff'
 read original
 printf 'returned:%s\n' "$original"

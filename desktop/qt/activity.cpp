@@ -377,7 +377,7 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Program reports · Local");
         setObjectName("programReports");
-        resize(760, 470);
+        resize(920, 560);
         auto *layout = new QVBoxLayout(this);
         auto *origin = new QLabel("Pane: " + ticket.pane() + "\nRun: " + ticket.target["run"].toString());
         origin->setTextFormat(Qt::PlainText);
@@ -392,12 +392,15 @@ public:
         summary->setWordWrap(true);
         layout->addWidget(summary);
         rows->setObjectName("reportRecords");
-        rows->setAccessibleName("Program claims, newest first");
-        rows->setRootIsDecorated(false);
-        rows->setHeaderLabels({"Reported state", "Needs", "Progress", "Record", "App", "Age at read"});
+        rows->setAccessibleName("Program claims and helpers, newest branch first");
+        rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHeaderLabels({"Record", "Reported state", "Needs", "Progress", "App", "Blocked below", "Age at read"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
-        rows->header()->setSectionResizeMode(3, QHeaderView::Stretch);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Interactive);
+        rows->setColumnWidth(0, 230);
         layout->addWidget(rows, 2);
         detail->setObjectName("reportText");
         detail->setReadOnly(true);
@@ -417,6 +420,12 @@ public:
         jobs->setToolTip("Read the current process group and its ancestors separately. No arguments, environment or provider check.");
         actions->addWidget(jobs);
         connect(jobs, &QPushButton::clicked, this, [this] { new Foreground(this, ticket); });
+        blocked->setObjectName("reportNextBlocked");
+        blocked->setAutoDefault(false);
+        blocked->setEnabled(false);
+        blocked->setToolTip("Reveal the next blocked claim in this snapshot, even in a folded group. No reply is sent.");
+        actions->addWidget(blocked);
+        connect(blocked, &QPushButton::clicked, this, [this] { nextBlocked(); });
         actions->addStretch();
         refresh->setAutoDefault(false);
         refresh->setObjectName("reportRefresh");
@@ -426,71 +435,153 @@ public:
         layout->addLayout(actions);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         connect(refresh, &QPushButton::clicked, this, &Reports::read);
-        connect(rows, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *item) {
-            if (!item) {
-                detail->clear();
-                return;
-            }
-            const auto r = item->data(0, Qt::UserRole).toJsonObject();
-            QString description = "Record: " + item->text(3);
-            if (r["inheritedFrom"].isString())
-                description += " · App inherited from " + path(r["inheritedFrom"].toString());
-            detail->setPlainText(description + "\nTitle: " + r["title"].toString() +
-                                 "\nMessage: " + r["message"].toString());
-        });
+        connect(rows, &QTreeWidget::currentItemChanged, this, &Reports::describe);
         open();
         rows->setFocus();
         read();
     }
 
 private:
-    static QString path(const QString &id) { return id.isEmpty() ? "/" : "/" + id; }
+    static QString path(const QString &id) { return "/" + id; }
+
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (key->key() == Qt::Key_F5 && !key->modifiers() && !layoutCommit(*key)) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return;
+        }
+        QDialog::keyPressEvent(key);
+    }
+
+    static QJsonObject record(const QTreeWidgetItem *item)
+    {
+        return item->data(0, Qt::UserRole + 1).toJsonObject();
+    }
+
+    void describe(QTreeWidgetItem *item)
+    {
+        if (!item) return detail->clear();
+        const auto r = record(item);
+        QString description = "Record: " + item->data(0, Qt::UserRole).toString();
+        if (!item->text(5).isEmpty()) description += " · Blocked below: " + item->text(5);
+        if (r.isEmpty()) return detail->setPlainText(description + "\nNo report for this path. Only its helpers were observed.");
+        if (r["inheritedFrom"].isString())
+            description += " · App inherited from " + path(r["inheritedFrom"].toString());
+        detail->setPlainText(description + "\nTitle: " + r["title"].toString() + "\nMessage: " + r["message"].toString());
+    }
+
+    void nextBlocked()
+    {
+        QTreeWidgetItemIterator it(rows);
+        QTreeWidgetItem *first = nullptr;
+        bool past = false;
+        for (; *it; ++it) {
+            if (record(*it)["state"] == "blocked") {
+                if (past) { first = *it; break; }
+                if (!first) first = *it;
+            }
+            if (*it == rows->currentItem()) past = true;
+        }
+        if (!first) return;
+        for (auto *p = first->parent(); p; p = p->parent()) p->setExpanded(true);
+        rows->setCurrentItem(first);
+        rows->scrollToItem(first);
+        focusListSelection(rows);
+    }
+
+    void publish(const QJsonObject &sample)
+    {
+        // A path can outlive its actual report. An ancestor inserted for
+        // context is never a substitute for a previously selected claim.
+        const auto place = TreePlace::capture(rows);
+        const auto *old = rows->currentItem();
+        const auto selected = old && old->isSelected() ? old->data(0, Qt::UserRole).toString() : QString();
+        const bool wasClaim = old && !record(old).isEmpty();
+        QSet<QString> folded;
+        for (QTreeWidgetItemIterator it(rows); *it; ++it)
+            if ((*it)->childCount() && !(*it)->isExpanded()) folded.insert((*it)->data(0, Qt::UserRole).toString());
+        const QSignalBlocker guard(rows);
+        rows->clear();
+        const auto records = sample["osc7501"].toArray();
+        QHash<QString, QTreeWidgetItem *> nodes;
+        QTreeWidgetItem *newest = nullptr;
+        int waits = 0;
+        // Sibling order is the newest update anywhere in each branch. A
+        // later parent record fills its existing row without moving it.
+        for (const auto &value : records) {
+            const auto r = value.toObject();
+            const auto id = r["id"].toString();
+            auto *parent = rows->invisibleRootItem();
+            qsizetype end = 0;
+            for (;;) {
+                const auto key = path(id.left(end));
+                auto *&row = nodes[key];
+                if (!row) {
+                    row = new QTreeWidgetItem(parent, {key, "No report"});
+                    row->setData(0, Qt::UserRole, key);
+                }
+                parent = row;
+                if (end == id.size()) break;
+                end = id.indexOf('/', end + 1);
+                if (end < 0) end = id.size();
+            }
+            if (!newest) newest = parent;
+            parent->setData(0, Qt::UserRole + 1, r);
+            parent->setText(1, r["state"].toString());
+            parent->setText(2, r["kind"].toString());
+            parent->setText(3, reportProgress(r));
+            parent->setText(4, r["app"].toString());
+            parent->setText(6, reportAge(r));
+            if (r["state"] == "blocked") {
+                ++waits;
+                for (auto *p = parent->parent(); p; p = p->parent())
+                    p->setData(5, Qt::DisplayRole, p->data(5, Qt::DisplayRole).toInt() + 1);
+            }
+        }
+        for (auto *row : std::as_const(nodes)) {
+            if (row->childCount()) row->setExpanded(!folded.contains(row->text(0)));
+            auto label = row->text(1);
+            if (!row->text(2).isEmpty()) label += " · " + row->text(2);
+            if (!row->text(5).isEmpty()) label += " · Blocked below: " + row->text(5);
+            row->setData(0, Qt::AccessibleDescriptionRole, label);
+        }
+        auto *match = initial ? newest : nodes.value(selected);
+        if (match && !initial && wasClaim != !record(match).isEmpty()) match = nullptr;
+        initial = false;
+        rows->setCurrentItem(match);
+        describe(match);
+        if (!match && !records.isEmpty() && !selected.isEmpty())
+            detail->setPlainText("The previous record is gone or changed. Select a report to inspect it.");
+        if (const auto *anchor = nodes.value(place.key.toString())) place.restore(rows, rows->indexFromItem(anchor));
+        blocked->setEnabled(waits > 0);
+        QString label = shortLeaderResult(sample["exit"]) + (sample["eof"].toBool() ? " · Output drained" : " · Output open") +
+            " · Frame " + sample["frame"].toString();
+        label += records.isEmpty() ? QString("\nNo current reports. Program status unknown.")
+                                   : QString(" · %1 reports · %2 blocked").arg(records.size()).arg(waits);
+        if (sample["evicted"].toBool()) label += "\nOlder records were evicted. This list may be incomplete.";
+        summary->setText(label);
+    }
 
     void read()
     {
-        if (auto *item = rows->currentItem())
-            selected = item->text(3);
-        rows->clear();
-        detail->clear();
         refresh->setEnabled(false);
-        summary->setText("Checking this run…");
+        summary->setText(initial ? "Checking this run…" : "Refreshing · Previous snapshot only");
         fetch(this, {"reports", "task:" + ticket.task, "--target",
                      QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))},
               [this](const QJsonObject &sample) {
             refresh->setEnabled(true);
             if (sample["target"] != ticket.target || !sample["osc7501"].isArray()) {
-                summary->setText(sample["refused"] == "unsupported"
-                    ? "This host does not support program reports."
-                    : "Could not verify the original program. Refresh Activity before choosing another run.");
-                return;
-            }
-            const auto records = sample["osc7501"].toArray();
-            const auto leader = shortLeaderResult(sample["exit"]);
-            QString label = leader + (sample["eof"].toBool() ? " · Output drained" : " · Output open") +
-                " · Frame " + sample["frame"].toString();
-            label += records.isEmpty() ? QString("\nNo current reports. Program status unknown.")
-                                       : QString(" · %1 reports, newest first").arg(records.size());
-            if (sample["evicted"].toBool())
-                label += "\nOlder records were evicted. This list may be incomplete.";
-            summary->setText(label);
-            QTreeWidgetItem *match = nullptr;
-            for (const auto &value : records) {
-                const auto r = value.toObject();
-                const auto id = path(r["id"].toString());
-                auto *item = new QTreeWidgetItem(rows, {r["state"].toString(), r["kind"].toString(),
-                    reportProgress(r), id, r["app"].toString(), reportAge(r)});
-                item->setData(0, Qt::UserRole, r);
-                if (selected == id || (selected.isEmpty() && !match))
-                    match = item;
-            }
-            rows->setCurrentItem(match);
-            if (!match && !records.isEmpty())
-                detail->setPlainText("The previous record is gone. Select a report to inspect it.");
+                summary->setText((initial ? QString() : QString("Previous snapshot only. ")) +
+                    (sample["refused"] == "unsupported" ? "This host does not support program reports."
+                     : "Could not verify the original program. Refresh Activity before choosing another run."));
+            } else publish(sample);
+            announce(summary, summary->text());
         });
     }
 
     const Ticket ticket;
-    QString selected;
+    bool initial = true;
+    QPushButton *blocked = new QPushButton("Next &blocked");
     QLabel *summary = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
     QPlainTextEdit *detail = new QPlainTextEdit;
