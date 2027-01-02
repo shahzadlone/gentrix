@@ -153,6 +153,25 @@ static QProcess *holdClient(QObject *desk, const QString &command)
     return nullptr;
 }
 
+static void readParked(QWidget *dialog, const QString &pane, const QString &expected, const QString &excluded = {})
+{
+    auto *read = dialog->findChild<QPushButton *>("shelfOutput");
+    QTRY_VERIFY(read->isVisible() && read->isEnabled());
+    QVERIFY(read->accessibleDescription().contains(pane));
+    read->setFocus();
+    QTest::keyClick(read, Qt::Key_Return);
+    auto *reader = QApplication::activeModalWidget();
+    QVERIFY(reader && reader->objectName() == "routeEvidence");
+    auto *text = reader->findChild<QPlainTextEdit *>("retainedOutput");
+    QTRY_VERIFY2(text->toPlainText().contains(expected), qPrintable(reader->findChild<QLabel *>("evidenceDetails")->text()));
+    QVERIFY(text->isReadOnly() && (excluded.isEmpty() || !text->toPlainText().contains(excluded)));
+    QTest::keyClick(reader, Qt::Key_Escape);
+    QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+    dialog->activateWindow();
+    QVERIFY(QTest::qWaitForWindowActive(dialog));
+    QTRY_VERIFY(read->hasFocus());
+}
+
 // Deliver another modal synchronously, before the outgoing review is
 // deleted. Neither a duplicate click nor a second close owns the new field.
 static void replaceReview(QWidget *desk, QPushButton *button, QWidget *closing, const QString &command)
@@ -19740,6 +19759,9 @@ private slots:
         query->setText("Studio");
         QTRY_VERIFY(preview->toPlainText().contains(panes[2]) && preview->toPlainText().contains("No exit reported"));
         if (panes[1] != "Recover") {
+            readParked(dialog, panes[2], "echo $$ re-");
+            QCOMPARE(query->text(), "Studio");
+            QCOMPARE(scope->currentIndex(), 2);
             QVERIFY(!recover->isEnabled() && recover->isHidden() && end->isHidden());
             QVERIFY(dialog->findChild<QLabel *>("shelfAccess")->text().contains(panes[1]));
             QTest::keyClick(query, Qt::Key_Return);
@@ -20074,7 +20096,9 @@ private slots:
                 return;
             }
             QTRY_VERIFY2(recover->isEnabled(), qPrintable(preview->toPlainText()));
+            QVERIFY(!dialog->findChild<QComboBox *>("shelfOutputPane")->isVisible());
             if (visit) {
+                readParked(dialog, panes[3], "echo $$ re-");
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-hold.png", "PNG"));
                 submit(recover);
@@ -20325,6 +20349,25 @@ private slots:
         QTRY_VERIFY(refresh->isEnabled() && recover->isEnabled() && query->hasFocus());
         QVERIFY(split->text(1).contains("gx-park-first") && split->text(1).contains("cat"));
         QVERIFY(status->text().contains("UTC"));
+        auto *read = dialog->findChild<QPushButton *>("shelfOutput");
+        auto *outputPane = dialog->findChild<QComboBox *>("shelfOutputPane");
+        QVERIFY(outputPane->isVisible() && !read->isEnabled() && outputPane->currentIndex() == -1);
+        outputPane->setFocus();
+        QTest::keyClick(outputPane, Qt::Key_End);
+        QCOMPARE(outputPane->currentIndex(), 1);
+        QTest::mousePress(read, Qt::LeftButton);
+        outputPane->setCurrentIndex(0);
+        outputPane->setCurrentIndex(1);
+        QTest::mouseRelease(read, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        readParked(dialog, panes[3], "sibling-only", "second-program");
+        QCOMPARE(focus->currentIndex(), 0);
+        rows->setCurrentItem(other);
+        QVERIFY(outputPane->isHidden());
+        rows->setCurrentItem(split);
+        QVERIFY(!read->isEnabled() && outputPane->currentIndex() == -1);
+        outputPane->setCurrentIndex(0);
+        query->setFocus();
         focus->setCurrentIndex(2);
         QCOMPARE(focus->currentData().toString(), panes[3]);
         QInputMethodEvent compose("に", {}), clear;
@@ -20350,6 +20393,7 @@ private slots:
         QTRY_VERIFY(refresh->isEnabled() && status->text().contains("unavailable"));
         QVERIFY(!recover->isEnabled() && !end->isEnabled() && !focus->isEnabled());
         QVERIFY(detail->toPlainText().contains("Terminal evidence unavailable"));
+        QVERIFY(!read->isEnabled());
         QVERIFY(!detail->toPlainText().contains("gx-park-first") && split->text(1) == "cat");
         QTest::keyClick(query, Qt::Key_F5);
         QTRY_VERIFY(refresh->isEnabled() && recover->isEnabled() && end->isEnabled());
@@ -20369,6 +20413,9 @@ private slots:
         QVERIFY(!recover->isEnabled() && !end->isEnabled());
         QVERIFY(!split->text(1).contains("gx-park-first") && split->text(1).contains("python"));
         query->setText("cat");
+        QVERIFY(outputPane->currentIndex() == -1 && !read->isEnabled());
+        outputPane->setCurrentIndex(0);
+        readParked(dialog, panes[2], "second-program", "sibling-only");
         QVERIFY(!split->isHidden() && !other->isHidden() && recover->isEnabled());
         focus->setCurrentIndex(1);
         rows->setFocus();
@@ -20395,6 +20442,10 @@ private slots:
         QVERIFY(detail->toPlainText().contains("Leader exited (17) · Output drained"));
         QVERIFY(!detail->toPlainText().contains("still open"));
         QCOMPARE(focus->currentData().toString(), panes[2]);
+        focus->setCurrentIndex(2);
+        readParked(dialog, panes[2], "last-child-output", "sibling-only");
+        QCOMPARE(focus->currentData().toString(), panes[3]);
+        QCOMPARE(query->text(), "cat");
         QTest::keyClick(dialog, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -20428,7 +20479,8 @@ private slots:
         QTRY_VERIFY(scope->itemText(2).endsWith("(3)"));
         scope->setCurrentIndex(2);
         oneVisibleRow(rows);
-        revealSelectedRow(rows, {recover, end});
+        auto *output = dialog->findChild<QPushButton *>("shelfOutput");
+        revealSelectedRow(rows, {recover, end, output});
         query->setFocus();
         rows->scrollToBottom();
         QTest::keyClick(query, Qt::Key_Return);
@@ -20438,7 +20490,7 @@ private slots:
         puts("shelf-held");
         fflush(stdout);
         QTRY_COMPARE_WITH_TIMEOUT(first->text(4), "Hold changed", 3000);
-        QVERIFY(!recover->isEnabled() && !end->isEnabled());
+        QVERIFY(!recover->isEnabled() && !end->isEnabled() && !output->isEnabled());
         QTest::mouseRelease(recover, Qt::LeftButton);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(first->isHidden() && !second->isHidden() && !rows->currentItem());

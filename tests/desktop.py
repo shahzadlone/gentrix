@@ -5355,7 +5355,8 @@ with open('exit') as gate:
             signals[stage] = os.open(self.root / stage, os.O_RDWR | os.O_NONBLOCK)
             self.addCleanup(os.close, signals[stage])
         leader = self.cli('open', '--', str(source), '-c', 'read next < exec; exec /usr/bin/python3 observe.py')
-        sibling = self.cli('split', leader, 'right', '1', '--', '/bin/cat')
+        sibling = self.cli('split', leader, 'right', '1', '--', '/bin/sh', '-c', 'echo sibling-only; exec /bin/cat')
+        self.cli('wait-output', sibling, '3', '--screen', 'sibling-only')
         neighbor = self.cli('open', '--', '/bin/cat')
         for pane, revision in ((leader, '2'), (neighbor, '1')):
             self.cli('park', json.loads(self.cli('address', pane))['tab'], revision, '600')

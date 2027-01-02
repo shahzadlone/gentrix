@@ -1629,6 +1629,20 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: source in read_node(bus, preview).text and 'No exit reported' in read_node(bus, preview).text,
              'verified original parked terminal')
     capture_desktop(screen, '.parked.png')
+    read = find('Retained output…')
+    assert source in prop(read_node(bus, read).obj, 'Accessible', 'Description')
+    # AT-SPI press can activate a button without moving keyboard focus.
+    assert dbus.Interface(read_node(bus, read).obj, AT + 'Component').GrabFocus(timeout=1)
+    wait_for(lambda: read_node(bus, read).focused, 'focus retained output action')
+    press('Retained output…')
+    focus_window(screen, 'Retained output · Read only')
+    retained = find('Retained terminal rows, read only')
+    wait_for(lambda: read_node(bus, retained).text.strip() == 'abc', 'parked original text')
+    assert not current().showing and current().selection() == [0, 2]
+    capture_desktop(screen, '.held-reader.png')
+    type_keys(screen, ['Escape'])
+    focus_window(screen, 'Parked tabs · Local')
+    wait_for(lambda: read_node(bus, read).focused, 'parked read action focus restored')
     events.drain()
     press('Recover selected tab')
     wait_for(lambda: current().showing, 'restored original terminal')

@@ -52,6 +52,7 @@ struct Parked final : QTreeWidgetItem {
     QJsonObject tab;
     QString path, terms, notice;
     QStringList panes, addresses, windowNames;
+    QList<Ticket> members;
     ProgramSample sample, reading;
     QSet<QString> questions;
     quint64 deadline = 0;
@@ -76,7 +77,7 @@ public:
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("shelfDialog");
         setWindowTitle("Parked tabs · Local · " + QSysInfo::machineHostName());
-        resize(880, 520);
+        resize(900, 620);
         deskStyle(this, R"(
             QLineEdit, QComboBox, QTreeWidget { background: palette(base); border: 1px solid palette(mid);
                 padding: 6px; selection-background-color: palette(highlight); selection-color: palette(highlighted-text); }
@@ -110,6 +111,22 @@ public:
         progress->setTextFormat(Qt::PlainText);
         progress->setWordWrap(true);
         programs->addWidget(progress, 1);
+        outputPane->setObjectName("shelfOutputPane");
+        outputPane->setAccessibleName("Pane for retained output");
+        outputPane->setPlaceholderText("Choose a pane");
+        outputPane->hide();
+        outputPane->setMinimumContentsLength(13);
+        outputPane->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        outputPane->setToolTip("Choose one pane to read. This does not change focus after recovery.");
+        programs->addWidget(outputPane, 1);
+        output->setObjectName("shelfOutput");
+        output->setAutoDefault(false);
+        output->setToolTip("Read one pane’s screen and retained history without recovery or input control.");
+        programs->addWidget(output);
+        connect(outputPane, &QComboBox::currentIndexChanged, this, [this] {
+            activation.cancel();
+            updateOutput(selected());
+        });
         box->addLayout(programs);
         rows->setObjectName("shelfResults");
         rows->setAccessibleName("Parked tabs on this machine");
@@ -155,7 +172,7 @@ public:
         preview->setReadOnly(true);
         preview->setMaximumHeight(175);
         panel->addWidget(preview, 1);
-        box->addLayout(panel);
+        box->addLayout(panel, 1);
         auto *landing = new QHBoxLayout;
         focusLabel->setBuddy(focusPane);
         landing->addWidget(focusLabel);
@@ -167,6 +184,11 @@ public:
         connect(focusPane, &QComboBox::currentIndexChanged, this, &Shelf::changed);
         auto *guide = choiceHint(rows);
         box->addWidget(guide);
+        choice.bind(output, guide, [this] {
+            const auto *row = selected();
+            if (const auto *ticket = outputTicket(row))
+                showEvidence(this, *ticket, "Parked review · Hold " + row->tab["hold"].toObject()["operation"].toString());
+        });
         choice.bind(inspect, guide, [this, linked] {
             if (const auto *row = selected())
                 showCountedQuestions(this, owner, linked, "parked tab:" + row->tab["id"].toString(), row->questions);
@@ -221,6 +243,7 @@ public:
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &Shelf::changed);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         cancel->installEventFilter(this);
+        output->installEventFilter(this);
         query->installEventFilter(this);
         rows->installEventFilter(this);
         if (editable) {
@@ -358,6 +381,7 @@ private:
             QSet<QString> lost;
             for (const auto &value : unavailable)
                 lost.insert("run:" + value.toObject()["target"].toObject()["run"].toString());
+            holdsChecked = true;
             const auto previous = holdNotice;
             holdNotice = editable && !data["storageFault"].toString().isEmpty() ? "Storage blocked. Inspect only." : QString();
             bool redraw = previous != holdNotice;
@@ -452,6 +476,7 @@ private:
                 row->identified &= !task.isEmpty() && target["instance"] == layout["instance"];
                 row->addresses << "pane:" + pane << "run:" + run << "task:" + task;
                 if (!task.isEmpty()) byTask.insert(task, row);
+                row->members.append({owner, id, task, target, tab["revision"].toString()});
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
                 if (const auto *report = localNames.report(target); report && !report->alias.isEmpty()) {
                     row->panes.last() += "\n  Pane alias in this window: " + report->alias;
@@ -520,9 +545,8 @@ private:
             ++checking;
             row->reading = {row->panes};
             row->reading.verified = row->identified;
-            pending.enqueue({row, row->pending++, row->tab["root"].toObject()});
-            for (const auto &split : row->tab["splits"].toArray())
-                pending.enqueue({row, row->pending++, split.toObject()["target"].toObject()});
+            for (const auto &member : std::as_const(row->members))
+                pending.enqueue({row, row->pending++, member.target});
             row->setText(2, "Checking…");
         }
         progress->setText(checking ? "Checking programs · Previous results remain visible until each tab is checked." :
@@ -778,6 +802,52 @@ private:
         return selectedPane.isEmpty() ? focusPane->currentData().toString() : selectedPane;
     }
 
+    QString paneLabel(const Ticket &ticket, int position) const
+    {
+        auto label = QString("Pane %1 · ").arg(position);
+        if (const auto *report = names.report(ticket.target); report && !report->alias.isEmpty())
+            label += report->alias + " · ";
+        return label + ticket.pane();
+    }
+
+    const Ticket *outputTicket(const Parked *row) const
+    {
+        if (!row || !holdsChecked || offline || !row->notice.isEmpty() || row->pending || !row->sample.verified)
+            return nullptr;
+        if (!selectedPane.isEmpty()) {
+            for (const auto &member : row->members)
+                if (member.pane() == selectedPane) return &member;
+            return nullptr;
+        }
+        if (row->members.size() == 1) return &row->members.first();
+        if (row != outputRow || outputPane->currentIndex() < 0) return nullptr;
+        return &row->members.at(outputPane->currentIndex());
+    }
+
+    void updateOutput(const Parked *row)
+    {
+        // A fixed Search/Activity preview already names a pane. The direct
+        // shelf has separate read and landing choices, including for observers.
+        const auto *picker = row && selectedPane.isEmpty() && row->members.size() > 1 ? row : nullptr;
+        if (picker != outputRow) {
+            const QSignalBlocker block(outputPane);
+            outputRow = picker;
+            outputPane->hidePopup();
+            outputPane->clear();
+            if (picker) {
+                for (const auto &member : picker->members)
+                    outputPane->addItem(paneLabel(member, outputPane->count() + 1));
+                outputPane->setCurrentIndex(-1);
+            }
+            outputPane->setVisible(picker);
+        }
+        outputPane->setEnabled(picker && !offline && picker->notice.isEmpty());
+        const auto *ticket = outputTicket(row);
+        output->setEnabled(ticket);
+        output->setAccessibleDescription(ticket ? "Read only · Pane " + ticket->pane() + " · task:" + ticket->task :
+            picker ? "Choose a pane to inspect without recovering this tab." : "No verified pane selected.");
+    }
+
     void showFocusChoice(const Parked *row, bool ready)
     {
         // Search and Activity already have an exact destination. On the direct
@@ -790,15 +860,8 @@ private:
             focusPane->clear();
             if (row) {
                 focusPane->addItem("Previous selection");
-                const auto add = [this](const QJsonObject &target) {
-                    const auto pane = target["pane"].toString();
-                    auto label = QString("Pane %1 · ").arg(focusPane->count());
-                    if (const auto *report = names.report(target); report && !report->alias.isEmpty())
-                        label += report->alias + " · ";
-                    focusPane->addItem(label + pane, pane);
-                };
-                add(row->tab["root"].toObject());
-                for (const auto &split : row->tab["splits"].toArray()) add(split.toObject()["target"].toObject());
+                for (const auto &member : row->members)
+                    focusPane->addItem(paneLabel(member, focusPane->count()), member.pane());
             }
         }
         focusPane->setEnabled(ready);
@@ -811,6 +874,7 @@ private:
         auto *row = selected();
         const bool ready = available(row);
         showFocusChoice(row, ready);
+        updateOutput(row);
         updateQuestions(row);
         restore->setEnabled(ready);
         review->setEnabled(ready);
@@ -857,6 +921,10 @@ private:
     PreviewMap map;
     const WindowNames names;
     const Parked *focusRow = nullptr;
+    const Parked *outputRow = nullptr;
+    bool holdsChecked = false;
+    QComboBox *outputPane = new QComboBox;
+    QPushButton *output = new QPushButton("Retained output…");
     QLabel *focusLabel = new QLabel("Focus after recovery");
     QComboBox *focusPane = new QComboBox;
     const QJsonObject owner;
