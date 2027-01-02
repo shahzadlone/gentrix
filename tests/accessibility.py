@@ -161,6 +161,15 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants'], grants)
 
+    def test_tool_group_returns_reader_to_the_filtered_group_without_opening_a_tool(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        run_reader(self, 'tools', pane)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_method_reader_enters_a_filtered_preview_then_returns_without_copying_or_acting(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
@@ -497,7 +506,7 @@ def group_journey(screen, desk, bus, source, right, bottom):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def actions_journey(screen, desk, bus, events, source, locations):
+def actions_journey(screen, desk, bus, events, source, journey, locations):
     from Xlib import X
     from input.probe import type_keys
     from observer import prop, read_node, scan
@@ -513,12 +522,43 @@ def actions_journey(screen, desk, bus, events, source, locations):
     wait_for(lambda: 'Input enabled' in description(read_node(bus, terminal)), 'writer grant')
     type_keys(screen, ['a'])
     wait_for(lambda: 'a' in read_node(bus, terminal).text, 'original input')
+    if journey == 'tools':
+        type_keys(screen, ['Alt_L+t'])
+        focus_window(screen, 'New tab')
+        query = focused('Search all tools')
+        type_keys(screen, [*'task'])
+        group = 'Task views  ›'
+        focused_cell(screen, bus, events, 'Down', group)
+        type_keys(screen, ['Return'])
+        focused('Search task views')
+        type_keys(screen, [*'activity'])
+        wait_for(lambda: read_node(bus, query).text == 'activity', 'inner filter')
+        type_keys(screen, ['Escape'])
+        wait_for(lambda: not read_node(bus, query).text, 'cleared inner filter')
+        # Refiltering retires inner cells. Require a focus event on the
+        # newly published outer cell, not the address from before Return.
+        events.drain()
+        type_keys(screen, ['Escape'])
+        wait_for(lambda: read_node(bus, query).text == 'task', 'outer filter')
+        address = focused(group)
+        wait_for(lambda: (address, 'focused') in events.drain(), 'restored group cell focus')
+        restored = read_node(bus, address)
+        assert restored.selected and restored.focused and restored.showing, restored
+        assert 'without creating a tab' in description(restored)
+        capture_desktop(screen, '.tools-return.png')
+        type_keys(screen, ['Escape', 'Escape'])
+        desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+        return
     type_keys(screen, ['Control_L+Shift_L+p'])
     focus_window(screen, 'Search · Local')
     type_keys(screen, ['Shift_L+period'])
     focus_window(screen, 'Actions and settings')
     query = focused('Find an action or setting by name or shortcut')
-    if locations is None:
+    if journey == 'methods':
         type_keys(screen, [*'show', 'space', *'op', 'Return'])
         focus_window(screen, 'Show operation · Local')
         query = focused('Filter negotiated methods or syntax')
@@ -1544,8 +1584,8 @@ def reader(binary, journey, source, tab=None, other=None):
                 return group_journey(screen, window, bus, source, tab, other)
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
-            if journey in ('activity', 'methods'):
-                return actions_journey(screen, window, bus, events, source, json.loads(tab) if tab else None)
+            if journey in ('activity', 'methods', 'tools'):
+                return actions_journey(screen, window, bus, events, source, journey, json.loads(tab) if tab else None)
             if journey in ('settings', 'alternate'):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')
             if journey == 'map':

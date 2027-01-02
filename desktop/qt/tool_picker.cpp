@@ -1,11 +1,13 @@
 #include "tool_picker.h"
 #include "filtered_tree.h"
+#include "search.h"
 #include "announce.h"
 #include "colors.h"
 #include "visible_choice.h"
 
 #include <QLabel>
 #include "local_field.h"
+#include <QTimer>
 #include <QVBoxLayout>
 #include <utility>
 
@@ -57,6 +59,7 @@ public:
         rows->setHeaderHidden(true);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         rows->setSelectionMode(QAbstractItemView::SingleSelection);
         deskStyle(rows, "QTreeWidget::item { padding: 6px; }");
         box->addWidget(rows, 1);
@@ -81,7 +84,10 @@ public:
         box->addLayout(actions);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         connect(back, &QPushButton::clicked, this, [this] { enter(nullptr); });
-        connect(query, &QLineEdit::textChanged, this, &ToolPicker::filter);
+        connect(query, &QLineEdit::textChanged, this, [this] {
+            blurredRange.reset();
+            filter();
+        });
         connect(rows, &QTreeWidget::currentItemChanged, this, &ToolPicker::describe);
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &ToolPicker::describe);
         activation.bind(proceed, [this, stage] {
@@ -106,6 +112,9 @@ public:
 private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
+        if (object == query && event->type() == QEvent::FocusOut)
+            blurredRange = SearchFilter::QueryRange::capture(query);
+        if (object == query && event->type() == QEvent::FocusIn) blurredRange.reset();
         if (activation.filter(object, event)) return true;
         if (event->type() == QEvent::KeyPress && activation.composing() &&
             static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) return true;
@@ -122,21 +131,55 @@ private:
         else reject();
     }
 
+    // This picker owns a fixed set of rows. Only visibility changes, so
+    // retain the exact items, not a filtered position or a display label.
+    struct Origin {
+        QString text;
+        SearchFilter::QueryRange range;
+        Choice *selected;
+        QTreeWidgetItem *top;
+        TreePlace place;
+        QWidget *focus;
+    };
+
     void enter(const ToolGroup *group)
     {
+        activation.cancel();
+        if (group) {
+            origin = Origin{query->text(), blurredRange ? *blurredRange : SearchFilter::QueryRange::capture(query),
+                            current(), rows->itemAt(1, 0), TreePlace::capture(rows), focusWidget()};
+        }
         inside = group;
         back->setVisible(inside);
         rows->setAccessibleName(inside ? inside->name : "All tools");
         query->setPlaceholderText("Search " + rows->accessibleName().toLower());
         query->setAccessibleName(query->placeholderText());
-        const bool empty = query->text().isEmpty();
-        query->resetQuery();
-        if (empty) filter();
-        if (compact) rows->setFocus();
+        const bool returning = !inside && origin.has_value();
+        blurredRange.reset();
+        {
+            const QSignalBlocker block(query);
+            query->resetQuery();
+            if (returning) query->setText(origin->text);
+        }
+        filter(returning ? origin->selected : nullptr);
+        if (returning) {
+            if (origin->focus == rows) rows->setFocus();
+            else if (origin->focus == proceed) proceed->setFocus();
+            else query->setFocus();
+            origin->range.restore(query);
+            if (origin->top) origin->place.restore(rows, rows->indexFromItem(origin->top));
+            origin.reset();
+        } else if (compact) rows->setFocus();
         else query->setFocus();
+        // Qt retires the old accessible cells as it lays out the new
+        // group. Announce the final cell without scheduling a focus move.
+        if (rows->hasFocus() && QAccessible::isActive())
+            QTimer::singleShot(0, this, [this, visit = revision] {
+                if (visit == revision) announceListSelection(rows);
+            });
     }
 
-    void filter()
+    void filter(Choice *restore = nullptr)
     {
         const auto terms = query->text().simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocked(rows);
@@ -150,8 +193,9 @@ private:
             if (show && !first) first = row;
         }
         rows->publishOrder();
-        rows->setCurrentItem(first, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-        if (first) rows->scrollToItem(first);
+        auto *selected = restore ? restore : first;
+        rows->setCurrentItem(selected, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+        if (selected) rows->scrollToItem(selected);
         describe();
     }
 
@@ -163,6 +207,7 @@ private:
 
     void describe()
     {
+        ++revision;
         activation.cancel();
         section->setText(rows->accessibleName());
         const auto *row = current();
@@ -175,6 +220,9 @@ private:
     const QList<ToolGroup> groups;
     const bool compact, staged;
     const ToolGroup *inside = nullptr;
+    quint64 revision = 0;
+    std::optional<Origin> origin;
+    std::optional<SearchFilter::QueryRange> blurredRange;
     QPushButton *back = new QPushButton("All tools");
     QLabel *section = new QLabel;
     LocalField *query = new LocalField;
