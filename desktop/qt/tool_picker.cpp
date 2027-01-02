@@ -5,10 +5,12 @@
 #include "colors.h"
 #include "visible_choice.h"
 
+#include <QHeaderView>
 #include <QLabel>
 #include "local_field.h"
 #include <QTimer>
 #include <QVBoxLayout>
+#include <array>
 #include <utility>
 
 namespace {
@@ -18,8 +20,14 @@ public:
         : QTreeWidgetItem(rows, {tool ? tool->name : group.name + "  ›"}), group(group), tool(tool),
           search(group.name + " " + (tool ? tool->name + " " + tool->detail : group.detail))
     {
-        setData(0, Qt::AccessibleDescriptionRole, tool ? tool->detail : group.detail);
         setToolTip(0, tool ? tool->detail : group.detail);
+    }
+
+    void number(int slot)
+    {
+        const auto key = slot ? QString::number(slot) : QString();
+        setText(1, key);
+        setData(0, Qt::AccessibleDescriptionRole, (slot ? "Preview with " + key + " · " : QString()) + toolTip(0));
     }
 
     const ToolGroup &group;
@@ -56,6 +64,10 @@ public:
         query->setClearButtonEnabled(true);
         box->addWidget(query);
         rows->setObjectName("toolRows");
+        rows->setHeaderLabels({"Choice", "Preview key"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        rows->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         rows->setHeaderHidden(true);
         rows->setRootIsDecorated(false);
         rows->setUniformRowHeights(true);
@@ -116,6 +128,25 @@ private:
             blurredRange = SearchFilter::QueryRange::capture(query);
         if (object == query && event->type() == QEvent::FocusIn) blurredRange.reset();
         if (activation.filter(object, event)) return true;
+        if (object == rows && !activation.composing() &&
+            (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
+            const auto &key = *static_cast<QKeyEvent *>(event);
+            if (!(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key) &&
+                key.key() >= Qt::Key_1 && key.key() <= Qt::Key_9) {
+                event->accept();
+                if (event->type() == QEvent::ShortcutOverride || key.isAutoRepeat()) return true;
+                activation.cancel();
+                const int slot = key.key() - Qt::Key_1;
+                auto *target = numbered[slot];
+                rows->setCurrentItem(target, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                if (target) rows->scrollToItem(target);
+                else {
+                    section->setText(QString("No choice at %1 · Select a row").arg(slot + 1));
+                    announce(section, section->text());
+                }
+                return true;
+            }
+        }
         if (event->type() == QEvent::KeyPress && activation.composing() &&
             static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) return true;
         return false;
@@ -183,17 +214,22 @@ private:
     {
         const auto terms = query->text().simplified().split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocked(rows);
-        Choice *first = nullptr;
+        numbered.fill(nullptr);
+        size_t count = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
             auto *row = static_cast<Choice *>(rows->topLevelItem(i));
             bool show = inside ? &row->group == inside && row->tool : !row->tool || !terms.isEmpty();
             for (const auto &term : terms)
                 if (!row->search.contains(term, Qt::CaseInsensitive)) { show = false; break; }
             row->setHidden(!show);
-            if (show && !first) first = row;
+            if (show) {
+                const bool numberedRow = count < numbered.size();
+                if (numberedRow) numbered[count++] = row;
+                row->number(numberedRow ? int(count) : 0);
+            }
         }
         rows->publishOrder();
-        auto *selected = restore ? restore : first;
+        auto *selected = restore ? restore : numbered.front();
         rows->setCurrentItem(selected, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (selected) rows->scrollToItem(selected);
         describe();
@@ -209,7 +245,7 @@ private:
     {
         ++revision;
         activation.cancel();
-        section->setText(rows->accessibleName());
+        section->setText(rows->accessibleName() + " · 1–9 preview in list");
         const auto *row = current();
         proceed->setEnabled(row);
         proceed->setText(row && row->tool ? (staged ? QString("Use here") : row->tool->action) : "Choose…");
@@ -220,6 +256,7 @@ private:
     const QList<ToolGroup> groups;
     const bool compact, staged;
     const ToolGroup *inside = nullptr;
+    std::array<Choice *, 9> numbered{};
     quint64 revision = 0;
     std::optional<Origin> origin;
     std::optional<SearchFilter::QueryRange> blurredRange;

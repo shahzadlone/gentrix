@@ -5284,6 +5284,7 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(after['grants']['writer']['generation'], '1')
         self.assertEqual(self.cli('capture', pane), 'draft-intact')
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
+        self.assertEqual([s['name'] for s in json.loads(self.cli('spaces'))['spaces']], ['Home', 'While choosing'])
 
     def new_shell_folder(self, mode, *, split=False):
         path = self.root / 'here with spaces'

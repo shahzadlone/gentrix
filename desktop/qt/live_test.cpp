@@ -553,6 +553,12 @@ private slots:
             auto *second = rows->itemBelow(firstPeer);
             QVERIFY(second && second->toolTip(0).contains(panes[3]));
             QVERIFY(!rows->itemBelow(second)); // no already placed, pinned last, held or foreign panes
+            QTest::keyClick(rows, Qt::Key_2);
+            QCOMPARE(rows->currentItem(), second);
+            QVERIFY(!dialog->findChild<QLabel *>("splitChoice")->text().contains(panes[3]));
+            QTest::keyClick(rows, Qt::Key_1);
+            QCOMPARE(rows->currentItem(), firstPeer);
+            QCOMPARE(QApplication::activeModalWidget(), picker);
             // A hidden peer must not change the proposed placement, even
             // with the same target ID and a covered parent dialog.
             query->setText("e");
@@ -41253,6 +41259,29 @@ private slots:
         auto *back = picker->findChild<QPushButton *>("allTools");
         auto *detail = picker->findChild<QLabel *>("toolDetail");
         QTRY_VERIFY(query->hasFocus());
+        QTest::keyClick(query, Qt::Key_2);
+        QCOMPARE(query->text(), "2");
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus());
+        QCOMPARE(rows->currentItem()->text(1), "1");
+        QTest::keyPress(rows, Qt::Key_Return);
+        QTest::keyClick(rows, Qt::Key_2);
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QVERIFY(rows->currentItem()->text(0).contains("Places") && !back->isVisible());
+        QVERIFY(spokenRow(rows, 1, 3).contains("Preview with 2"));
+        QTest::keyClick(rows, Qt::Key_9);
+        QVERIFY(!go->isEnabled() && !rows->currentItem());
+        QTest::keyClick(rows, Qt::Key_Return);
+        QCOMPARE(QApplication::activeModalWidget(), picker);
+        QTest::keyClick(rows, Qt::Key_3);
+        QVERIFY(rows->currentItem()->text(0).contains("Task views"));
+        query->setText("new space");
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "New space…");
+        QKeyEvent repeat(QEvent::KeyPress, Qt::Key_3, {}, "3", true);
+        QApplication::sendEvent(rows, &repeat);
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(1) == "1");
+        query->setFocus();
         const auto full = picker->size();
         picker->resize(430, 300);
         query->setText("a");
@@ -41382,12 +41411,34 @@ private slots:
         QVERIFY(rows->hasFocus() && rows->accessibleName() == "Task views");
         QTest::keyClick(rows, Qt::Key_Escape);
         QVERIFY(rows->hasFocus() && rows->currentItem() == last && rows->accessibleName() == "All tools");
-        QVERIFY(spokenRow(rows, 1, 2).contains("without creating a tab"));
+        QVERIFY(spokenRow(rows, 2, 3).contains("without creating a tab"));
         pickTool("program exits", "Activity");
         auto *activity = QApplication::activeModalWidget();
         QVERIFY(activity && activity->objectName() == "taskActivity");
         QTest::keyClick(activity, Qt::Key_Escape);
         resume();
+        for (bool project : {false, true}) {
+            QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+            picker = QApplication::activeModalWidget();
+            QVERIFY(picker && picker->objectName() == "toolPicker");
+            rows = picker->findChild<QTreeWidget *>("toolRows");
+            QTRY_VERIFY(rows->hasFocus());
+            QTest::keyClick(rows, Qt::Key_2);
+            QTest::keyClick(rows, Qt::Key_Return);
+            QCOMPARE(rows->accessibleName(), "Places");
+            QTest::keyClick(rows, project ? Qt::Key_2 : Qt::Key_1);
+            QCOMPARE(QApplication::activeModalWidget(), picker);
+            go = picker->findChild<QPushButton *>("toolOpen");
+            QTRY_VERIFY(go->width() >= go->sizeHint().width() && go->geometry().right() < picker->width());
+            if (!capture.isEmpty() && project) QVERIFY(picker->grab().save(capture + ".place-tools.png", "PNG"));
+            QTest::keyClick(rows, Qt::Key_Return);
+            auto *destination = QApplication::activeModalWidget();
+            QVERIFY(destination && destination->objectName() == (project ? "projectsDialog" : "newSpaceDialog"));
+            if (!project) QTest::keyClicks(destination->findChild<QLineEdit *>("spaceName"), "Not submitted");
+            QTest::keyClick(destination, Qt::Key_Escape);
+            resume();
+            QCOMPARE(origin->document()->firstBlock().text(), "draft");
+        }
         desk->resize(1220, 740);
         QTest::keyClick(origin, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
         QTRY_VERIFY(QApplication::activeModalWidget());

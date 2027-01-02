@@ -3124,6 +3124,15 @@ private:
                 if (current()) allocate({"--program", operation, "--review", review}, {}, body);
             });
         }});
+        ToolGroup places{"Places", "Organize the local workspace or inspect checkouts. Nothing starts on selection.", {}};
+        places.choices.append({"New space…", "Review a new space on this machine. Enter it or create in the background.",
+                               "Review space…", [this, current] {
+            if (current() && addSpace->isEnabled()) addSpace->click();
+        }});
+        places.choices.append({"Projects and worktrees…", "Browse local checkouts. Choose Inspect folder → Worktrees for a Git project.",
+                               "Open Projects…", [this, current] {
+            if (current() && projects->isEnabled()) projects->click();
+        }});
         ToolGroup views{"Task views", "Open a workspace view without creating a tab or starting a program.", {}};
         const auto view = [this, current, &views](QPushButton *button, const QString &description) {
             views.choices.append({button->text(), description, "Show view", [this, current, button] {
@@ -3145,7 +3154,7 @@ private:
                                      &ticket, linkedPreview(current), referenceLog());
         }});
         chooseTool(pages->window(), "New tab", "Host · " + QSysInfo::machineHostName() + " / " +
-                   rows.value(space)->data(Qt::UserRole + 1).toString(), {std::move(terminals), std::move(views)},
+                   rows.value(space)->data(Qt::UserRole + 1).toString(), {std::move(terminals), std::move(places), std::move(views)},
                    fence.keys->listKeys("palette"));
     }
 
