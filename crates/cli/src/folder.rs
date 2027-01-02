@@ -541,7 +541,13 @@ impl Folder {
         Ok(probe)
     }
 
-    pub fn offer(&self, client: &mut Client, layout: &Layout, writable: bool) -> io::Result<Value> {
+    pub fn offer(
+        &self,
+        client: &mut Client,
+        layout: &Layout,
+        space: SpaceId,
+        writable: bool,
+    ) -> io::Result<Value> {
         let program = shell().ok();
         let probe = shell_probe(program.as_deref());
         let mut matches = Vec::new();
@@ -582,13 +588,53 @@ impl Folder {
         let review = program
             .as_deref()
             .filter(|_| writable && probe.file.is_some() && config::check_host(false).is_ok())
-            .map(|path| self.token(layout, layout.space, path, &probe))
+            .map(|path| self.token(layout, space, path, &probe))
             .transpose()?;
         Ok(json!({
             "source":self.source, "cwd":self.root, "program":program, "shell":probe.info(),
             "matches":matches, "unknown":unknown, "review":review,
         }))
     }
+}
+
+// A local drop offers three independent actions. Never call the startup
+// allocator: even an empty desk must first ask which action the user wants.
+pub(super) fn choices(client: &mut Client, path: &str, space: &str) -> io::Result<()> {
+    let space: SpaceId = space.parse().map_err(io::Error::other)?;
+    if path.is_empty() {
+        return Err(invalid());
+    }
+    if tabs::storage(client)?.is_some() {
+        return Err(io::Error::other("StorageBlocked"));
+    }
+    let (layout, _) = tabs::tabs(client)?;
+    let name = spaces::names(&layout)
+        .find(|(id, _)| *id == space)
+        .ok_or_else(|| io::Error::other("Stale"))?
+        .1;
+    let folder = Folder::resolve(client, path)?;
+    let directory = folder.offer(client, &layout, space, true)?;
+    let action = Action::ReviewProject {
+        path: folder.source.clone(),
+    };
+    let Outcome::ProjectReview(review) = tabs::checked(client, action)? else {
+        return Err(invalid());
+    };
+    let (mut local, identity) = gentrix_local::project::review(folder.source)
+        .map_err(|reason| io::Error::other(format!("{reason:?}")))?;
+    local.existing = review.existing;
+    if identity != folder.identity
+        || local != *review
+        || tabs::tabs(client)?.0.revision != layout.revision
+    {
+        return Err(io::Error::other(
+            "Stale: folder or placement changed. Review again.",
+        ));
+    }
+    print_private(
+        &json!({"directory":directory, "projectReview":review, "instance":layout.instance,
+        "layout":layout.revision, "space":space, "spaceName":name}),
+    )
 }
 
 pub(super) fn managed_options<'a>(

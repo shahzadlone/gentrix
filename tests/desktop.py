@@ -5145,6 +5145,51 @@ with open('typed', 'wb', buffering=0) as out:
     def test_split_in_chosen_folder_rechecks_the_review(self):
         self.new_shell_folder('choose', split=True)
 
+    def test_folder_drop_uses_the_active_space_and_never_treats_a_match_as_a_launch_or_save(self):
+        root = self.root / 'work 100% #1'
+        root.mkdir()
+        alias = self.root / 'link & review'
+        alias.symlink_to(root)
+        origin = self.cli('open', '--', '/bin/cat')
+        parked = self.cli('open', '--cwd', root, '--', '/bin/cat')
+        self.cli('park', json.loads(self.cli('tabs'))['layout']['tabs'][-1]['id'], '1')
+        away = self.cli('space-new', 'Other space')
+        live = self.cli('open', '--space', away, '--cwd', root, '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        owner = before['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        choices = json.loads(self.cli('project-review', alias, '--matches', away, *guard))
+        self.assertEqual(choices['projectReview'], json.loads(self.cli('project-review', alias)))
+        self.assertEqual(choices['space'], away)
+        self.assertEqual(choices['spaceName'], 'Other space')
+        self.assertEqual(choices['layout'], before['revision'])
+        self.assertEqual({t['pane'] for t in choices['directory']['matches']}, {live, parked})
+        self.assertNotIn(origin, json.dumps(choices))
+        self.assertEqual(choices['directory']['cwd'], str(root))
+        self.assertEqual(choices['directory']['source'], str(alias))
+        self.cli('project-review', root, '--matches', 'f' * 32, *guard, failure='Stale')
+        self.cli('allocate', owner['boot'], owner['keeper'], before['space'], before['revision'], '--cwd', alias,
+                 '--review', choices['directory']['review'], failure='Starting folder, program or desk changed')
+        self.assertEqual(json.loads(self.cli('projects')), [])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--drop-folder', origin, alias, root, live], env=env, cwd=self.root,
+               timeout=35, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.cli('capture', live), '')
+        self.assertEqual(self.status(live)['grants']['writer']['generation'], '0')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        project, = json.loads(self.cli('projects'))
+        self.assertEqual(project['root'], str(root))
+        tabs = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual(tabs[:-1], before['tabs'])
+        self.assertEqual(tabs[-1]['space'], away)
+        self.assertFalse(tabs[-1].get('project'))
+        self.assertEqual((root / 'launched').read_text().strip(), str(root))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_starting_folder_warm_matches_are_views_not_writer_requests(self):
         folder = self.root / 'folder with spaces\u200fProgram: "demo"\u061c\\n'
         folder.mkdir()

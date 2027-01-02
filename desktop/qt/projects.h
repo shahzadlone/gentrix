@@ -106,6 +106,7 @@ struct ProjectReading {
 
 struct ProjectVisit {
     Ticket origin;
+    QJsonObject adoption;
     WindowNames names;
     PreviewMap map;
     std::optional<ProjectReading> returning;

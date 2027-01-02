@@ -59,6 +59,9 @@
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QHBoxLayout>
+#include <QDropEvent>
+#include <QMimeData>
+#include <QUrl>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -2592,36 +2595,12 @@ public:
         header->addWidget(actions);
         projects = actions->add("Projects");
         projects->setObjectName("projects");
-        connect(projects, &QPushButton::clicked, this, [this] {
-            if (this->fence.composing || QApplication::activeModalWidget()) return;
-            cancelTravel();
-            const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
-            const auto layout = snapshot["layout"].toObject();
-            ProjectVisit route;
-            if (active()) route.origin = locate(layout, active()->current);
-            route.names = windowNames(false);
-            route.map = previewMap();
-            if (projectReading && route.origin.target == projectReading->selected.target)
-                route.returning = projectReading;
-            route.jump = [this](ProjectReading point) {
-                Visit destination{point.selected, filter};
-                destination.projects = std::move(point);
-                travel(destination, Direction::Jump);
-            };
-            const auto ticket = route.origin;
-            route.linked = linkedPreview([this, space = currentSpace, ticket] { return currentTarget(space, ticket); });
-            const auto access = this->readOnly || storageBlocked ? ProjectAccess::Observe :
-                                hostAllowed ? ProjectAccess::Host : ProjectAccess::Catalog;
-            openProjects(projects->window(), currentSpace, name, layout, std::move(route),
-                access, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
-                    if (currentLaunch(layout, space, ticket))
-                        allocate(proposal);
-                    else {
-                        notice->setText("The original desk changed. Review the project again. Nothing started.");
-                        notice->show();
-                    }
-                });
-        });
+        connect(projects, &QPushButton::clicked, this, [this] { showProjects({}); });
+        if (!readOnly) {
+            projects->setAcceptDrops(true);
+            rail->setAcceptDrops(true);
+            projects->setToolTip("Browse local projects or drop one folder to review it. Nothing starts automatically.");
+        }
         focusToggle = actions->add("Focus");
         focusToggle->setObjectName("focusToggle");
         focusToggle->setCheckable(true);
@@ -3025,6 +3004,78 @@ private:
             const auto id = tab["id"].toString();
             return Page::diagram(pages->window()->palette(), tab, true, byId.value(id, cached.value(id)), pane);
         };
+    }
+
+    void showProjects(const QJsonObject &adoption)
+    {
+        if (this->fence.composing || QApplication::activeModalWidget()) return;
+        cancelTravel();
+        const auto name = rows.value(currentSpace)->data(Qt::UserRole + 1).toString();
+        const auto layout = snapshot["layout"].toObject();
+        ProjectVisit route;
+        route.adoption = adoption;
+        if (active()) route.origin = locate(layout, active()->current);
+        route.names = windowNames(false);
+        route.map = previewMap();
+        if (adoption.isEmpty() && projectReading && route.origin.target == projectReading->selected.target)
+            route.returning = projectReading;
+        route.jump = [this](ProjectReading point) {
+            Visit destination{point.selected, filter};
+            destination.projects = std::move(point);
+            travel(destination, Direction::Jump);
+        };
+        const auto ticket = route.origin;
+        route.linked = linkedPreview([this, space = currentSpace, ticket] { return currentTarget(space, ticket); });
+        const auto access = this->readOnly || storageBlocked ? ProjectAccess::Observe :
+                            hostAllowed ? ProjectAccess::Host : ProjectAccess::Catalog;
+        openProjects(projects->window(), currentSpace, name, layout, std::move(route),
+            access, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
+                if (currentLaunch(layout, space, ticket))
+                    allocate(proposal);
+                else {
+                    notice->setText("The original desk changed. Review the project again. Nothing started.");
+                    notice->show();
+                }
+            });
+    }
+
+    void reviewDrop(const QString &path)
+    {
+        delete std::exchange(folderRead, nullptr);
+        const auto layout = snapshot["layout"].toObject(), owner = layout["instance"].toObject();
+        const auto ticket = active() ? locate(layout, active()->current) : Ticket{};
+        const auto space = currentSpace;
+        folderRead = new QObject(this);
+        fetch(folderRead, {"project-review", path, "--matches", space, "--instance", owner["boot"].toString(), owner["keeper"].toString()},
+            [this, layout, space, ticket, path](const QJsonObject &data) {
+                std::exchange(folderRead, nullptr)->deleteLater();
+                const auto current = [this, layout, space, ticket] {
+                    const auto now = snapshot["layout"].toObject();
+                    return projects->isEnabled() && currentTarget(space, ticket) && !readOnly && !storageBlocked &&
+                           now["instance"] == layout["instance"] && now["revision"] == layout["revision"];
+                };
+                if (interacting() || !current() || !pages->window()->isVisible()) return;
+                auto folder = data["directory"].toObject();
+                const auto offer = data["projectReview"].toObject();
+                if (data["instance"] != layout["instance"] || data["layout"] != layout["revision"] || data["space"] != space ||
+                    offer["source"] != path || folder["source"] != path || folder["cwd"] != offer["root"] || !folder["matches"].isArray()) {
+                    notice->setText("Cannot review this drop. Check the local folder and current space. Nothing started or saved.");
+                    notice->show();
+                    return;
+                }
+                if (!hostAllowed || !create->isEnabled()) folder.remove("review");
+                folder["space"] = space;
+                folder["spaceName"] = data["spaceName"];
+                folder["saved"] = offer["existing"].isString();
+                chooseStartingFolder(pages->window(), folder, layout, [this, current, layout](const QString &pane) {
+                    if (current()) travel({locate(layout, pane), filter}, Direction::Jump);
+                }, [this, layout, space, ticket, path, folder] {
+                    if (hostAllowed && currentLaunch(layout, space, ticket))
+                        allocate({"--cwd", path, "--review", folder["review"].toString()});
+                }, [this, current, offer] {
+                    if (current()) showProjects(offer);
+                });
+            });
     }
 
     bool currentTarget(const QString &space, const Ticket &ticket) const
@@ -4001,15 +4052,35 @@ private:
                 !pages->window()->isAncestorOf(other))
                 ++visit;
         }
-        if (navigationRead) {
-            const auto type = event->type();
-            if (object == pages->window() && (type == QEvent::WindowDeactivate || type == QEvent::Hide)) {
+        if (folderRead || navigationRead) {
+            const auto cancelRead = [this] {
+                delete std::exchange(folderRead, nullptr);
                 cancelTravel();
+            };
+            if (object == pages->window() && (type == QEvent::WindowDeactivate || type == QEvent::Hide)) {
+                cancelRead();
             } else if (type == QEvent::MouseButtonPress || type == QEvent::KeyPress || type == QEvent::InputMethod ||
                        type == QEvent::TouchBegin || type == QEvent::Wheel) {
                 auto *widget = qobject_cast<QWidget *>(object);
-                if (widget && widget->window() == pages->window()) cancelTravel();
+                if (widget && widget->window() == pages->window()) cancelRead();
             }
+        }
+        if ((object == projects || object == rail) && (type == QEvent::DragEnter || type == QEvent::DragMove || type == QEvent::Drop)) {
+            auto *drop = static_cast<QDropEvent *>(event);
+            drop->ignore();
+            if (readOnly || busy || !ready || storageBlocked || fence.composing || !projects->isEnabled() ||
+                QApplication::activeModalWidget() || QApplication::activePopupWidget() || !drop->possibleActions().testFlag(Qt::CopyAction)) return true;
+            const auto urls = drop->mimeData()->urls();
+            if (urls.size() != 1) return true;
+            const auto &url = urls.front();
+            if (!url.isValid() || !url.isLocalFile() || !url.authority().isEmpty() || url.hasQuery() || url.hasFragment()) return true;
+            const auto path = url.toLocalFile();
+            // Never reinterpret lossy URL decoding as a different on-disk name.
+            if (!path.startsWith('/') || path.contains(QChar::Null) || path.toUtf8().size() >= 4096 || QUrl::fromLocalFile(path) != url) return true;
+            drop->setDropAction(Qt::CopyAction);
+            drop->accept();
+            if (type == QEvent::Drop) reviewDrop(path);
+            return true;
         }
         if (event->type() == QEvent::LayoutDirectionChange && object == rail) {
             historyHelp();
@@ -5854,6 +5925,7 @@ private:
     SearchFilter filter;
     bool browsingAllowed = false;
     QProcess *navigationRead = nullptr;
+    QObject *folderRead = nullptr;
     RailList *list;
     SpaceDrop *spaceDrop = nullptr;
     QPushButton *addSpace, *move;

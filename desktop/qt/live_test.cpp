@@ -32,6 +32,9 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QDragEnterEvent>
+#include <QDropEvent>
+#include <QUrl>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFile>
@@ -40056,6 +40059,142 @@ private slots:
         QVERIFY(origin->toPlainText().contains("echo original-draft"));
     }
 
+    void droppedFolder()
+    {
+        const auto source = panes[2], root = panes[3];
+        const auto local = QUrl::fromLocalFile(source);
+        auto send = [](QWidget *target, const QList<QUrl> &urls, Qt::DropActions actions = Qt::CopyAction) {
+            QMimeData mime;
+            mime.setUrls(urls);
+            const auto point = target->rect().center();
+            QDragEnterEvent enter(point, actions, &mime, Qt::LeftButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &enter);
+            if (!enter.isAccepted()) return false;
+            QDropEvent drop(point, actions, &mime, Qt::NoButton, Qt::NoModifier);
+            QApplication::sendEvent(target, &drop);
+            return drop.isAccepted() && drop.dropAction() == Qt::CopyAction;
+        };
+        {
+            auto observer = makeDesk({}, true);
+            observer->show();
+            QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+            auto *button = observer->findChild<QPushButton *>("projects");
+            QTRY_VERIFY(button->isEnabled());
+            QVERIFY(!button->acceptDrops() && !observer->findChild<QWidget *>("workspaceRail")->acceptDrops());
+            QVERIFY(!send(button, {local}));
+        }
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 775);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        auto *rail = desk->findChild<QWidget *>("workspaceRail");
+        QTRY_VERIFY(projects->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *screen = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(screen->testAttribute(Qt::WA_InputMethodEnabled));
+        screen->setFocus();
+        QTest::keyClicks(screen, "draft");
+        QTRY_VERIFY(screen->toPlainText().contains("draft"));
+        QVERIFY(projects->acceptDrops() && rail->acceptDrops());
+        QVERIFY(!send(rail, {local, local}));
+        QVERIFY(!send(projects, {QUrl("https://example.invalid/not-a-folder")}));
+        QVERIFY(!send(projects, {QUrl("file://other-host/folder")}));
+        QVERIFY(!send(projects, {QUrl("file:///tmp/folder?next=other")}));
+        QVERIFY(!send(projects, {local}, Qt::MoveAction));
+        QVERIFY(!holdClient(qApp, "project-review"));
+        QVERIFY(send(projects, {local}));
+        QVERIFY(holdClient(qApp, "project-review"));
+        QTest::keyClicks(screen, "-kept");
+        QTRY_VERIFY(!holdClient(qApp, "project-review") && screen->toPlainText().contains("draft-kept"));
+        QVERIFY(!QApplication::activeModalWidget());
+        for (const auto &step : QStringList{"cancel", "stale", "save", "existing", "view", "launch"}) {
+            QTRY_VERIFY(projects->isEnabled());
+            QVERIFY(send(step == "save" || step == "launch" ? rail : projects, {local}, Qt::MoveAction | Qt::CopyAction));
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            QCOMPARE(dialog->objectName(), "startingFolder");
+            const auto label = dialog->findChild<QLabel *>("folderPath")->text();
+            QVERIFY(label.contains(source) && label.contains(root));
+            auto *jump = dialog->findChild<QPushButton *>("viewFolderMatch");
+            auto *start = dialog->findChild<QPushButton *>("openFolderShell");
+            auto *adopt = dialog->findChild<QPushButton *>("reviewFolderProject");
+            auto *matches = dialog->findChild<QTreeWidget *>("folderMatches");
+            QCOMPARE(matches->topLevelItemCount(), 2);
+            QVERIFY(start->isEnabled() && adopt->isEnabled());
+            QVERIFY(!holdClient(qApp, "allocate") && !holdClient(qApp, "project-add"));
+            auto *live = matches->topLevelItem(0), *parked = matches->topLevelItem(1);
+            if (live->text(3) == "Parked") std::swap(live, parked);
+            QCOMPARE(live->data(0, Qt::UserRole).toString(), panes[4]);
+            matches->setCurrentItem(live);
+            if (step == "cancel") {
+                QTest::mousePress(jump, Qt::LeftButton);
+                matches->setCurrentItem(parked);
+                QVERIFY(!jump->isEnabled());
+                matches->setCurrentItem(live);
+                QTest::mouseRelease(jump, Qt::LeftButton);
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".drop.png", "PNG"));
+                QTest::keyClick(dialog, Qt::Key_Escape);
+            } else if (step == "view") {
+                QTest::keyClick(jump, Qt::Key_Space);
+            } else if (step == "launch") {
+                QTest::keyClick(start, Qt::Key_Space);
+            } else {
+                QTest::keyClick(adopt, Qt::Key_Space);
+                auto *catalog = QApplication::activeModalWidget();
+                QVERIFY(catalog && catalog->objectName() == "projectsDialog");
+                auto *list = catalog->findChild<QTreeWidget *>("projectList");
+                auto *save = catalog->findChild<QPushButton *>("projectSave");
+                if (step == "existing") {
+                    QVERIFY(!save->isVisible());
+                } else {
+                    QCOMPARE(catalog->findChild<QLineEdit *>("projectPath")->text(), source);
+                    QVERIFY(catalog->findChild<QPlainTextEdit *>("projectPreview")->toPlainText().contains(root));
+                    QVERIFY(save->isEnabled() && !holdClient(qApp, "project-add"));
+                    if (step == "stale") {
+                        QVERIFY(QFile::remove(source));
+                        QVERIFY(QFile::link(QDir::homePath(), source));
+                    }
+                    save->click();
+                    if (step == "stale") {
+                        QTRY_VERIFY(catalog->findChild<QLabel *>("projectsStatus")->text().contains("Save refused"));
+                        QVERIFY(!save->isEnabled());
+                        QVERIFY(QFile::remove(source));
+                        QVERIFY(QFile::link(root, source));
+                        QTest::keyClick(catalog, Qt::Key_Escape);
+                        auto *refresh = catalog->findChild<QPushButton *>("projectsRefresh");
+                        QVERIFY(refresh);
+                        QTRY_VERIFY(refresh->isEnabled());
+                        QCOMPARE(list->topLevelItemCount(), 0);
+                    }
+                }
+                if (step != "stale") {
+                    QTRY_VERIFY(list->currentItem());
+                    QCOMPARE(list->topLevelItemCount(), 1);
+                    QCOMPARE(list->currentItem()->text(1), root);
+                }
+                QTest::keyClick(catalog, Qt::Key_Escape);
+            }
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            if (step == "view") {
+                QTRY_VERIFY(desk->findChild<QWidget *>(panes[4]));
+                auto *other = desk->findChild<QWidget *>(panes[4])->findChild<QPlainTextEdit *>();
+                QTRY_VERIFY(other->hasFocus() && !other->testAttribute(Qt::WA_InputMethodEnabled));
+                QTest::keyClicks(other, "wrong");
+            } else if (step == "launch") {
+                QTRY_VERIFY(qobject_cast<QPlainTextEdit *>(desk->focusWidget()) && desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+                QTest::keyClicks(desk->focusWidget(), "pwd > launched");
+                QTest::keyClick(desk->focusWidget(), Qt::Key_Return);
+                QTRY_VERIFY(QFile::exists(root + "/launched"));
+            } else {
+                QTRY_VERIFY(screen->hasFocus());
+            }
+        }
+    }
+
     void startingFolder()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -44054,6 +44193,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPicker"});
     if (test.panes.size() == 4 && (test.panes.first() == "--new-folder" || test.panes.first() == "--split-folder"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "newFolder"});
+    if (test.panes.size() == 5 && test.panes.first() == "--drop-folder")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "droppedFolder"});
     if (test.panes.size() == 4 && test.panes.first() == "--starting-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "startingFolder"});
     if ((test.panes.size() == 4 || test.panes.size() == 5) && test.panes.first() == "--finish")

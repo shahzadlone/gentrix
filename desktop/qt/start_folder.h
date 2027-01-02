@@ -2,6 +2,7 @@
 
 #include "colors.h"
 #include "host_shell.h"
+#include "list_activation.h"
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -26,10 +27,11 @@ void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &s
 // Only the CLI compares directory identities. The picker receives matching
 // targets, not a list of other processes' working directories.
 inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, const QJsonObject &layout,
-                                 std::function<void(QString)> view, std::function<void()> launch)
+                                 std::function<void(QString)> view, std::function<void()> launch,
+                                 std::function<void()> adopt = {})
 {
     auto *dialog = new QDialog(parent);
-    dialog->setWindowTitle("Open starting folder");
+    dialog->setWindowTitle(adopt ? "Dropped folder" : "Open starting folder");
     dialog->setObjectName("startingFolder");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setAttribute(Qt::WA_WindowPropagation);
@@ -43,7 +45,7 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
         box->addWidget(line);
         return line;
     };
-    auto *title = label("Starting folder · Local · " + QSysInfo::machineHostName());
+    auto *title = label((adopt ? "Dropped folder · Local · " : "Starting folder · Local · ") + QSysInfo::machineHostName());
     title->setStyleSheet("font-size: 17px; font-weight: 600");
     const auto root = folder["cwd"].toString(), source = folder["source"].toString();
     auto *path = label(source == root ? quotedLiteral(root) : quotedLiteral(source) + "\nResolves to " + quotedLiteral(root));
@@ -97,13 +99,18 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     const auto mode = hostShellMode(folder);
     const bool allowed = !mode.isEmpty() && folder["review"].toString().size() == 64;
     if (allowed) {
-        label("New shell · Host / Home space · " + quotedLiteral(folder["program"]) +
+        const auto destination = adopt ? quotedLiteral(folder["spaceName"]) + " · " + folder["space"].toString() : QString("Home space");
+        label("New shell · Host / " + destination + " · " + quotedLiteral(folder["program"]) +
               "\n" + mode + "\nStarts in the folder above. Does not adopt a project or run project setup.");
     } else if (mode.isEmpty()) {
         label(hostShellIssue(folder) + "\nNo substitute shell will be started.");
     } else {
         label("New shell unavailable. Check storage, recovery and the Host setting before starting another shell.");
     }
+    auto *actions = new ButtonActivation(dialog);
+    actions->setParent(dialog);
+    if (adopt) label(folder["saved"].toBool() ? "Already saved on this device. Show the project without starting anything." :
+                                               "Review as project opens a separate save decision. No setup or shell.");
     auto *buttons = new QHBoxLayout;
     box->addLayout(buttons);
     buttons->addStretch();
@@ -116,6 +123,15 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     jump->setEnabled(false);
     jump->setVisible(found);
     buttons->addWidget(jump);
+    if (adopt) {
+        auto *project = new QPushButton(folder["saved"].toBool() ? "Show &project…" : "Review as &project…");
+        project->setObjectName("reviewFolderProject");
+        project->setAutoDefault(false);
+        buttons->addWidget(project);
+        actions->bind(project, [dialog, adopt = std::move(adopt)] {
+            if (acceptLayer(dialog)) adopt();
+        });
+    }
     auto *start = new QPushButton("&New host shell");
     start->setObjectName("openFolderShell");
     start->setAutoDefault(false);
@@ -123,25 +139,24 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     buttons->addWidget(start);
     deskStyle(dialog, "QTreeWidget { background: palette(base); border: 1px solid palette(mid); }"
                       "QTreeWidget:focus, QPushButton:focus { border: 1px solid palette(bright-text); }");
-    QObject::connect(matches, &QTreeWidget::currentItemChanged, dialog, [selection, jump](QTreeWidgetItem *row) {
+    QObject::connect(matches, &QTreeWidget::currentItemChanged, dialog, [actions, selection, jump](QTreeWidgetItem *row) {
+        actions->cancel();
         const bool held = row && row->data(2, Qt::UserRole).toBool();
         selection->setText(row ? row->data(1, Qt::UserRole).toString() +
                            (held ? "\nRecover this tab from Parked before viewing." : "") : QString());
         jump->setEnabled(row && !held);
     });
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
-    QObject::connect(jump, &QPushButton::clicked, dialog, [dialog, matches, view = std::move(view)] {
+    actions->bind(jump, [dialog, matches, view = std::move(view)] {
         const auto pane = matches->currentItem()->data(0, Qt::UserRole).toString();
-        dialog->accept();
-        view(pane);
+        if (acceptLayer(dialog)) view(pane);
     });
-    QObject::connect(start, &QPushButton::clicked, dialog, [dialog, launch = std::move(launch)] {
-        dialog->accept();
-        launch();
+    actions->bind(start, [dialog, launch = std::move(launch)] {
+        if (acceptLayer(dialog)) launch();
     });
     if (found)
         matches->setCurrentItem(matches->topLevelItem(0));
     cancel->setFocus();
-    dialog->resize(510, found ? 485 : 260);
+    dialog->resize(folder.contains("spaceName") ? 680 : 510, found ? 510 : 310);
     dialog->open();
 }

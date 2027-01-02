@@ -1079,6 +1079,7 @@ public:
         visit.jump = [this, jump = std::move(visit.jump)](ProjectReading point) {
             if (acceptLayer(this)) jump(std::move(point));
         };
+        const auto adoption = std::move(visit.adoption);
         originals = new ProjectOriginals(this, list, guide, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
         });
@@ -1202,7 +1203,7 @@ public:
                         status->setText("Cannot verify the created folder. Nothing saved. Check the original directory and receipt.\nOperation: " + operation);
                         return;
                     }
-                    reviewCopy(offer);
+                    reviewOffer(offer);
                     if (save->isEnabled()) preview->appendPlainText("Folder creation: " + operation + "\nNo repository or shell created. Save project records this directory only.");
                 });
             });
@@ -1217,7 +1218,7 @@ public:
             activation.bind(history, [this, history] {
                 invalidateReview();
                 auto *picker = new FolderHistory(this, history == previousFolders ? FolderHistory::Folders : FolderHistory::Copies,
-                                                 guard, [this](const QJsonObject &data) { reviewCopy(data); });
+                                                 guard, [this](const QJsonObject &data) { reviewOffer(data); });
                 connect(path, &QLineEdit::textChanged, picker, [picker] { if (picker->isVisible()) picker->reject(); });
             });
         }
@@ -1251,11 +1252,17 @@ public:
             const auto root = list->currentItem()->text(1);
             if (acceptLayer(this)) openShell({"--project", project, root});
         });
-        setAdding(false);
+        const bool dropped = writable && !adoption.isEmpty();
+        const auto existing = dropped ? adoption["existing"].toString() : QString();
+        setAdding(dropped && existing.isEmpty());
         cancel->setFocus();
         open();
-        load({});
-        originals->restoreQuery();
+        if (pages->currentWidget() == form) {
+            reviewOffer(adoption);
+        } else {
+            load(existing);
+            if (!dropped) originals->restoreQuery();
+        }
     }
 
 private:
@@ -1268,7 +1275,7 @@ private:
         QDialog::keyPressEvent(event);
     }
 
-    void reviewCopy(const QJsonObject &offer)
+    void reviewOffer(const QJsonObject &offer)
     {
         const auto source = offer["source"].toString();
         path->setText(source);
@@ -1294,7 +1301,7 @@ private:
             if (layer && layer->pages->currentWidget() == layer->form) acceptLayer(layer);
         }, [layer](const QJsonObject &offer) {
             if (!layer || QApplication::activeModalWidget() != layer || layer->pages->currentWidget() != layer->form) return;
-            layer->reviewCopy(offer);
+            layer->reviewOffer(offer);
         });
     }
 

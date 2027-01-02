@@ -121,6 +121,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-new --announce --review TOKEN --remember NAME [--instance BOOT KEEPER]\n\
   gentrix projects [--branches|--personal] [--instance BOOT KEEPER]\n\
   gentrix project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix project-review PATH --matches SPACE --instance BOOT KEEPER  (project, matching live panes and a separate host shell offer; no launch)\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
   gentrix project-visibility|project-group REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
   gentrix project-order REVISION|none [--instance BOOT KEEPER]   (JSON: ordered roots and reset on stdin)\n\
@@ -949,8 +950,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     };
     let start = matches!(
         command.as_str(),
-        "open" | "managed" | "project-review" | "project-add" | "project-open"
-    ) || (command == "space-new" && reviewed_space.is_none())
+        "open" | "managed" | "project-add" | "project-open"
+    ) || (command == "project-review" && rest.len() == 1)
+        || (command == "space-new" && reviewed_space.is_none())
         || (matches!(command.as_str(), "start" | "projects") && rest.is_empty())
         || desk.is_some()
         || no_launch;
@@ -1193,6 +1195,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         }
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
+        ("project-review", [path, flag, space]) if flag == "--matches" && expected.is_some() => {
+            folder::choices(&mut client, path, space)?
+        }
         ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
         ("project-clone", args) if expected.is_some() => checkout::clone::run(&mut client, args)?,
         ("project-init", args) if expected.is_some() => checkout::init::run(&mut client, args)?,

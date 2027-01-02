@@ -332,6 +332,7 @@ fn report(
         report["directory"] = folder.offer(
             client,
             &layout,
+            layout.space,
             fault.is_none()
                 && interrupted.is_none()
                 && (!layout.tabs.is_empty() || !layout.spaces.is_empty()),
