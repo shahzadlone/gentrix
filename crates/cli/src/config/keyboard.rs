@@ -287,7 +287,7 @@ pub(super) fn desktop(profile: &Resolved) -> Keyboard<'_> {
         add(
             key.as_str(),
             command.as_str().unwrap(),
-            profile.origins[&format!("bindings.{key}")].as_str(),
+            profile.origins[&format!("bindings.{key}")].name,
             None,
         );
     }

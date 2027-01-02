@@ -1,5 +1,5 @@
 use super::{
-    Map, Node, Origins, Result, Table, Value, array, at, check_keys, integer, list, table,
+    Map, Node, Origin, Origins, Result, Table, Value, array, at, check_keys, integer, list, table,
 };
 use std::collections::BTreeSet;
 
@@ -41,12 +41,12 @@ pub(super) fn layouts(node: &Node<'_>, origins: &mut Origins) -> Result<Value> {
             return Err(at(n, "layout.compact must be tabs"));
         }
         value["compact"] = "tabs".into();
-        let origin = if compact.is_some() {
-            "profile"
-        } else {
-            "daily-1"
-        };
-        origins.insert(format!("layout.{name}.compact"), origin.into());
+        for field in ["axis", "panes", "weights", "compact"] {
+            origins.insert(
+                format!("layout.{name}.{field}"),
+                Origin::of(layout.get_ref().get(field)),
+            );
+        }
         output.insert(name.into(), value);
     }
     Ok(Value::Object(output))

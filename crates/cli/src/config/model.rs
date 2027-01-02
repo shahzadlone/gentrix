@@ -12,7 +12,26 @@ use toml::Spanned;
 use toml::de::{DeTable as Table, DeValue};
 
 type Node<'a> = Spanned<DeValue<'a>>;
-type Origins = BTreeMap<String, String>;
+type Origins = BTreeMap<String, Origin>;
+
+// Keep the parser's byte range with the winning value, before aliases,
+// normalized chords and implicit defaults lose their source spelling.
+#[derive(Debug, serde::Serialize)]
+#[serde(transparent)]
+pub(super) struct Origin {
+    pub name: &'static str,
+    #[serde(skip)]
+    pub span: Option<std::ops::Range<usize>>,
+}
+
+impl Origin {
+    fn of(node: Option<&Node<'_>>) -> Self {
+        Self {
+            name: if node.is_some() { "profile" } else { "daily-1" },
+            span: node.map(Spanned::span).filter(|span| !span.is_empty()),
+        }
+    }
+}
 type Result<T, E = Problem> = std::result::Result<T, E>;
 
 #[derive(Debug, serde::Serialize)]
@@ -463,10 +482,7 @@ fn group(section: &str, input: &Table<'_>, fields: Fields, origins: &mut Origins
             (_, Some(n)) => setting(&path, rule, n)?,
         };
         if !matches!(rule, Group(_) | Bindings | ListKeys) {
-            origins.insert(
-                path,
-                if node.is_some() { "profile" } else { "daily-1" }.into(),
-            );
+            origins.insert(path, Origin::of(node));
         }
         output.insert(name.into(), value);
     }

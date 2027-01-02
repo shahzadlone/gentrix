@@ -1,4 +1,4 @@
-use super::{Map, Node, Origins, Result, Value, at, table};
+use super::{Map, Node, Origin, Origins, Result, Value, at, table};
 use std::collections::BTreeSet;
 
 const PRIMARY: u8 = 1;
@@ -261,7 +261,7 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
                 ));
             }
             literal |= repeated;
-            rules.push((key, leaf, chord, command));
+            rules.push((key, leaf, chord, command, value));
         }
     }
 
@@ -272,21 +272,21 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
     let prefix = leader.and_then(|i| rules[i].2.as_ref()).unwrap_or(&default);
     let mut claimed = BTreeSet::new();
     let mut output = Map::new();
-    let mut add = |name: String, command: &str, origin: &str| {
-        origins.insert(format!("bindings.{name}"), origin.into());
+    let mut add = |name: String, command: &str, value: Option<&Node<'_>>| {
+        origins.insert(format!("bindings.{name}"), Origin::of(value));
         output.insert(name, Value::from(command));
     };
     if leader.is_none() {
         claimed.insert((false, CTRL, default.key.as_str()));
-        add(default.name(), "leader", "daily-1");
+        add(default.name(), "leader", None);
     }
     if !literal {
         for modifiers in prefix.physical() {
             claimed.insert((true, modifiers, prefix.key.as_str()));
         }
-        add("leader leader".into(), "leader.send", "daily-1");
+        add("leader leader".into(), "leader.send", None);
     }
-    for &(key, leaf, ref chord, command) in &rules {
+    for &(key, leaf, ref chord, command, value) in &rules {
         let physical = chord.as_ref().unwrap_or(prefix);
         for modifiers in physical.physical() {
             // Repeating any prefix is its literal escape. Reserve that leaf
@@ -301,7 +301,7 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
                 ));
             }
         }
-        add(name(leaf, chord.as_ref()), command, "profile");
+        add(name(leaf, chord.as_ref()), command, Some(value));
     }
     if let Some(node) = node
         && output.len() > 512

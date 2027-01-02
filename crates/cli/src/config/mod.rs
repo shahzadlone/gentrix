@@ -249,6 +249,17 @@ struct OriginChange<'a> {
     after: &'a str,
 }
 
+type SourceSpans<'a> = std::collections::BTreeMap<&'a str, &'a std::ops::Range<usize>>;
+
+fn source_spans<'a>(
+    origins: impl IntoIterator<Item = (&'a String, &'a model::Origin)>,
+) -> SourceSpans<'a> {
+    origins
+        .into_iter()
+        .filter_map(|(key, origin)| Some((key.as_str(), origin.span.as_ref()?)))
+        .collect()
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Report<'a> {
@@ -257,6 +268,7 @@ struct Report<'a> {
     source: &'a str,
     #[serde(flatten)]
     resolved: &'a Resolved,
+    source_spans: SourceSpans<'a>,
     keyboard: keyboard::Keyboard<'a>,
     effects: &'static [effects::Effect],
     fingerprint: String,
@@ -283,9 +295,13 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         // diff. Existing settings can change origin even with identical intent.
         for (key, before) in &prior.origins {
             if let Some(after) = active.value.origins.get(key)
-                && before != after
+                && before.name != after.name
             {
-                origin_changes.push(OriginChange { key, before, after });
+                origin_changes.push(OriginChange {
+                    key,
+                    before: before.name,
+                    after: after.name,
+                });
             }
         }
         diff(
@@ -306,6 +322,7 @@ fn report(file: &Source, active: &Active, review: Option<(&Resolved, bool)>) -> 
         present: file.current.is_some(),
         source: &active.source,
         resolved: &active.value,
+        source_spans: source_spans(&active.value.origins),
         keyboard: keyboard::desktop(&active.value),
         effects: effects::ALL,
         fingerprint,
@@ -534,11 +551,15 @@ pub fn run(args: &[String]) -> io::Result<()> {
         ("explain", [key]) => {
             let active = Active::read(&file)?;
             let empty = Value::Object(Default::default());
-            let value = key
-                .split('.')
-                .try_fold(&active.value.intent, |object, part| object.get(part))
-                .or_else(|| (key == "list_keys").then_some(&empty))
-                .ok_or_else(|| error("unknown setting"))?;
+            // A period can itself be the final key in a shortcut.
+            let value = if let Some(chord) = key.strip_prefix("bindings.") {
+                active.value.intent["bindings"].get(chord)
+            } else {
+                key.split('.')
+                    .try_fold(&active.value.intent, |object, part| object.get(part))
+                    .or_else(|| (key == "list_keys").then_some(&empty))
+            }
+            .ok_or_else(|| error("unknown setting"))?;
             let prefix = format!("{key}.");
             let origins: std::collections::BTreeMap<_, _> = active
                 .value
@@ -549,6 +570,7 @@ pub fn run(args: &[String]) -> io::Result<()> {
             let mut explanation = serde_json::json!({
                 "key":key, "value":value, "origins":origins, "warning":active.warning,
                 "effects":effects::for_key(key),
+                "sourceSpans":source_spans(origins.iter().map(|(&key, &origin)| (key, origin))),
             });
             if key == "bindings" || key == "list_keys" || key.starts_with("list_keys.") {
                 explanation["keyboard"] = serde_json::json!(keyboard::desktop(&active.value));

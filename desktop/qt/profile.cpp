@@ -207,6 +207,19 @@ using namespace ProfileUi;
 
 constexpr int maxBytes = ProfileDraft::maxBytes;
 
+// TOML offsets count UTF-8 bytes; Qt uses UTF-16 and one paragraph
+// boundary per CRLF pair. Count a leading BOM just like setPlainText.
+std::optional<int> editorPosition(const QByteArray &input, qint64 offset, const QTextDocument *document)
+{
+    if (offset < 0 || offset > input.size()) return {};
+    using Flag = QStringConverter::Flag;
+    QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
+    const QString prefix = decode(QByteArrayView(input).first(offset));
+    const auto position = prefix.size() - prefix.count("\r\n");
+    if (decode.hasError() || position >= document->characterCount()) return {};
+    return int(position);
+}
+
 // A setting path, a portable chord or a scoped list action identifies a
 // row. Physical labels, effective values and origins can all change.
 struct SettingsPlace {
@@ -539,10 +552,26 @@ public:
         search->setClearButtonEnabled(true);
         filter->addWidget(search, 1);
         filter->addWidget(count);
+        filter->addWidget(goToValue);
         list->addLayout(filter);
         list->addWidget(keys, 1);
         addRowDetails(list, keys, label("settingEffect"), "Setting owner and timing", "Select a setting to see when it takes effect.");
         installListKeys(search, keys, {}, ListEntry::FirstIfEmpty);
+        approval.bind(goToValue, [this] {
+            const auto span = selectedSpan();
+            if (span.isEmpty()) return;
+            QPlainTextEdit *editor = isRollback() ? previous : source;
+            const auto bytes = displayed["source"].toString().toUtf8();
+            const auto position = editorPosition(bytes, span["start"].toInteger(-1), editor->document());
+            if (!position) return;
+            QTextCursor cursor(editor->document());
+            cursor.setPosition(*position);
+            editor->setTextCursor(cursor);
+            editor->setFocus();
+            editor->centerCursor();
+        });
+        connect(keys, &QTreeWidget::currentItemChanged, this, &Profile::updateValueLink);
+        connect(keys, &QTreeWidget::itemSelectionChanged, this, &Profile::updateValueLink);
         tabs->addTab(effective, "Current settings");
         auto *reviewPage = new QWidget;
         auto *reviewBox = new QVBoxLayout(reviewPage);
@@ -679,6 +708,7 @@ public:
         connect(source, &QPlainTextEdit::textChanged, this, [this] {
             discardPlan();
             updateResetKey();
+            updateValueLink();
             status->setText("Draft changed · Review again before applying.");
         });
         connect(source, &ProfileDraft::failed, this, [this](const QString &message) {
@@ -741,10 +771,31 @@ private:
             QDialog::reject();
     }
 
+    bool matchesEditor() const { return isRollback() || displayedRevision == source->revision(); }
+
+    QJsonObject selectedSpan() const
+    {
+        const auto *row = keys->currentItem();
+        if (busy || !matchesEditor() || !row || !row->isSelected() || row->isHidden()) return {};
+        return displayed["sourceSpans"].toObject()[row->text(0)].toObject();
+    }
+
+    void updateValueLink()
+    {
+        approval.cancel();
+        const bool located = !selectedSpan().isEmpty();
+        const QString hint = !matchesEditor() ? "Review changes to locate values in the edited draft." :
+            !located ? "Select a setting with an explicit value in the displayed profile." :
+            isRollback() ? "Go to this value in the read-only previous profile." : "Go to this value in the TOML draft.";
+        goToValue->setEnabled(located);
+        goToValue->setToolTip(hint);
+        goToValue->setAccessibleDescription(hint);
+    }
+
     QString selectedChord() const
     {
         const auto *row = shortcuts->currentItem();
-        if (busy || isRollback() || shortcutRevision != source->revision() || !row || !row->isSelected() || row->isHidden())
+        if (busy || isRollback() || !matchesEditor() || !row || !row->isSelected() || row->isHidden())
             return {};
         // Use the portable source, never its Linux expansion or the label
         // of the command it displaced. List keys have their own editor.
@@ -755,7 +806,7 @@ private:
     {
         approval.cancel();
         resetKey->setEnabled(!selectedChord().isEmpty());
-        const bool reviewed = isRollback() || shortcutRevision == source->revision();
+        const bool reviewed = matchesEditor();
         probe->setEnabled(!busy && reviewed && !displayed["keyboard"].toObject().isEmpty());
         probe->setToolTip(reviewed ? "Try shortcuts against this table without running them" : "Review changes before checking a draft shortcut");
     }
@@ -766,6 +817,7 @@ private:
         inspect->setEnabled(!busy);
         backup->setEnabled(!busy);
         updateResetKey();
+        updateValueLink();
         source->setReadOnly(!ready || isRollback());
         exportCopy->setEnabled(ready && !isRollback());
         importGroups->setEnabled(ready && !isRollback());
@@ -812,6 +864,7 @@ private:
     void filterKeys()
     {
         const int matches = filterRows(search, keys, "settings");
+        updateValueLink();
         count->setText(matches == 1 ? "1 key" : matches ? QString("%1 keys").arg(matches) : "No matches");
     }
 
@@ -978,17 +1031,12 @@ private:
         const auto reason = issue["reason"].toString();
         if (offset < 0 || offset > input.size() || line < 1 || column < 1 || reason.isEmpty())
             return fail("Invalid draft diagnostic. Review again.");
-        // TOML offsets count bytes; the document counts UTF-16 units and
-        // represents each CRLF pair by a single paragraph boundary.
-        using Flag = QStringConverter::Flag;
-        QStringDecoder decode(QStringDecoder::Utf8, Flag::Stateless | Flag::ConvertInitialBom);
-        const QString prefix = decode(QByteArrayView(input).first(offset));
-        const auto position = prefix.size() - prefix.count("\r\n");
-        if (decode.hasError() || position >= source->document()->characterCount())
+        const auto position = editorPosition(input, offset, source->document());
+        if (!position)
             return fail("Could not locate the draft error. Review again.");
         fail(QString("Draft · Line %1, column %2: ").arg(line).arg(column) + reason);
         issueRevision = source->revision();
-        issuePosition = position;
+        issuePosition = *position;
         QTextCursor cursor(source->document());
         cursor.setPosition(issuePosition);
         QTextCharFormat mark;
@@ -1007,7 +1055,7 @@ private:
         clearIssue();
         if (token.isEmpty())
             return;
-        if (!isRollback()) shortcutRevision.reset();
+        displayedRevision = currentRevision;
         token.clear();
         reviewed.clear();
         editors->setCurrentWidget(source);
@@ -1210,7 +1258,8 @@ private:
                 previous->clear();
                 setDraft(text, bytes);
             }
-            if (!restore) shortcutRevision = source->revision();
+            if (!planning) currentRevision = source->revision();
+            if (!restore) displayedRevision = source->revision();
             present(data);
             if (!target.isEmpty())
                 selectTarget();
@@ -1245,7 +1294,8 @@ private:
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *probe = button("profileProbeKey", "Check a key…");
     QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
-    std::optional<quint64> shortcutRevision;
+    QPushButton *goToValue = button("profileGoToValue", "Go to value");
+    quint64 currentRevision = 0, displayedRevision = 0;
     QPushButton *editLists = button("editListKeys", "List navigation…");
     QPushButton *workspace = button("editWorkspace", "Workspace…");
     QPushButton *editTabs = button("editTabDisplay", "Tabs…");

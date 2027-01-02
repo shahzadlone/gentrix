@@ -981,6 +981,39 @@ class Config(unittest.TestCase):
         self.assertIn('Rechecked', fallback['effects'][0]['detail'])
         self.assertEqual(self.path.read_bytes(), b'schema=2\n')
 
+    def test_source_spans_follow_exact_review_bytes_not_aliases_defaults_or_rejected_disk(self):
+        raw = ('# 𐐀 φ park_seconds = 1_73\r\nschema = 1\r\n'
+               'navigation = { "park_seconds" = 1_73, group_by = ["host"] }\r\n'
+               'appearance.effect = "Matrix" # legacy spelling\r\n'
+               'list_keys.search_first = "off"\r\n[bindings]\r\n"Prefix+Period" = "pane.zoom"\r\n'
+               '[layout.build]\r\naxis="columns"\r\nweights=[62,38]\r\npanes=["work", "shell"]\r\n').encode()
+        saved = self.apply(raw)
+        def value(report, key):
+            span = report['sourceSpans'][key]
+            return report['source'].encode()[span['start']:span['end']]
+        for key, literal in [('navigation.park_seconds', b'1_73'), ('navigation.group_by', b'["host"]'),
+                             ('appearance.background', b'"Matrix"'), ('list_keys.search_first', b'"off"'),
+                             ('bindings.leader .', b'"pane.zoom"'), ('layout.build.weights', b'[62,38]'),
+                             ('layout.build.panes', b'["work", "shell"]')]:
+            self.assertEqual(value(saved, key), literal)
+            self.assertEqual(self.config('explain', key)['sourceSpans'], {key: saved['sourceSpans'][key]})
+        self.assertEqual(saved['sourceSpans']['navigation.park_seconds']['start'], raw.rindex(b'1_73'))
+        for key in ['layout.build.compact', 'bindings.ctrl+space', 'navigation.tabs']:
+            self.assertNotIn(key, saved['sourceSpans'])
+            self.assertEqual(self.config('explain', key)['sourceSpans'], {})
+        shifted = b'# comment only\n' + raw
+        plan = self.config('plan', '--editor', '-', data=shifted)
+        self.assertEqual((plan['fingerprint'], plan['changes'], plan['originChanges']), (saved['fingerprint'], [], []))
+        self.assertEqual(plan['sourceSpans']['navigation.park_seconds']['start'], shifted.rindex(b'1_73'))
+        self.apply(shifted)
+        self.assertEqual(self.config('plan', '--previous')['sourceSpans'], saved['sourceSpans'])
+        self.path.write_bytes(b'schema=99\n# private-rejection\n')
+        fallback = self.config('explain', 'navigation')
+        self.assertIn('last approved', fallback['warning'])
+        self.assertEqual(fallback['sourceSpans'], {k: v for k, v in plan['sourceSpans'].items() if k.startswith('navigation.')})
+        self.assertNotIn('private-rejection', str(fallback))
+        self.assertNotIn('sourceSpans', saved['intent'])
+
     def test_review_separates_origin_changes_from_portable_values_in_both_directions(self):
         layout = b'[layout.build]\naxis="columns"\nweights=[62,38]\npanes=["work","terminal"]\n'
         original = b'schema=1\n' + layout

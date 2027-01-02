@@ -87,9 +87,9 @@ impl Incoming {
                 // workspace fragment is not permission to reset other keys.
                 let included = match section {
                     "appearance" => id == section && self.appearance,
-                    "workspace" => id == field && origin == "profile",
+                    "workspace" => id == field && origin.name == "profile",
                     "bay" | "navigation" => {
-                        id == section && field != "pinned" && origin == "profile"
+                        id == section && field != "pinned" && origin.name == "profile"
                     }
                     _ => false,
                 };

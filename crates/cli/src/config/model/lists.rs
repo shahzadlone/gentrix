@@ -1,6 +1,6 @@
 //! List navigation has a separate key space per surface. Only explicit
 //! overrides belong to portable intent; the keyboard projection fills gaps.
-use super::{Map, Node, Origins, Result, Value, at, check_keys, table};
+use super::{Map, Node, Origin, Origins, Result, Value, at, check_keys, table};
 use std::collections::BTreeMap;
 
 #[rustfmt::skip]
@@ -48,7 +48,7 @@ pub(super) fn resolve(node: &Node<'_>, origins: &mut Origins) -> Result<Map<Stri
                     ));
                 };
                 overrides.insert(key.into(), chord.into());
-                origins.insert(format!("list_keys.{key}"), "profile".into());
+                origins.insert(format!("list_keys.{key}"), Origin::of(Some(value)));
                 chord
             } else {
                 default

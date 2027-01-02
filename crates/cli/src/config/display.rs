@@ -494,7 +494,7 @@ pub(super) fn workspace(args: &[String]) -> io::Result<()> {
         origins: profile
             .origins
             .iter()
-            .filter_map(|(key, value)| Some((key.strip_prefix("workspace.")?, value.as_str())))
+            .filter_map(|(key, value)| Some((key.strip_prefix("workspace.")?, value.name)))
             .collect(),
         mode: NewSpace::from_settings(workspace),
     };
