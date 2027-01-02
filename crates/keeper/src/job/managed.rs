@@ -59,6 +59,7 @@ struct Notice {
     program: Option<Program>,
     frame: Revision,
     parsed: Revision,
+    bells: Revision,
     eof: bool,
     exited: bool,
 }
@@ -318,9 +319,13 @@ fn observe(
             program.workload_oom = observed;
             feed.program(program);
         }
-        done.lock()
-            .unwrap()
-            .publish(notice.frame, notice.parsed, notice.exited, notice.eof);
+        done.lock().unwrap().publish(
+            notice.frame,
+            notice.parsed,
+            notice.bells,
+            notice.exited,
+            notice.eof,
+        );
     }
     let owner_oom = owner.and_then(|scope| scope.finish(scope.watch.kernel_delta()));
     let observed_ms = crate::desk::clock().ok();
@@ -342,6 +347,7 @@ fn publish(mut notices: OwnerPipe, rx: mpsc::Receiver<Option<Program>>, done: Ar
             program,
             frame: progress.frame,
             parsed: progress.parsed,
+            bells: progress.bells,
             exited: progress.exited,
             eof: progress.eof,
         };

@@ -351,6 +351,12 @@ const TASK: &[Route] = &[
         "",
         "Output progress alone cannot prove readiness.",
     ),
+    Route(
+        "output.bells",
+        "output-cursor",
+        "--bells",
+        "Read the bell counter only. No sound, screen text, notification or proof of completion.",
+    ),
 ];
 
 impl Pin {

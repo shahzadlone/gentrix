@@ -243,8 +243,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix task-state REVISION|none --instance BOOT KEEPER  (JSON task, target, state on stdin; local marks only)\n\
   gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
-  gentrix output-cursor PANE [--target JSON] [--instance BOOT KEEPER]\n\
-  gentrix wait-output [--observe] PANE SECONDS --after CURSOR [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix output-cursor PANE [--bells] [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-output [--observe] PANE SECONDS (--after CURSOR|--after-bell CURSOR) [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS --stdin (--screen | --recent ROWS) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix split-review TAB REV ANCHOR left|right|above|below [--instance BOOT KEEPER]\n\
@@ -1599,8 +1599,13 @@ fn run() -> io::Result<()> {
                     println!("{}", serde_json::to_string(&page)?);
                 }
                 ("terminal", [operation]) => terminal::review(client, target, operation)?,
-                ("output-cursor", args) if pinned(target, args)?.is_empty() => {
-                    output::cursor(&mut client, target)?
+                ("output-cursor", args) => {
+                    let bells = match pinned(target, args)? {
+                        [] => false,
+                        [option] if option == "--bells" => true,
+                        _ => return Err(invalid()),
+                    };
+                    output::cursor(&mut client, target, bells)?
                 }
                 ("wait-output", [seconds, args @ ..]) => {
                     output::wait(&mut client, target, seconds, args, observe_wait)

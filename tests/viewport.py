@@ -641,7 +641,7 @@ os.read(0, 1)
 
     def test_reviewed_emulator_changes_do_not_write_or_advance_guest_bytes(self):
         self._mouse_guest(b'old\r\n' * 28 + b'visible\x1b[?1h\x1b[?2004h\x1b[?1002h\x1b[?1006h',
-                          b'fresh', b'\x1b[?1049h\x1b[Hfull-screen\x1b[>11u')
+                          b'fresh', b'\x1b[?1049h\x1b[Hfull-screen\x07\x1b[>11u')
 
         def maintain(action, cut, **override):
             record = dict(target=self.target, view=self.view, generation=self.generation,
@@ -699,7 +699,10 @@ os.read(0, 1)
         for op in ('clear', 'purge'):
             self.assertEqual(maintain(op, alt), {'refused': 'unsupported'})
         self.assertEqual(self.cli('capture', self.pane), 'full-screen')
+        mark = json.loads(self.cli('output-cursor', self.pane, '--bells'))
+        self.assertEqual(mark['bells'], '1')
         final = maintain('reset', alt)['status']
+        self.assertEqual(json.loads(self.cli('output-cursor', self.pane, '--bells')), mark)
         reset, _ = self.cut(alt['frame'])
         for key in ('pid', 'target', 'grants', 'size'):
             self.assertEqual(final[key], initial[key])

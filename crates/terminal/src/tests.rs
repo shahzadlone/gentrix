@@ -25,6 +25,30 @@ fn split_utf8_and_queries_stay_with_their_owner() -> io::Result<()> {
 }
 
 #[test]
+fn bells_are_parser_effects_not_osc_terminators_or_repaint_commands() -> io::Result<()> {
+    let mut vt = Terminal::new(20, 3)?;
+    for &byte in b"\x1b]0;one\x07\x1b]133;A\x07\x1b]7501;state=idle\x07\x1b]8;;https://example.org\x07link\x1b]8;;\x07" {
+        vt.feed(&[byte])?;
+    }
+    assert_eq!(vt.bells(), 0);
+    vt.feed(b"\x07\x07\x1b[?1049h\x1b[?2026h\x07")?;
+    assert!(vt.synchronized()? && vt.modes()?.alternate);
+    assert_eq!(vt.bells(), 3);
+    vt.feed(b"\x1b[?2026l\x1b[?1049l")?;
+    assert_eq!(vt.capture()?, "link\n\n");
+    vt.resize(24, 6)?;
+    vt.clear_view()?;
+    vt.purge_history()?;
+    vt.feed(b"\x1bc")?;
+    vt.reset()?;
+    assert_eq!(vt.bells(), 3);
+    vt.feed(b"\x07\x1b[5n")?;
+    assert_eq!(vt.take_replies(), b"\x1b[0n");
+    assert_eq!(vt.bells(), 4);
+    Ok(())
+}
+
+#[test]
 fn program_reports_are_scoped_replaced_and_never_read_back() -> io::Result<()> {
     use gentrix_protocol::{ReportedNeed, ReportedState};
     let mut vt = Terminal::new(20, 3)?;

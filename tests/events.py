@@ -240,7 +240,7 @@ if select.select([gate], [], [], 20)[0]:
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
                          'pane.history','pane.retention','events.subscribe','output.wait','program.reports','task.references',
-                         'terminal.controls'} <= examples.keys())
+                         'terminal.controls', 'output.bells'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
         for name, example in examples.items():
@@ -368,7 +368,7 @@ if select.select([gate], [], [], 20)[0]:
                 for secret in (b'private-output', b'private-purpose', bytes(self.root), b'writer'):
                     self.assertNotIn(secret, payload)
                 result = json.loads(self.cli('observe', data=payload))
-                if name in ('task.resolve', 'task.references', 'terminal.controls', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'operation.receipt'):
+                if name in ('task.resolve', 'task.references', 'terminal.controls', 'space.list', 'storage.stage', 'project.inspect', 'pane.history', 'output.wait', 'output.bells', 'operation.receipt'):
                     self.assertEqual(result, json.loads(self.cli(*shlex.split(example['command'])[1:])))
                 if name == 'run.folders':
                     self.assertEqual(kind, 'task')
@@ -937,6 +937,84 @@ os.write(1, b'\r\nclosed')
         stop(self.node)
         self.cli(*args, selector, failure='cannot connect')
 
+    def test_bell_marks_observe_parser_effects_without_replay_or_authority(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'\x07\x1b]2;private title\x07ready')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b]133;A\x07\x1b[?1049h\x1b[Halt')
+assert os.read(0, 1) == b'b'
+os.write(1, b'\x07\x07')
+assert os.read(0, 1) == b'c'
+os.write(1, b'\x1b[?1049l\x07')
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        ref = 'task:' + address['task']
+        pin = ['--target', json.dumps(target)]
+        owner = target['instance']
+        guard = [*pin, '--instance', owner['boot'], owner['keeper']]
+        command = ['output-cursor', ref, '--bells', *guard]
+        initial = self.status(pane)
+        cut = json.loads(self.cli(*command))
+        mark = cut['resume']
+        self.assertEqual(cut, dict(target=target, bells='1', newBells=None, eof=False, resume=mark))
+        self.assertTrue(mark.startswith('bells:'))
+        raw = json.loads(self.cli('output-cursor', ref))['resume']
+        for flag, wrong, reason in [('--after', mark, 'Stale'), ('--after-bell', raw, 'Stale'),
+                                    ('--after-bell', mark.replace(pane, 'e'*32), 'Stale'),
+                                    ('--after-bell', mark[:-1] + '9', 'Gap')]:
+            refused = self.cli('wait-output', '--observe', ref, '0', flag, wrong, *guard, failure=reason)
+            self.assertEqual(json.loads(refused), {'refused': reason.lower()})
+        request = dict(version=1, capability='output.bells', scope=dict(task=dict(id=address['task'], target=target)))
+        def observe(payload, failure=None):
+            return json.loads(self.cli('observe', data=json.dumps(payload).encode(), failure=failure))
+        self.assertEqual(observe(request), cut)
+        after = dict(until='bells', seconds=0, after=mark)
+        self.assertEqual(observe(dict(request, capability='output.wait', wait=after), 'Invalid'), {'refused':'invalid'})
+        self.assertEqual(observe(dict(request, wait=dict(after, after=raw)), 'Stale'), {'refused':'stale'})
+        self.assertEqual(observe(dict(request, wait=after)), dict(cut, until='bells', newBells='0', observed=False, outcome='deadline'))
+        self.assertEqual(self.status(pane), initial)
+        query = dict(target=target, after={'bells':'1'}, millis=0)
+        for name in ('output.wait', 'output.bells'):
+            with self.assertRaises(EOFError):
+                self.connect([name])(wait_output=query)
+        rpc = self.connect(['output.wait', 'output.bells'])
+        self.assertEqual(rpc(wait_output=query)['output']['bells'], '1')
+        self.assertNotIn('bells', rpc(wait_output=dict(query, after=None))['output'])
+        self.assertEqual(rpc(wait_output=dict(query, after={'bells':'2'})), {'refused':'gap'})
+        self.cli('resize', pane, '94', '22')
+        self.cli('send', pane, data=b'a')
+        self.cli('wait-output', pane, '3', '--screen', 'alt')
+        self.assertEqual(json.loads(self.cli(*command)), cut)
+        self.assertEqual(self.cli('wait-output', pane, '0', '--after-bell', mark, failure='timed out'), '')
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli(*command)), cut)
+        watchers = []
+        for _ in range(2):
+            proc = sp.Popen([BIN / 'gentrix', 'wait-output', '--observe', ref, '4', '--after-bell', mark, *guard],
+                            cwd=self.root, env=self.env, stdout=sp.PIPE)
+            self.addCleanup(stop, proc)
+            watchers.append(proc)
+        self.assertFalse(select.select([p.stdout for p in watchers], [], [], .1)[0])
+        self.cli('send', pane, data=b'b')
+        for proc in watchers:
+            result = json.loads(proc.communicate(timeout=3)[0])
+            self.assertEqual(proc.returncode, 0)
+            self.assertEqual(result['outcome'], 'match')
+            self.assertIn(result['newBells'], ('1', '2'))
+        self.cli('send', pane, data=b'c')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        final = observe(dict(request, wait=after))
+        self.assertEqual((final['bells'], final['newBells'], final['outcome'], final['eof']), ('4', '3', 'match', True))
+        quiet = observe(dict(request, wait=dict(after, seconds=3, after=final['resume'])))
+        self.assertEqual((quiet['outcome'], quiet['observed'], quiet['newBells']), ('eof', False, '0'))
+        self.assertNotIn('private title', str(final))
+        self.assertNotIn('bells', str(self.events()))
+
     def test_output_cursor_ignores_resize_and_survives_node_replacement(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
@@ -1350,6 +1428,7 @@ assert os.read(0, 1) == b'q'
         tab = json.loads(self.cli('address', pane))['tab']
         cursor = self.events('--tab', tab)['resume']
         output = json.loads(self.cli('output-cursor', pane))['resume']
+        bells = json.loads(self.cli('output-cursor', pane, '--bells'))['resume']
         before = self.status(pane)
         def subscribe(*args):
             proc = sp.Popen([BIN / 'gentrix', *args], env=self.env, cwd=self.root,
@@ -1364,6 +1443,7 @@ assert os.read(0, 1) == b'q'
             ('wait', '--observe', pane, '30', '--exit'),
             ('wait', pane, '30'),
             ('wait-output', pane, '30', '--after', output),
+            ('wait-output', pane, '30', '--after-bell', bells),
             ('wait-output', pane, '30', '--screen', 'never'),
             ('wait-output', '--observe', pane, '30', '--after', output),
             ('wait-output', '--observe', pane, '30', '--recent', '8', 'never'),

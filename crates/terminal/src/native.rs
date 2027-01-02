@@ -224,6 +224,7 @@ struct Replies {
     prompt: Prompt,
     command: Command,
     reports: reports::Reports,
+    bells: u64,
     bytes: Vec<u8>,
     error: Option<io::ErrorKind>,
 }
@@ -236,6 +237,14 @@ impl Replies {
     fn status(&self) -> io::Result<()> {
         self.error.map_or(Ok(()), |kind| Err(kind.into()))
     }
+}
+
+#[unsafe(no_mangle)]
+unsafe extern "C" fn gentrix_vt_bell(_: Handle, context: *mut c_void) {
+    // SAFETY: only invoked synchronously under the exclusive outbox borrow.
+    // An OSC terminated with BEL is not a bell. Let the parser decide.
+    let state = unsafe { &mut *context.cast::<Replies>() };
+    state.bells = state.bells.saturating_add(1);
 }
 
 #[unsafe(no_mangle)]
@@ -642,6 +651,14 @@ impl Terminal {
             )
         })?;
         Ok(written)
+    }
+
+    pub(super) fn bells(&self) -> u64 {
+        self.replies.bells
+    }
+
+    pub(super) fn inherit_bells(&mut self, previous: &Self) {
+        self.replies.bells = previous.bells();
     }
 
     pub(super) fn end_reports(&mut self) {

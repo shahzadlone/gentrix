@@ -830,6 +830,10 @@ impl Channel {
                     Change::RestoreArrangement { .. } | Change::Arrange(Arrangement::PlaceGroup { .. }),
                 ..
             }) => self.methods.iter().any(|m| m == "pane.arrange"),
+            Action::WaitOutput {
+                after: Some(OutputMark::Bells(_)),
+                ..
+            } => self.methods.iter().any(|m| m == "output.bells"),
             Action::Follow { .. } => self.methods.iter().any(|m| m == "viewport.v1"),
             Action::FollowEvents { .. } => self.methods.iter().any(|m| m == "events.subscribe"),
             Action::FollowPressure { .. } => self.methods.iter().any(|m| m == "run.pressure"),
@@ -1291,6 +1295,7 @@ impl Peer {
                         | "terminal.clear_prompt"
                         | "terminal.submit"
                         | "terminal.controls"
+                        | "output.bells"
                         | "pane.marked"
                         | "program.reports"
                         | "program.blocked"

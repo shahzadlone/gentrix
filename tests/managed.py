@@ -343,6 +343,35 @@ class Managed(LocalDesk):
         self.assertEqual(self.cli('capture', pane), 'hello')
         self.assertIsNone(json.loads(self.cli('memory', pane))['scope'])
 
+    def test_bell_wait_wakes_on_managed_parser_progress_and_owner_loss(self):
+        pane = self.launch('--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready')
+assert os.read(0, 1) == b'a'
+os.write(1, b'\x1b]2;title\x07\x07')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        target = self.status(pane)['target']
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        def waiting(mark):
+            proc = sp.Popen([BIN / 'gentrix', 'wait-output', '--observe', pane, '10', '--after-bell', mark],
+                            env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, proc)
+            self.assertFalse(select.select([proc.stdout], [], [], .12)[0])
+            return proc
+        mark = json.loads(self.cli('output-cursor', pane, '--bells'))
+        self.assertEqual(mark['bells'], '0')
+        first = waiting(mark['resume'])
+        self.cli('send', pane, data=b'a')
+        seen = json.loads(first.communicate(timeout=3)[0])
+        self.assertEqual((first.returncode, seen['bells'], seen['newBells'], seen['outcome']), (0, '1', '1', 'match'))
+        lost = waiting(seen['resume'])
+        self.kill_unit('owner', target, [owner])
+        self.assertEqual(json.loads(lost.communicate(timeout=3)[0]), {'refused':'offline'})
+        self.assertNotEqual(lost.returncode, 0)
+
     def test_real_terminal_grants_replay_park_and_stop(self):
         space = self.cli('space-new', 'Managed')
         cwd = self.root / 'working directory'

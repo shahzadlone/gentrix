@@ -10,6 +10,7 @@ enum Until {
     Pane,
     Tab,
     Bytes,
+    Bells,
     Screen,
     Recent,
 }
@@ -21,6 +22,7 @@ impl Until {
             Self::Drain => "program.wait",
             Self::Pane | Self::Tab => EVENTS.0,
             Self::Bytes | Self::Screen | Self::Recent => "output.wait",
+            Self::Bells => "output.bells",
         }
     }
 }
@@ -78,7 +80,7 @@ impl Wait<'_> {
         }
         if self.until.method() != capability
             || self.seconds > MAX_SECONDS
-            || (self.until == Until::Bytes) != self.after.is_some()
+            || matches!(self.until, Until::Bytes | Until::Bells) != self.after.is_some()
             || self.needs_pattern() != self.stdin.is_some()
         {
             return Err(Refusal::Invalid);
@@ -99,7 +101,7 @@ impl Wait<'_> {
         };
         let mut args = match self.until {
             Until::Pane => vec!["wait-close".into(), "--observe".into(), "--pane".into()],
-            Until::Bytes | Until::Screen | Until::Recent => {
+            Until::Bytes | Until::Bells | Until::Screen | Until::Recent => {
                 vec!["wait-output".into(), "--observe".into()]
             }
             _ => vec!["wait".into(), "--observe".into()],
@@ -109,9 +111,13 @@ impl Wait<'_> {
             args.push("--exit".into());
         }
         if let Some(after) = self.after {
-            // The normal byte-wait handler checks the target and canonical
-            // counter before sending anything to the output service.
-            args.extend(["--after".into(), after.into()]);
+            // The CLI checks the mark kind, exact occupant and counter before dispatch.
+            let flag = if self.until == Until::Bells {
+                "--after-bell"
+            } else {
+                "--after"
+            };
+            args.extend([flag.into(), after.into()]);
         }
         if let Some(options) = &self.stdin {
             args.push("--stdin".into());
@@ -184,6 +190,7 @@ pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &m
         Until::Pane,
         Until::Tab,
         Until::Bytes,
+        Until::Bells,
         Until::Screen,
         Until::Recent,
     ] {
@@ -197,9 +204,12 @@ pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &m
             continue;
         }
         let mut fields = json!({"until":{"const":until},"seconds":{"type":"integer","minimum":0,"maximum":MAX_SECONDS}});
-        if until == Until::Bytes {
-            fields["after"] = json!({"type":"string","description":"Exact resume mark from output.wait for this occupant",
-                "pattern":"^([a-f0-9]{32}:){3}(0|[1-9][0-9]{0,19}):([a-f0-9]{32}:){2}(0|[1-9][0-9]{0,19})$"});
+        if matches!(until, Until::Bytes | Until::Bells) {
+            let prefix = if until == Until::Bells { "bells:" } else { "" };
+            let mark =
+                "([a-f0-9]{32}:){3}(0|[1-9][0-9]{0,19}):([a-f0-9]{32}:){2}(0|[1-9][0-9]{0,19})$";
+            fields["after"] = json!({"type":"string","description":format!("Exact resume mark from {capability} for this occupant"),
+                "pattern":format!("^{prefix}{mark}")});
         }
         if matches!(until, Until::Screen | Until::Recent) {
             let mut options = json!({"line":{"type":"boolean"},"physical":{"type":"boolean"}});

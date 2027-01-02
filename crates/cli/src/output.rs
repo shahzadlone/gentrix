@@ -17,14 +17,21 @@ pub(super) fn progress(
             millis,
         },
     )? {
-        Outcome::Output(p) if p.target == target => Ok(p),
+        Outcome::Output(p)
+            if p.target == target
+                && p.bells.is_some() == matches!(after, Some(OutputMark::Bells(_)))
+                && p.bells.is_none_or(|n| n <= p.parsed) =>
+        {
+            Ok(p)
+        }
         _ => Err(invalid()),
     }
 }
 
-fn resume(target: Target, parsed: u64) -> String {
+fn resume(target: Target, count: u64, bells: bool) -> String {
     format!(
-        "{}:{}:{}:{}:{}:{}:{parsed}",
+        "{}{}:{}:{}:{}:{}:{}:{count}",
+        if bells { "bells:" } else { "" },
         target.instance.boot,
         target.instance.keeper,
         target.pane,
@@ -35,14 +42,21 @@ fn resume(target: Target, parsed: u64) -> String {
 }
 
 fn counters(p: OutputProgress, after: Option<u64>) -> serde_json::Value {
+    if let Some(bells) = p.bells {
+        return serde_json::json!({
+            "target":p.target, "resume":resume(p.target, bells.0, true), "bells":bells,
+            "newBells":after.map(|n| Revision(bells.0 - n)), "eof":p.eof
+        });
+    }
     serde_json::json!({
-        "target":p.target, "resume":resume(p.target, p.parsed.0), "parsed":p.parsed,
+        "target":p.target, "resume":resume(p.target, p.parsed.0, false), "parsed":p.parsed,
         "newBytes":after.map(|n| Revision(p.parsed.0 - n)), "eof":p.eof
     })
 }
 
-pub fn cursor(client: &mut Client, target: Target) -> io::Result<()> {
-    println!("{}", counters(progress(client, target, None, 0)?, None));
+pub fn cursor(client: &mut Client, target: Target, bells: bool) -> io::Result<()> {
+    let mark = bells.then_some(OutputMark::Bells(Revision(0)));
+    println!("{}", counters(progress(client, target, mark, 0)?, None));
     Ok(())
 }
 
@@ -88,6 +102,7 @@ fn advance(
         let (now, then) = match mark {
             OutputMark::Frame(n) => (p.frame, n),
             OutputMark::Parsed(n) => (p.parsed, n),
+            OutputMark::Bells(n) => (p.bells.ok_or_else(invalid)?, n),
         };
         if now < then {
             return Err(io::Error::other(gentrix_client::Refused(Refusal::Gap)));
@@ -294,27 +309,29 @@ pub fn wait(
     let timeout = Duration::from_secs(seconds.parse::<u32>().map_err(|_| invalid())?.into());
     let (count, literal, options) = match args {
         [flag, cursor, rest @ ..]
-            if flag == "--after" && check_pin(target, rest, observe)?.is_empty() =>
+            if matches!(flag.as_str(), "--after" | "--after-bell")
+                && check_pin(target, rest, observe)?.is_empty() =>
         {
+            let bells = flag == "--after-bell";
             let (_, value) = cursor.rsplit_once(':').ok_or_else(invalid)?;
             let n = value.parse::<u64>().map_err(|_| invalid())?;
-            if *cursor != resume(target, n) {
+            if *cursor != resume(target, n, bells) {
                 if observe {
                     report_refusal(Refusal::Stale);
                 }
                 return Err(io::Error::other("Stale or invalid output cursor"));
             }
-            let p = advance(
-                client,
-                target,
-                OutputMark::Parsed(Revision(n)),
-                Instant::now() + timeout,
-            )?;
+            let (mark, until) = if bells {
+                (OutputMark::Bells(Revision(n)), "bells")
+            } else {
+                (OutputMark::Parsed(Revision(n)), "bytes")
+            };
+            let p = advance(client, target, mark, Instant::now() + timeout)?;
             return finish(
                 counters(p, Some(n)),
                 observe,
-                "bytes",
-                p.parsed.0 > n,
+                until,
+                p.bells.unwrap_or(p.parsed).0 > n,
                 p.eof,
             );
         }
@@ -384,7 +401,7 @@ pub fn wait(
         }
         return finish(
             serde_json::json!({
-                "target":target, "frame":grid.frame, "resume":resume(target, grid.parsed.0),
+                "target":target, "frame":grid.frame, "resume":resume(target, grid.parsed.0, false),
                 "existing":matched && existing, "alternate":grid.modes.alternate, "historyRows":history.len(),
                 "historyGap":gap, "physical":pattern.physical, "line":pattern.line
             }),

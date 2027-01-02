@@ -318,6 +318,7 @@ impl Terminal {
         let (cols, rows) = self.vt.size()?;
         let pixels = (self.cell_pixels != (0, 0)).then_some(self.cell_pixels);
         let mut fresh = Self::with_cell_pixels(cols, rows, pixels)?;
+        fresh.vt.inherit_bells(&self.vt);
         fresh.reset_gap = true;
         *self = fresh;
         Ok(())
@@ -343,6 +344,12 @@ impl Terminal {
 
     pub fn mouse(&mut self, event: Mouse, out: &mut [u8]) -> io::Result<usize> {
         self.vt.mouse(event, self.cell_pixels, out)
+    }
+
+    /// Parser-recognized bell effects over the PTY lifetime, not a queue of
+    /// notifications to replay when a viewer joins or the screen resets.
+    pub fn bells(&self) -> u64 {
+        self.vt.bells()
     }
 
     /// Drain the ordered answer bytes from both writes and resizes.

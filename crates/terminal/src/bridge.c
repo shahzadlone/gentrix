@@ -33,6 +33,7 @@ static bool unknown_pixels(GhosttyTerminal vt, void *context, GhosttySizeReportS
 // string or exit description; neither is necessarily displayed text.
 extern void gentrix_vt_marker(void *context, uint8_t phase, GhosttyTrackedGridRef pin);
 
+extern void gentrix_vt_bell(GhosttyTerminal vt, void *context);
 extern void gentrix_vt_prompt(void *context);
 extern void gentrix_vt_report(void *context, uint8_t state, uint8_t kind, int8_t progress,
                               GhosttyString id, GhosttyString app, GhosttyString title, GhosttyString message);
@@ -90,6 +91,7 @@ static GhosttyResult configure(GhosttyTerminal vt, GhosttyTerminalWritePtyFn rep
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_FILE, NULL));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_TEMP_FILE, NULL));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_KITTY_IMAGE_MEDIUM_SHARED_MEM, NULL));
+    TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_BELL, (const void *)gentrix_vt_bell));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_SEMANTIC_PROMPT, (const void *)semantic_prompt));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_PROGRAM_STATUS, (const void *)program_status));
     TRY(ghostty_terminal_set(vt, GHOSTTY_TERMINAL_OPT_RESET, (const void *)reset_prompt));

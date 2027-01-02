@@ -527,6 +527,7 @@ pub enum MarkedScope {
 pub enum OutputMark {
     Parsed(Revision),
     Frame(Revision),
+    Bells(Revision),
 }
 // Encoded bytes count the keeper's mapped row and raster packets, not parser RSS,
 // downstream mailboxes or in-flight references held by a slow subscriber.
@@ -595,12 +596,17 @@ record!(DiskCapacity {
     available_inodes: Option<Revision>,
     read_only: bool
 });
-record!(OutputProgress {
-    target: Target,
-    parsed: Revision,
-    frame: Revision,
-    eof: bool
-});
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, Eq, PartialEq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct OutputProgress {
+    pub target: Target,
+    pub parsed: Revision,
+    pub frame: Revision,
+    pub eof: bool,
+    /// Only returned for OutputMark::Bells on a negotiated output.bells read.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bells: Option<Revision>,
+}
 
 /// Shared emulator effects, never input to the running program.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]

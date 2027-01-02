@@ -24,16 +24,25 @@ use std::{
 struct Progress {
     frame: Revision,
     parsed: Revision,
+    bells: Revision,
     exited: bool,
     eof: bool,
     offline: bool,
     followers: crate::edge::Edge,
     output: crate::edge::Edge,
+    bell: crate::edge::Edge,
     completion: crate::edge::Edge,
 }
 
 impl Progress {
-    fn publish(&mut self, frame: Revision, parsed: Revision, exited: bool, eof: bool) -> bool {
+    fn publish(
+        &mut self,
+        frame: Revision,
+        parsed: Revision,
+        bells: Revision,
+        exited: bool,
+        eof: bool,
+    ) -> bool {
         let finished = self.exited != exited || self.eof != eof;
         let output = self.frame != frame || self.parsed != parsed || self.eof != eof;
         if self.frame != frame || (finished && exited && eof) {
@@ -42,12 +51,17 @@ impl Progress {
         if output {
             self.output.notify();
         }
+        // Ordinary output, resizes and repaints cannot satisfy a bell wait.
+        if self.bells != bells || self.eof != eof {
+            self.bell.notify();
+        }
         // A noisy PTY must not wake every process-exit waiter on each frame.
         if finished {
             self.completion.notify();
         }
         self.frame = frame;
         self.parsed = parsed;
+        self.bells = bells;
         self.exited = exited;
         self.eof = eof;
         output || finished
@@ -57,6 +71,7 @@ impl Progress {
         self.offline = true;
         self.followers.notify();
         self.output.notify();
+        self.bell.notify();
         self.completion.notify();
     }
 
@@ -78,6 +93,7 @@ impl Progress {
                     && match after {
                         Some(OutputMark::Parsed(n)) => self.parsed == *n,
                         Some(OutputMark::Frame(n)) => self.frame == *n,
+                        Some(OutputMark::Bells(n)) => self.bells == *n,
                         None => false,
                     }
             }
@@ -310,6 +326,10 @@ impl Job {
                     Action::Wait { .. } | Action::WaitExit { .. } => {
                         progress.completion.listen()?
                     }
+                    Action::WaitOutput {
+                        after: Some(OutputMark::Bells(_)),
+                        ..
+                    } => progress.bell.listen()?,
                     Action::WaitOutput { .. } => progress.output.listen()?,
                     _ => progress.followers.listen()?,
                 };
@@ -617,6 +637,7 @@ impl Owner {
             let changed = done.lock().unwrap().publish(
                 self.frame,
                 self.projection.parsed,
+                Revision(self.terminal.bells()),
                 self.exit.is_some(),
                 self.eof,
             );
@@ -819,6 +840,7 @@ impl Owner {
                 if match after {
                     Some(OutputMark::Parsed(n)) => n > parsed,
                     Some(OutputMark::Frame(n)) => n > self.frame,
+                    Some(OutputMark::Bells(n)) => n.0 > self.terminal.bells(),
                     None => false,
                 } {
                     return Err(Refusal::Gap);
@@ -828,6 +850,8 @@ impl Owner {
                     parsed,
                     frame: self.frame,
                     eof: self.eof,
+                    bells: matches!(after, Some(OutputMark::Bells(_)))
+                        .then(|| Revision(self.terminal.bells())),
                 }))
             }
             Action::Controls { .. } => Ok(Outcome::Controls(TerminalControls {
