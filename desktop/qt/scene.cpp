@@ -230,10 +230,14 @@ void DeskScene::configure(const QJsonObject &appearance)
 {
     const auto family = appearance["font"].toString("bundled-mono-1");
     const int pixels = appearance["size"].toInt(14);
+    const int padding = appearance["padding"].toInt(TerminalType::DefaultPadding);
     if (family != requestedFamily || pixels != requestedSize) {
         requestedFamily = family;
         requestedSize = pixels;
         resolved = terminalType(appearance);
+        emit typeChanged();
+    } else if (resolved.padding != padding) {
+        resolved.padding = padding;
         emit typeChanged();
     }
     const auto surface = appearance["finish"].toString(QStringLiteral("Outline"));

@@ -21,7 +21,7 @@ public:
     void displayGrid(QSize size);
     QString dividerGrant() const { return canFitDivider() ? generation : QString(); }
     void commitDivider();
-    void setType(const QFont &type);
+    void setType(const QFont &type, int padding);
     void stepText(int steps);
     int textOverride() const { return localPixels; }
     void applyText(int pixels);
@@ -66,6 +66,7 @@ private:
     bool warning = false;
 
     QFont profileType;
+    int profilePadding;
     QSize displayed; // Review can pin a different grid from the live PTY.
     int fitPixels = 0;
     QPushButton *fitText = nullptr;

@@ -241,9 +241,10 @@ void SizeControl::project(GxView *source, const GxFrame &frame, bool review)
     refresh();
 }
 
-void SizeControl::setType(const QFont &type)
+void SizeControl::setType(const QFont &type, int padding)
 {
     profileType = type;
+    profilePadding = padding;
     applyText(localPixels);
 }
 
@@ -259,7 +260,9 @@ void SizeControl::applyText(int pixels)
     localPixels = pixels;
     auto next = profileType;
     if (pixels) next.setPixelSize(pixels);
-    if (next != screen->font()) {
+    const auto margin = screen->document()->documentMargin();
+    const bool fontChanged = next != screen->font();
+    if (fontChanged || margin != profilePadding) {
         // No wrap: the vertical scroll value is a row, not a pixel count.
         // Keep the left edge of the text in view unless following the caret.
         auto *horizontal = screen->horizontalScrollBar();
@@ -267,8 +270,9 @@ void SizeControl::applyText(int pixels)
         const bool following = (!held || screen->textCursor().hasSelection()) &&
                                screen->viewport()->rect().contains(screen->cursorRect().center());
         const auto advance = [this] { return QFontMetricsF(screen->font(), screen->viewport()).horizontalAdvance('M'); };
-        const auto unit = left && !following ? advance() : 0;
-        screen->setFont(next);
+        const auto unit = left && !following && fontChanged ? advance() : 0;
+        if (margin != profilePadding) screen->document()->setDocumentMargin(profilePadding);
+        if (fontChanged) screen->setFont(next);
         // QPlainTextEdit lays out long blocks lazily. Measure the new caret
         // before clamping a scroll offset against the new horizontal range.
         const auto cursor = screen->cursorRect();
@@ -280,7 +284,8 @@ void SizeControl::applyText(int pixels)
             if (overflow > 0) horizontal->setValue(horizontal->value() + overflow);
         } else {
             screen->verticalScrollBar()->setValue(top);
-            horizontal->setValue(unit > 0 ? qRound(left * advance() / unit) : left);
+            const auto content = left - margin;
+            horizontal->setValue(left ? qRound(profilePadding + (unit > 0 ? content * advance() / unit : content)) : 0);
         }
     }
     if (textSize) {

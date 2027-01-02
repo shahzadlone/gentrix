@@ -220,7 +220,7 @@ public:
         setAcceptDrops(false);
         setLineWrapMode(NoWrap);
         setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        sizing->setType(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        sizing->setType(QFontDatabase::systemFont(QFontDatabase::FixedFont), TerminalType::DefaultPadding);
         setCursorWidth(0);
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
         connect(horizontalScrollBar(), &QScrollBar::valueChanged, this, &Terminal::clearTraces);
@@ -1232,7 +1232,8 @@ private:
 
     void applyType()
     {
-        sizing->setType(scene->type().font);
+        clearTraces();
+        sizing->setType(scene->type().font, scene->type().padding);
     }
 
     bool traceAllowed() const

@@ -135,6 +135,16 @@ const APPEARANCE: Fields = &[
             max: 256,
         },
     ),
+    // The existing inner margin is a desktop default, not new portable
+    // intent for profiles that predate the setting.
+    (
+        "padding",
+        Integer {
+            default: None,
+            min: 0,
+            max: 32,
+        },
+    ),
     ("density", Choice(&["Roomy", "Compact"])),
     ("motion", Choice(&["Expressive", "Subtle", "Still"])),
     ("pointer_shadow", Flag(true)),

@@ -1477,7 +1477,7 @@ os.write(1, b'\r\nconfirmed')
         self.assertEqual(final['grants']['size'], initial['grants']['size'])
         self.assertEqual(final['grants']['writer']['generation'], '1')
         self.assertEqual((config / 'gentrix/gentrix.toml').read_text(),
-                         "schema=1\n[appearance]\nsize=18\n[navigation]\ntabs='detailed_maps'\n")
+                         "schema=1\n[appearance]\nsize=18\npadding=32\n[navigation]\ntabs='detailed_maps'\n")
 
     def test_smallest_viewer_fit_is_a_single_controller_resize_with_explicit_live_participants(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
@@ -1863,6 +1863,9 @@ os.write(1, b'completed')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
     def test_mouse_reports_follow_the_press_and_never_the_scrollbar(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\nappearance.padding=24\n')
         pane = self.cli('open', '--grid', '80x48', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -2937,11 +2940,12 @@ search_next = "ctrl+j"
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
                          dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,
-                              pointer_shadow=False, caret_echo=True, density='Compact', finish='Glass',
+                              pointer_shadow=False, caret_echo=True, density='Compact', finish='Glass', padding=18,
                               custom=dict(base='#e8edf5', panel='#fafbff', accent='#344aae', secondary='#fafbff')))
         raw = profile.read_bytes()
         self.assertIn(b'font = "My Mono" # unchanged', raw)
         self.assertIn(b'size = 22', raw)
+        self.assertIn(b'padding = 18', raw)
         self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
         self.assertIn(b'# alias', raw)
         self.assertIn(b'# unsaved outside the editor', raw)

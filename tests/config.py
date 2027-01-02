@@ -1968,6 +1968,37 @@ layout="PrivateLayout"
             self.assertFalse(result.stdout)
         self.assertEqual(self.path.read_bytes(), expected)
 
+    def test_terminal_padding_is_optional_bounded_and_resets_only_on_whole_look_import(self):
+        source = b"schema=1\r\n[appearance]\r\nfont='Private Mono' # unchanged\r\n"
+        original = self.config('check', '--strict', '-', data=source)
+        self.assertNotIn('padding', original['intent']['appearance'])
+        for value in (0, 4, 32):
+            edited = self.config('appearance', f'padding={value}', data=source)['source'].encode()
+            self.assertEqual(edited, source.replace(b'font=', f'padding = {value}\r\nfont='.encode()))
+            report = self.apply(edited)
+            self.assertNotEqual(report['fingerprint'], original['fingerprint'])
+            self.assertEqual(report['origins']['appearance.padding'], 'profile')
+            effect, = self.config('explain', 'appearance.padding')['effects']
+            self.assertEqual((effect['owner'], effect['when']), ('Desktop', 'On reload'))
+            self.assertEqual(self.config('desktop')['appearance']['padding'], value)
+            self.assertNotIn('Private Mono', str(self.config('desktop')))
+            self.assertEqual(self.config('desktop', '--local-font')['appearance']['padding'], value)
+            exported = self.invoke('export', '--exact')
+            self.assertEqual(exported.returncode, 0, exported.stderr)
+            self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], report['intent'])
+        for value in ('-1', '33', '1.5', 'false', '"4"', ''):
+            self.config('appearance', 'padding=' + value, data=source, failure='appearance.padding')
+            self.config('check', '-', data=source + ('padding=' + value).encode(), failure='gentrix:')
+        donor = 'schema=1\nappearance.theme="Tide"\nnavigation.park_seconds=40'
+        keep = self.stage_import(edited.decode(), donor, 'navigation')
+        self.assertEqual(keep['appearance']['padding'], 32)
+        replace = self.stage_import(edited.decode(), donor, 'appearance')
+        self.assertEqual(replace['appearance']['padding'], 4)
+        self.assertIn(dict(key='appearance.padding', before=32, after=4), replace['groups'][0]['changes'])
+        self.assertNotIn('padding', self.stage_import(source.decode(), donor, 'appearance')['appearance'])
+        self.assertEqual(self.stage_import(source.decode(), edited.decode(), 'appearance')['appearance']['padding'], 32)
+        self.assertEqual(self.path.read_bytes(), edited)
+
     def test_cursor_choices_survive_palette_changes_and_still_motion(self):
         raw = b'schema=1\r\n[appearance]\r\npointer_shadow=true # pointer\r\nmotion="Still"'
         draft = self.config('appearance', 'pointer_shadow=false', data=raw)

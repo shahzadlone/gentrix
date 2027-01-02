@@ -5895,7 +5895,11 @@ private slots:
         // this reader has deliberately panned to a different column.
         auto *pan = term->horizontalScrollBar();
         pan->setValue(900);
-        const auto leftColumn = [&] { return term->cursorForPosition(QPoint(1, 6)).positionInBlock(); };
+        const auto leftColumn = [&] {
+            // Hit the first text row, not the gutter above it after a reload.
+            const int y = term->cursorRect(QTextCursor(term->document())).center().y();
+            return term->cursorForPosition(QPoint(1, y)).positionInBlock();
+        };
         const int original = leftColumn();
         QVERIFY(original > 40 && original < 60);
         desk->resize(960, 530);
@@ -5916,12 +5920,19 @@ private slots:
         QVERIFY(QDir().mkpath(dir));
         QSaveFile profile(dir + "/gentrix.toml");
         QVERIFY(profile.open(QIODevice::WriteOnly));
-        const QByteArray changed = "schema=1\n[appearance]\nsize=18\n[navigation]\ntabs='detailed_maps'\n";
+        const QByteArray changed = "schema=1\n[appearance]\nsize=18\npadding=32\n[navigation]\ntabs='detailed_maps'\n";
         QCOMPARE(profile.write(changed), changed.size());
         QVERIFY(profile.commit());
         auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
         QTRY_COMPARE(tab->iconSize(), QSize(64, 36));
         QCOMPARE(term->font().pixelSize(), 30);
+        QTRY_COMPARE(term->document()->documentMargin(), 32.);
+        QTRY_COMPARE(other->document()->documentMargin(), 32.);
+        QCOMPARE(other->font().pixelSize(), 15);
+        QTRY_VERIFY2(qAbs(leftColumn() - original) <= 1,
+                     qPrintable(QString("Column %1 became %2 at scroll %3 of %4")
+                                    .arg(original).arg(leftColumn()).arg(pan->value()).arg(pan->maximum())));
+        QCOMPARE(term->textCursor().selectedText(), "tail");
         QTest::keyClick(pane->findChild<QToolButton *>("sizeControl"), Qt::Key_Space);
         size = QApplication::activeModalWidget();
         QVERIFY(size && !size->findChild<QPushButton *>("sizeApply")->isEnabled());
@@ -14403,6 +14414,7 @@ private slots:
         auto *hint = desk->findChild<QLabel *>("hint");
         QTRY_VERIFY(screen && screen->testAttribute(Qt::WA_InputMethodEnabled));
         QTRY_VERIFY(hint->text().contains("Program mouse"));
+        QTRY_COMPARE(screen->document()->documentMargin(), 24.);
         screen->setFocus();
         auto *view = screen->viewport();
         screen->verticalScrollBar()->setValue(0);
@@ -14423,6 +14435,11 @@ private slots:
                               Qt::NoScrollPhase, false);
             QApplication::sendEvent(widget, &event);
         };
+        QVERIFY(start.x() >= 24 && start.y() >= 24);
+        for (QPoint padding : {QPoint(12, start.y()), QPoint(start.x(), 12)}) {
+            mouse(QEvent::MouseButtonPress, padding, Qt::LeftButton, Qt::LeftButton);
+            mouse(QEvent::MouseButtonRelease, padding, Qt::LeftButton, Qt::NoButton);
+        }
         mouse(QEvent::MouseButtonPress, start, Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
         mouse(QEvent::MouseMove, start + QPoint(1, 0), Qt::NoButton, Qt::LeftButton);
         mouse(QEvent::MouseMove, end, Qt::NoButton, Qt::LeftButton, Qt::ShiftModifier);
@@ -16300,6 +16317,15 @@ private slots:
         QCOMPARE(row("density")->text(1), "Roomy");
         QCOMPARE(row("density")->text(2), "Compact");
         close();
+        auto inset = adapted;
+        inset.replace("speed=128", "speed=128\npadding=0");
+        plan(inset);
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+        QVERIFY(hashes[1] != hashes[3]);
+        QCOMPARE(row("padding")->text(1), "4");
+        QCOMPARE(row("padding")->text(2), "0");
+        close();
         auto glass = adapted;
         glass.replace("speed=128", "speed=128\nfinish='Glass'");
         plan(glass);
@@ -17078,6 +17104,9 @@ private slots:
             auto *sampleText = type->findChild<QPlainTextEdit *>("typeSample");
             auto *font = type->findChild<QComboBox *>("typeFamily");
             auto *pixels = type->findChild<QSpinBox *>("typeSize");
+            auto *padding = type->findChild<QSpinBox *>("typePadding");
+            QVERIFY(padding && padding->isVisible() && padding->accessibleName().contains("padding"));
+            QCOMPARE(padding->value(), 4);
             auto *warning = type->findChild<QLabel *>("typeWarning");
             auto *metrics = type->findChild<QLabel *>("typeMetrics");
             QCOMPARE(font->currentText(), QString("My Mono"));
@@ -17090,7 +17119,11 @@ private slots:
                 QCOMPARE(sampleText->font().pixelSize(), 8);
                 QVERIFY(warning->text().contains("8 px"));
                 QTRY_VERIFY(columns() > 80);
+                padding->setValue(0);
                 const int small = columns();
+                padding->setValue(32);
+                QTRY_VERIFY(columns() < small - 5);
+                QCOMPARE(terminal->document()->documentMargin(), 4.);
                 pixels->setValue(256);
                 QCOMPARE(sampleText->font().pixelSize(), 64);
                 QTRY_VERIFY(columns() > 0 && columns() < small / 4);
@@ -17101,6 +17134,8 @@ private slots:
                 type->resize(initialSize);
                 type->findChild<QPushButton *>("typeReset")->click();
                 QCOMPARE(font->currentText(), QString("bundled-mono-1"));
+                QCOMPARE(padding->value(), 4);
+                padding->setValue(12);
                 pixels->setValue(28);
                 QVERIFY2(metrics->text().contains("Commit"), qPrintable(metrics->text() + warning->text()));
                 QVERIFY(warning->isHidden());
@@ -17146,6 +17181,9 @@ private slots:
                 QTest::keyClick(type, Qt::Key_Escape);
             } else {
                 pixels->setValue(22);
+                padding->setFocus();
+                QTest::keyClick(padding, Qt::Key_A, Qt::ControlModifier);
+                QTest::keyClicks(padding, "18");
                 type->findChild<QPushButton *>("typeChoose")->click();
             }
             QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
@@ -17162,6 +17200,8 @@ private slots:
         QCOMPARE(contents(), initial);
         QVERIFY(draft->toPlainText().contains("# newer edit"));
         QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
+        QVERIFY(draft->toPlainText().contains("padding = 18"));
+        QCOMPARE(terminal->document()->documentMargin(), 4.);
         apply->click();
         QTRY_COMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
         QVERIFY(contents().contains("theme") && !contents().contains("background"));
@@ -17169,6 +17209,7 @@ private slots:
         QCOMPARE(desk->findChild<DeskScene *>("deskScene")->panelFinish(), "Glass");
         QCOMPARE(terminal->font().pixelSize(), 22);
         QVERIFY(fallback->isVisible());
+        QCOMPARE(terminal->cursorRect(QTextCursor(terminal->document())).left(), 18);
         QTest::keyClick(settings, Qt::Key_Escape);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
@@ -17232,9 +17273,22 @@ private slots:
         const auto cut = terminal->toPlainText();
         const auto tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
         const auto original = tab->icon().pixmap(36, 24).toImage();
-        save(header + "theme='Iris'\nmotion='Still'\nfont='Private'\ndensity='Compact'\n");
+        const auto corner = [terminal] { return terminal->cursorRect(QTextCursor(terminal->document())).topLeft(); };
+        const auto initial = header + "theme='Iris'\nmotion='Still'\nfont='Private'\n";
+        save(initial + "padding=0\n");
+        QTRY_COMPARE(corner(), QPoint(0, 0));
+        save(initial + "padding=32\n");
+        QTRY_COMPARE(corner(), QPoint(32, 32));
+        QCOMPARE(terminal->textCursor().selectedText(), "RGB");
+        QCOMPARE(terminal->toPlainText(), cut);
+        save(initial + "padding=33\n");
+        QTRY_VERIFY(warning->isVisible());
+        QCOMPARE(corner(), QPoint(32, 32));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".padding.png", "PNG"));
+        save(initial + "density='Compact'\n");
         QTRY_VERIFY(rail->visualItemRect(space).height() < roomy);
         QCOMPARE(rail->currentItem(), space);
+        QCOMPARE(corner(), QPoint(4, 4));
         QVERIFY(terminal->hasFocus());
         QCOMPARE(terminal->textCursor().selectedText(), "RGB");
         QCOMPARE(terminal->toPlainText(), cut);

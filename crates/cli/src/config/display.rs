@@ -72,7 +72,7 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
             Ok(raw.into())
         }
         (Editor::Recovery, "park_seconds" | "bay_empty_seconds")
-        | (Editor::Appearance, "speed" | "intensity" | "size")
+        | (Editor::Appearance, "speed" | "intensity" | "size" | "padding")
         | (Editor::Tabs, "tab_width" | "tab_text") => raw
             .parse::<u32>()
             .ok()

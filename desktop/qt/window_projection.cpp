@@ -83,6 +83,7 @@ Projection resolve(const DeskScene &scene, const QJsonObject &look, const QJsonO
     fields["font"] = face.family();
     fields["font_style"] = face.styleName();
     fields["pixels"] = type.font.pixelSize();
+    fields["padding"] = type.padding;
     fields["motion"] = motion;
     fields["hidden_interval_ms"] = scene.hiddenInterval();
     fields["density"] = look["density"].toString("Roomy");

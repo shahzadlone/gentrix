@@ -46,6 +46,12 @@ pub(super) const ALL: &[Effect] = &[
         detail: "Terminal cells can resize. Check the local face and size in This window.",
     },
     Effect {
+        paths: &["appearance.padding"],
+        owner: "Desktop",
+        when: "On reload",
+        detail: "Inner terminal spacing changes the local view, not the shared PTY grid.",
+    },
+    Effect {
         paths: &["bindings", "list_keys"],
         owner: "Desktop",
         when: "On reload",

@@ -167,11 +167,11 @@ TerminalType terminalType(const QJsonObject &appearance)
         warnings << "System fixed font has unequal advances. Check alignment.";
     if (size != pixels)
         warnings << QString("Requested %1 px; displaying %2 px.").arg(size).arg(pixels);
-    return {font, warnings.join(' ')};
+    return {font, warnings.join(' '), appearance["padding"].toInt(TerminalType::DefaultPadding)};
 }
 
 void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette &palette,
-                 std::function<void(const QString &, int)> choose)
+                 std::function<void(const QString &, int, int)> choose)
 {
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -179,8 +179,8 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     dialog->setObjectName("typePreview");
     dialog->resize(680, 444);
     auto *box = new QVBoxLayout(dialog);
-    box->addWidget(note("Try typing or composing text here. This sample has no terminal connection. Only the font and size "
-                        "can return to Appearance. They affect terminal views, not the shared PTY grid."));
+    box->addWidget(note("Try typing or composing here without a terminal connection. Font, size and inner padding "
+                        "affect local terminal views, not the shared PTY grid."));
     auto *bar = new QHBoxLayout;
     auto *family = new QComboBox;
     family->setObjectName("typeFamily");
@@ -206,6 +206,16 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     size->setSuffix(" px");
     size->setValue(appearance["size"].toInt());
     bar->addWidget(size);
+    auto *padding = new QSpinBox;
+    padding->setRange(0, 32);
+    padding->setObjectName("typePadding");
+    padding->setAccessibleName("Inner terminal padding in logical pixels");
+    padding->setSuffix(" px");
+    padding->setValue(appearance["padding"].toInt(TerminalType::DefaultPadding));
+    auto *label = note("Padding");
+    label->setBuddy(padding);
+    bar->addWidget(label);
+    bar->addWidget(padding);
     auto *reset = new QPushButton("Use built-in");
     reset->setAutoDefault(false);
     reset->setObjectName("typeReset");
@@ -258,10 +268,19 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     };
     QObject::connect(family, &QComboBox::currentIndexChanged, dialog, update);
     QObject::connect(size, &QSpinBox::valueChanged, dialog, update);
-    QObject::connect(reset, &QPushButton::clicked, dialog, [=] { family->setCurrentIndex(0); size->setValue(14); });
+    sample->document()->setDocumentMargin(padding->value());
+    QObject::connect(padding, &QSpinBox::valueChanged, dialog, [sample](int pixels) {
+        sample->document()->setDocumentMargin(pixels);
+        sample->measure();
+    });
+    QObject::connect(reset, &QPushButton::clicked, dialog, [=] {
+        family->setCurrentIndex(0);
+        size->setValue(14);
+        padding->setValue(TerminalType::DefaultPadding);
+    });
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     QObject::connect(use, &QPushButton::clicked, dialog, [=] {
-        choose(family->currentText(), size->value());
+        choose(family->currentText(), size->value(), padding->value());
         dialog->accept();
     });
     QObject::connect(license, &QPushButton::clicked, dialog, [dialog] {

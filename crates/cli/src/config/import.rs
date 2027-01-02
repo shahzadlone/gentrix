@@ -30,7 +30,7 @@ struct Group<'a> {
 struct Setting<'a> {
     key: &'a str,
     before: Option<Value>,
-    after: &'a Value,
+    after: Cow<'a, Value>,
 }
 
 fn get<'a>(intent: &'a Value, key: &str) -> Option<&'a Value> {
@@ -103,9 +103,23 @@ impl Incoming {
                     changes.push(Setting {
                         key,
                         before: before.cloned(),
-                        after,
+                        after: Cow::Borrowed(after),
                     });
                 }
+            }
+            // A whole look resets an existing inset even when the donor
+            // predates padding. Never materialize it in two implicit profiles.
+            if id == "appearance"
+                && available
+                && !self.profile.origins.contains_key("appearance.padding")
+                && let Some(before) = current.intent["appearance"].get("padding")
+                && before != 4
+            {
+                changes.push(Setting {
+                    key: "appearance.padding",
+                    before: Some(before.clone()),
+                    after: Cow::Owned(4.into()),
+                });
             }
             let selected = chosen.contains(id);
             if available {
@@ -145,7 +159,7 @@ fn merge<'a>(
             updates
                 .entry(section)
                 .or_default()
-                .push((key, setting.after.clone()));
+                .push((key, setting.after.as_ref().clone()));
         }
     }
     let source = display::patch(source, root.get_ref(), &mut profile, updates)?;
