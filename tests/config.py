@@ -482,6 +482,7 @@ class Config(unittest.TestCase):
         self.assertEqual(terminal['ctrl+b'], ['terminal'])
         self.assertEqual(terminal['leader r'], ['terminal'])
         self.assertEqual(terminal['leader shift+t'], ['terminal'])
+        self.assertEqual(terminal['leader shift+r'], ['terminal'])
         self.assertEqual(terminal['alt+g'], ['terminal', 'inspector'])
         self.assertEqual(terminal['alt+t'], ['terminal', 'inspector', 'desk'])
         self.assertEqual(terminal['f6'], ['window'])
@@ -1161,6 +1162,18 @@ class Config(unittest.TestCase):
             self.assertEqual((row['chord'], row['action']), ('leader l', 'pane.last'))
             self.assertTrue(row['held'] and not row['selected'])
             self.assertIn('this tab and window', row['note'])
+        mode, = read('herdr', '[keys]\nresize_mode="prefix+r"')
+        self.assertEqual((mode['chord'], mode['action']), ('leader r', 'resize.mode'))
+        self.assertTrue(mode['held'] and not mode['selected'])
+        self.assertIn('Enter or Escape', mode['note'])
+        proposal = dict(source='schema=1\n', rows=[dict(chord=mode['chord'], action=mode['action'])])
+        staged = self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(proposal).encode())
+        winners = {row['source']: row for row in staged['keyboard']['rules']}
+        self.assertEqual(winners['leader r']['shadows'], 'review.open')
+        for chord in ('leader r', 'leader shift+r'):
+            row = winners[chord]
+            self.assertEqual((row['action'], row['contexts'], row['available']), ('resize.mode', ['terminal'], True))
+            self.assertIn('Ordinary typing is blocked', ' '.join(row['warnings']))
         for source in ('bind l last-pane -t other', 'bind l select-pane -l -t other'):
             row, = read('tmux', source)
             self.assertFalse(row['selected'] or row['action'])

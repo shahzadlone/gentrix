@@ -23,6 +23,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("leader s", "sidebar.toggle"),
     ("leader f", "files.open"),
     ("leader r", "review.open"),
+    ("leader shift+r", "resize.mode"),
     ("leader t", "task.last"),
     ("leader shift+t", "task.switch"),
     ("leader [", "pane.previous"),
@@ -117,6 +118,7 @@ fn implemented(action: &str) -> bool {
             | "tab.rename"
             | "terminal.find"
             | "terminal.quote"
+            | "resize.mode"
             | "split.window"
     ) || matches!(
         action.split_once('.'),
@@ -151,6 +153,8 @@ pub(super) fn task_position(action: &str) -> bool {
 
 pub(super) const LAST_PANE: &str = "Returns to the last distinct pane in this tab and window. Does not restore minimized panes or request input control.";
 
+pub(super) const RESIZE_MODE: &str = "In a tiled split, arrows move dividers immediately. Enter or Escape keeps the sizes and exits. Ordinary typing is blocked until you leave.";
+
 pub(super) const AGENT_FOCUS: &str = "Focuses a visible pin in this window’s Agents list, in filtered display order. Does not inspect a session or switch terminals.";
 
 pub(super) const TASK_POSITION: &str = "Selects an open task by position across local spaces in shared tab order, root then splits. Not a workspace or conversation number.";
@@ -176,6 +180,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(AGENT_FOCUS);
     } else if action == "pane.last" {
         notes.push(LAST_PANE);
+    } else if action == "resize.mode" {
+        notes.push(RESIZE_MODE);
     } else if action == "tab.close" {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {

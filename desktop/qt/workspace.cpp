@@ -830,11 +830,11 @@ public:
                 return false;
             for (auto *node = origin->parentWidget(); node != this; node = node->parentWidget()) {
                 auto *branch = qobject_cast<QSplitter *>(node);
-                if (branch && branch->handle(1)->isVisible() &&
-                    branch->orientation() == (horizontal ? Qt::Horizontal : Qt::Vertical)) {
-                    moveDivider(branch, reverse ? -5 : 5);
-                    return true;
-                }
+                if (!branch || !branch->handle(1)->isVisible()) continue;
+                if (command == "resize.mode") return true;
+                if (branch->orientation() != (horizontal ? Qt::Horizontal : Qt::Vertical)) continue;
+                moveDivider(branch, reverse ? -5 : 5);
+                return true;
             }
             return false;
         }

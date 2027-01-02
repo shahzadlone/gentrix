@@ -141,7 +141,7 @@ impl Chord {
 pub(in crate::config) const ACTIONS: &[&str] = &[
     "leader", "leader.alternate", "leader.send", "palette", "keyboard.help", "refresh",
     "split.left", "split.right", "split.up", "split.down", "split.window",
-    "resize.left", "resize.right", "resize.up", "resize.down",
+    "resize.mode", "resize.left", "resize.right", "resize.up", "resize.down",
     "pane.left", "pane.right", "pane.up", "pane.down", "pane.zoom", "pane.close",
     "pane.float", "pane.moveFloat", "pane.minimize", "pane.minimizeAll", "pane.restoreAll",
     "pane.rotate", "pane.transfer", "pane.equalize", "pane.emphasize", "pane.share", "pane.undoSizes",

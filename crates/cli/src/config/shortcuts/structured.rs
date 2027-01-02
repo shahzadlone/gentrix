@@ -262,6 +262,7 @@ fn tui_action(id: &str) -> &'static str {
         "focus_pane_right" => "pane.right",
         "focus_pane_up" => "pane.up",
         "focus_pane_down" => "pane.down",
+        "resize_mode" => "resize.mode",
         "resize_pane_left" => "resize.left",
         "resize_pane_right" => "resize.right",
         "resize_pane_up" => "resize.up",

@@ -353,12 +353,7 @@ void KeyTable::showGuide(const QStringList &entries)
         html += &entries == &this->entries && !help.isEmpty() ? "Search all shortcuts: " + help.toHtmlEscaped()
                                                              : QString("More keys in footer tooltip");
     }
-    panel->setText(html);
-    panel->setMaximumWidth(width);
-    panel->adjustSize();
-    panel->move(hint->x(), qMax(0, hint->y() - panel->height() - 6));
-    panel->raise();
-    panel->show();
+    showPanel(html);
     const auto active = "Leader " + legend(prefixCode) + guide;
     message(active);
     const auto description = active + '\n' + entries.join('\n');
@@ -366,11 +361,21 @@ void KeyTable::showGuide(const QStringList &entries)
     hint->setToolTip(description);
 }
 
+void KeyTable::showPanel(const QString &html)
+{
+    panel->setText(html);
+    panel->setMaximumWidth(qMax(1, hint->window()->width() - 32));
+    panel->adjustSize();
+    panel->move(hint->x(), qMax(0, hint->y() - panel->height() - 6));
+    panel->raise();
+    panel->show();
+}
+
 void KeyTable::message(const QString &text)
 {
     hint->setText(hint->fontMetrics().elidedText(text, Qt::ElideRight, hint->width()));
     hint->setAccessibleDescription(text);
-    timer.start(timeout);
+    if (!resizing) timer.start(timeout);
 }
 
 void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
@@ -390,7 +395,7 @@ void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
     if (launcher == next)
         return;
     launcher = next;
-    if (!timer.isActive())
+    if (!timer.isActive() && !resizing)
         hint->setText(launcher.isEmpty() ? normal : launcher);
 }
 
@@ -398,7 +403,7 @@ void KeyTable::reset()
 {
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
-    quoting = interrupted = false;
+    quoting = resizing = interrupted = false;
     leaderChange = {};
     panel->hide();
     owner.clear();
@@ -411,7 +416,10 @@ void KeyTable::orderChanged(OrderChange change)
 {
     // Keep listening for the final key; cancelling would leak it to the
     // guest. Agent order, tab strip and shared layout change independently.
-    if (change == OrderChange::Panes && !repeat.isEmpty()) reset();
+    if (change == OrderChange::Panes && resizing) {
+        reset();
+        message("Pane layout changed · Resize ended");
+    } else if (change == OrderChange::Panes && !repeat.isEmpty()) reset();
     if (pending()) leaderChange |= change;
     if (!capOwner) return;
     heldChange |= change;
@@ -557,7 +565,7 @@ void KeyTable::cancel(QWidget *widget)
 {
     // A splitter can detach and reseat the focused screen synchronously.
     // Keep only the fence on the pending key, never literal or repeat authority.
-    if (widget && widget == moving) {
+    if (widget && widget == moving && !resizing) {
         if (widget == owner && pending()) interrupted = true;
         if (repeat.isEmpty()) return;
     }
@@ -581,7 +589,10 @@ void KeyTable::release(QWidget *widget, const QKeyEvent &event)
         showModifiers(widget, int(event.modifiers()) & ~mod);
     if (owner != widget || event.isAutoRepeat() || strokeId(event) != heldKey)
         return;
-    if (!repeat.isEmpty() || deadline.hasExpired()) {
+    if (resizing) {
+        repeat.clear();
+        released = true;
+    } else if (!repeat.isEmpty() || deadline.hasExpired()) {
         reset();
     } else if (!released) {
         released = true;
@@ -637,6 +648,37 @@ bool KeyTable::chromeEvent(QWidget *widget, QEvent *event, Scope scope)
     return true;
 }
 
+void KeyTable::resizeKey(const QKeyEvent &event, int code)
+{
+    // The last physical press owns repeat. Never revive an earlier arrow
+    // when a second key is released, even if the first is still down.
+    repeat.clear();
+    if (event.key() == Qt::Key_Escape || code == Qt::Key_Return) {
+        reset();
+        announce(hint, "Resize ended · Sizes kept");
+        return;
+    }
+    if (!released) return;
+    QString command;
+    switch (code) {
+    case Qt::Key_Left: command = "resize.left"; break;
+    case Qt::Key_Right: command = "resize.right"; break;
+    case Qt::Key_Up: command = "resize.up"; break;
+    case Qt::Key_Down: command = "resize.down"; break;
+    default:
+        message("Resize · Use the arrows, Enter or Esc · Nothing sent");
+        return;
+    }
+    if (!invoke(command)) {
+        message("Resize · No divider in that direction · Enter or Esc to finish");
+        return;
+    }
+    heldKey = strokeId(event);
+    repeatCode = code;
+    repeat = command;
+    message(hint->toolTip());
+}
+
 KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope scope, bool writer)
 {
     const auto key = event.key();
@@ -645,15 +687,19 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         showModifiers(widget, int(event.modifiers()) | mod);
         return Pass;
     }
-    if (owner && (owner != widget || (repeat.isEmpty() && deadline.hasExpired())))
+    if (owner && (owner != widget || (!resizing && repeat.isEmpty() && deadline.hasExpired())))
         reset();
     if (composing(event) || (!quoting && protectedInput(event))) {
         cancel();
         return Pass;
     }
+    const auto code = physical(event);
+    if (resizing) {
+        resizeKey(event, code);
+        return Handled;
+    }
     if (!repeat.isEmpty())
         reset();
-    const auto code = physical(event);
     const bool second = pending();
     if (second && key == Qt::Key_Escape) {
         reset();
@@ -737,9 +783,20 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     else if (command.startsWith("resize.")) {
         owner = widget;
         heldKey = strokeId(event);
-        repeatCode = code;
-        repeat = command;
         timer.stop();
+        if (command == "resize.mode") {
+            resizing = true;
+            released = false;
+            showModifiers(nullptr, 0);
+            const QString prompt = "Resize · Arrows move the nearest divider by 5% · Enter or Esc keeps sizes and exits";
+            showPanel("<b>Resize panes</b> &nbsp; ← ↑ ↓ → &nbsp; Move divider &nbsp; · &nbsp; <b>Enter / Esc</b> &nbsp; Finish");
+            hint->setToolTip(prompt);
+            message(prompt);
+            announce(hint, prompt);
+        } else {
+            repeatCode = code;
+            repeat = command;
+        }
     }
     return Handled;
 }

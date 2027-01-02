@@ -3287,6 +3287,7 @@ with open('typed', 'wb', buffering=0) as log:
 "leader h" = "pane.left"
 "leader +" = "resize.down"
 "ctrl+shift+right" = "resize.right"
+"alt+r" = "resize.mode"
 "primary+k" = "palette"
 "ctrl+alt+e" = "files.open"
 "alt+shift+left" = "pane.zoom"

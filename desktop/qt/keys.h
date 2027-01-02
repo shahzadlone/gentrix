@@ -61,7 +61,7 @@ public:
     void release(QWidget *widget, const QKeyEvent &event);
     void cancel(QWidget *widget = nullptr);
     void reparenting(QWidget *widget);
-    bool pending() const { return owner && repeat.isEmpty(); }
+    bool pending() const { return owner && (resizing || repeat.isEmpty()); }
     QString shortcut(const QString &command) const { return preferred.value(command); }
     const QJsonObject &installedKeys() const { return installed; }
     QJsonObject listKeys(const QString &scope) const { return installed["lists"].toObject()[scope].toObject(); }
@@ -70,6 +70,8 @@ public:
 
 private:
     void showGuide(const QStringList &entries);
+    void showPanel(const QString &html);
+    void resizeKey(const QKeyEvent &event, int code);
     bool chromeBinding(int code, Scope scope) const;
     void reset();
     void showModifiers(QWidget *widget, int modifiers);
@@ -101,6 +103,6 @@ private:
     QPointer<QWidget> composingChrome;
     quint64 heldKey = 0;
     int timeout = 0, repeatCode = 0, primary = 0, prefixCode = 0;
-    bool released = false, quoting = false;
+    bool released = false, quoting = false, resizing = false;
     std::function<bool(const QString &)> invoke;
 };
