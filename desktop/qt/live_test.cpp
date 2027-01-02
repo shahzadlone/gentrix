@@ -37075,6 +37075,8 @@ private slots:
 
     void copyReceipts()
     {
+        const bool named = panes.first() == "--folder-receipts";
+        const QString command = named ? "project-folder" : "project-clone";
         auto desk = makeDesk({}, false);
         desk->resize(1270, 725);
         desk->show();
@@ -37092,10 +37094,10 @@ private slots:
         QTRY_COMPARE(list->topLevelItemCount(), 1);
         dialog->findChild<QPushButton *>("projectAdd")->click();
         auto *save = dialog->findChild<QPushButton *>("projectSave");
-        dialog->findChild<QPushButton *>("projectCopies")->click();
+        dialog->findChild<QPushButton *>(named ? "projectFolders" : "projectCopies")->click();
         auto *history = QApplication::activeModalWidget();
-        QVERIFY(history && history->objectName() == "cloneHistory");
-        auto *rows = history->findChild<QTreeWidget *>("cloneReceipts");
+        QVERIFY(history && history->objectName() == (named ? "folderHistory" : "cloneHistory"));
+        auto *rows = history->findChild<QTreeWidget *>(named ? "folderReceipts" : "cloneReceipts");
         auto *path = history->findChild<QLineEdit *>("copyLocation");
         auto *check = history->findChild<QPushButton *>("copyCheck");
         auto *adopt = history->findChild<QPushButton *>("copyAdopt");
@@ -37104,16 +37106,23 @@ private slots:
         QTRY_COMPARE(rows->topLevelItemCount(), 2);
         QVERIFY(!save->isEnabled() && !adopt->isEnabled() && !check->isEnabled() && path->text().isEmpty());
         QTest::keyClick(rows, Qt::Key_Home);
+        if (named) {
+            path->setText(panes[4]);
+            QVERIFY(check->isEnabled());
+            check->click();
+            QTRY_VERIFY2(state->text().contains("not confirmed"), qPrintable(state->text()));
+            QVERIFY(details->toPlainText().contains(panes[4]) && !adopt->isEnabled() && !save->isEnabled());
+        }
         path->setText(panes[3]);
-        QVERIFY(!check->isEnabled());
+        if (!named) QVERIFY(!check->isEnabled());
         QTest::keyClick(rows, Qt::Key_Down);
         QCOMPARE(rows->currentItem()->text(3), panes[2]);
         QVERIFY(check->isEnabled());
         check->click();
-        QVERIFY(holdClient(qApp, "project-clone"));
+        QVERIFY(holdClient(qApp, command));
         rows->setCurrentItem(rows->topLevelItem(0));
         rows->setCurrentItem(rows->topLevelItem(1));
-        QTRY_VERIFY(!holdClient(qApp, "project-clone"));
+        QTRY_VERIFY(!holdClient(qApp, command));
         QVERIFY(!adopt->isEnabled() && details->toPlainText().isEmpty());
         path->setText(panes[3] + "-other");
         check->click();
@@ -37123,7 +37132,8 @@ private slots:
         path->setText(panes[3]);
         QTest::keyClick(path, Qt::Key_Return);
         QTRY_VERIFY(adopt->isEnabled());
-        QVERIFY(state->text().contains("not confirmed") && details->toPlainText().contains("topic/local"));
+        if (named) QVERIFY(state->text().contains("Original folder verified") && details->toPlainText().contains(panes[2]));
+        else QVERIFY(state->text().contains("not confirmed") && details->toPlainText().contains("topic/local"));
         auto *filter = history->findChild<QLineEdit *>("rootFilter");
         auto *count = history->findChild<QLabel *>("rootCount");
         QTest::mousePress(adopt, Qt::LeftButton);
@@ -37150,7 +37160,7 @@ private slots:
         check->click();
         QTRY_VERIFY(adopt->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
-        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + ".copy-receipts.png", "PNG"));
+        if (!capture.isEmpty()) QVERIFY(history->grab().save(capture + (named ? ".folder-receipts.png" : ".copy-receipts.png"), "PNG"));
         QTest::keyClick(adopt, Qt::Key_Space);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QVERIFY(save->isEnabled());
@@ -44400,7 +44410,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
     if (test.panes.size() == 8 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
-    if (test.panes.size() == 4 && test.panes.first() == "--copy-receipts")
+    if ((test.panes.size() == 4 && test.panes.first() == "--copy-receipts") ||
+        (test.panes.size() == 5 && test.panes.first() == "--folder-receipts"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "copyReceipts"});
     if (test.panes.size() == 6 && test.panes.first() == "--clone-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "cloneProject"});

@@ -2120,6 +2120,42 @@ done
         self.assertEqual(json.loads(self.cli('project-folder', 'verify', op, root))['receipt'], 'published')
         self.assertEqual(json.loads(self.cli('project-folder', 'receipts'))['receipts'][0]['operation'], op)
 
+    def test_new_project_folder_restart_rechecks_publication_without_repeating_or_upgrading_unknown(self):
+        saved = self.root / 'first'
+        saved.mkdir()
+        self.add(saved)
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        current, uncertain = self.root / 'known', self.root / 'not sure'
+        for dest in (current, uncertain):
+            plan = json.loads(self.cli('project-folder', 'review', self.root, dest.name, *guard))
+            self.cli('project-folder', 'apply', plan['review'], *guard, data=json.dumps(plan['request']).encode())
+            (dest / 'note').write_text('private work')
+        log = self.root / 'state/gentrix-desktop/project-folders'
+        data = json.loads(log.read_bytes()[32:])
+        data['v1'][1]['state'] = 'unknown'
+        body = json.dumps(data).encode()
+        log.write_bytes(hashlib.sha256(body).digest() + body)
+        self.restart(cold=True)
+        unknown, published = json.loads(self.cli('project-folder', 'receipts'))['receipts']
+        self.assertEqual(unknown['state'], 'unknown')
+        origin = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        guard = ['--instance', before['instance']['boot'], before['instance']['keeper']]
+        self.cli('project-folder', 'adoption', unknown['operation'], uncertain, *guard, failure='Unknown')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--folder-receipts', origin, published['operation'], current, uncertain],
+               env=env, cwd=self.root, timeout=30, check=True)
+        self.assertEqual({p['root'] for p in self.projects()}, {str(current), str(saved)})
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        for dest in (current, uncertain):
+            self.assertEqual((dest / 'note').read_text(), 'private work')
+        self.assertEqual(log.read_bytes()[32:], body)
+
     def test_new_project_folder_rejects_collisions_and_revalidates_the_owned_parent(self):
         owner = self.layout()['instance']
         guard = ['--instance', owner['boot'], owner['keeper']]

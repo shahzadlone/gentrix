@@ -271,25 +271,28 @@ public:
     quint64 choice = 0;
 };
 
-class CloneHistory final : public RootPicker {
+class FolderHistory final : public RootPicker {
 public:
-    CloneHistory(QDialog *parent, const QStringList &guard, std::function<void(const QJsonObject &)> offer)
-        : RootPicker(parent)
+    enum Source { Copies, Folders };
+    FolderHistory(QDialog *parent, Source source, const QStringList &guard, std::function<void(const QJsonObject &)> offer)
+        : RootPicker(parent), named(source == Folders)
     {
-        setObjectName("cloneHistory");
-        setWindowTitle("Previous local copies");
+        setObjectName(named ? "folderHistory" : "cloneHistory");
+        setWindowTitle(named ? "Previous project folders · Local" : "Previous local copies");
         resize(800, 470);
         auto *box = new QVBoxLayout(this);
-        box->addWidget(note("Last 64 copy attempts on this device. Paths and branch names aren’t stored. "
+        box->addWidget(note(named ? "Last 64 project folder attempts on this device. Paths aren’t stored. Select an operation and enter the original "
+                            "absolute path. Checking never creates a folder or saves a project." :
+                            "Last 64 copy attempts on this device. Paths and branch names aren’t stored. "
                             "Select an attempt and enter its original destination to check the folder, branch and commit. "
                             "No files will be copied or changed."));
-        rows->setObjectName("cloneReceipts");
-        rows->setAccessibleName("Local clone receipts, newest first");
+        rows->setObjectName(named ? "folderReceipts" : "cloneReceipts");
+        rows->setAccessibleName(named ? "Local project folder receipts, newest first" : "Local clone receipts, newest first");
         rows->setHeaderLabels({"Started · local time", "Receipt", "Can check", "Operation"});
-        addRows(box, "Filter copy receipts by time, state or operation");
+        addRows(box, "Filter receipts by time, state or operation");
         auto *input = new QHBoxLayout;
         path->setObjectName("copyLocation");
-        path->setAccessibleName("Original absolute destination of this copy");
+        path->setAccessibleName(named ? "Original absolute path of this folder" : "Original absolute destination of this copy");
         path->setPlaceholderText("Original absolute destination");
         auto *browse = button("copyBrowse", "Browse…");
         review->setObjectName("copyCheck");
@@ -299,10 +302,10 @@ public:
         input->addWidget(review);
         box->addLayout(input);
         state->setObjectName("copyStatus");
-        state->setText("Reading private copy receipts…");
+        state->setText("Reading private receipts…");
         box->addWidget(state);
         detail->setObjectName("copyDetails");
-        detail->setAccessibleName("Checked folder and Git identity");
+        detail->setAccessibleName(named ? "Checked directory and creation operation" : "Checked folder and Git identity");
         detail->setTabChangesFocus(true);
         detail->setReadOnly(true);
         detail->setMaximumHeight(120);
@@ -316,11 +319,11 @@ public:
         box->addLayout(actions);
         path->installEventFilter(this);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &CloneHistory::reset);
-        connect(rows, &QTreeWidget::currentItemChanged, this, &CloneHistory::reset);
-        connect(path, &QLineEdit::textChanged, this, &CloneHistory::reset);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &FolderHistory::reset);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &FolderHistory::reset);
+        connect(path, &QLineEdit::textChanged, this, &FolderHistory::reset);
         activation.bind(browse, [this] {
-            auto *pick = new QFileDialog(this, "Find the original copy", QDir::homePath());
+            auto *pick = new QFileDialog(this, named ? "Find the original folder" : "Find the original copy", QDir::homePath());
             pick->setAttribute(Qt::WA_DeleteOnClose);
             pick->setFileMode(QFileDialog::Directory);
             pick->setOption(QFileDialog::ReadOnly);
@@ -339,10 +342,16 @@ public:
             const auto root = path->text();
             if (!review->isEnabled()) return;
             review->setEnabled(false);
-            state->setText("Checking the original folder and Git identity…");
+            state->setText(named ? "Checking the original directory…" : "Checking the original folder and Git identity…");
+            // A witness can survive a lost publication. Check it offline;
+            // it cannot authorize the handoff to Save project.
+            const bool evidenceOnly = named && selected()["state"] != "published";
+            const auto args = evidenceOnly ? QStringList{"project-folder", "verify", op, root} :
+                named ? QStringList{"project-folder", "adoption", op, root} + guard :
+                        QStringList{"project-clone", "verify", op, root} + guard;
             lookup = new QObject(this);
-            fetch(lookup, QStringList{"project-clone", "verify", op, root} + guard,
-                [this, op, root, serial = choice](const QJsonObject &result) {
+            fetch(lookup, args,
+                [this, op, root, evidenceOnly, serial = choice](const QJsonObject &result) {
                     std::exchange(lookup, nullptr)->deleteLater();
                     if (!isVisible()) return;
                     review->setEnabled(true);
@@ -350,28 +359,40 @@ public:
                         state->setText("Check interrupted. Verify this folder again.");
                         return;
                     }
-                    const auto data = result["projectReview"].toObject();
-                    if (result["operation"] != op || result["root"] != root || data["root"] != root || data["source"] != root ||
-                        !validRoot(root, data["name"].toString()) || result["branch"].toString().isEmpty() || result["commit"].toString().isEmpty()) {
-                        state->setText("No verified match. Check the path, checkout, receipt and original desk. Nothing was copied.");
+                    if (evidenceOnly) {
+                        if (result["operation"] != op || result["root"] != root || result["receipt"] != "unknown") {
+                            state->setText("No verified match. Check the path and refresh receipts. Do not repeat creation.");
+                            return;
+                        }
+                        detail->setPlainText("Folder: " + quotedLiteral(root) + "\nOperation: " + op);
+                        state->setText("Directory matches. Publication was not confirmed. Do not repeat creation. Inspect the folder separately.");
                         return;
                     }
-                    detail->setPlainText("Folder: " + visibleMessage(root) + "\nBranch: " + visibleMessage(result["branch"].toString()) +
-                                         "\nCommit: " + result["commit"].toString());
+                    const auto data = result["projectReview"].toObject();
+                    if (result["operation"] != op || data["root"] != root || data["source"] != root || !validRoot(root, data["name"].toString()) ||
+                        (!named && (result["root"] != root || result["branch"].toString().isEmpty() || result["commit"].toString().isEmpty()))) {
+                        state->setText(named ? "No verified match. Check the original path, receipt and local desk. Nothing created." :
+                                             "No verified match. Check the path, checkout, receipt and original desk. Nothing was copied.");
+                        return;
+                    }
+                    detail->setPlainText(named ? "Folder: " + quotedLiteral(root) + "\nOperation: " + op :
+                        "Folder: " + visibleMessage(root) + "\nBranch: " + visibleMessage(result["branch"].toString()) +
+                        "\nCommit: " + result["commit"].toString());
                     if (!data["existing"].isNull()) {
                         state->setText("Already saved · " + data["existing"].toString());
                         return;
                     }
                     checked = data;
                     adopt->setEnabled(true);
-                    state->setText(result["receipt"] == "published" ? "Published copy verified. Local edits were not checked." :
+                    state->setText(named ? "Original folder verified. Contents not checked. Saving the project is a separate step." :
+                        result["receipt"] == "published" ? "Published copy verified. Local edits were not checked." :
                         "Folder and commit match. Publication was not confirmed. Local edits were not checked. Do not repeat the copy.");
                 });
         });
         open();
-        fetch(this, {"project-clone", "receipts"}, [this](const QJsonObject &data) {
+        fetch(this, {named ? "project-folder" : "project-clone", "receipts"}, [this](const QJsonObject &data) {
             if (!data["receipts"].isArray()) {
-                state->setText("Copy history unavailable. Check private device storage.");
+                state->setText("History unavailable. Check private device storage.");
                 return;
             }
             for (const auto &value : data["receipts"].toArray()) {
@@ -382,7 +403,8 @@ public:
                 item->setData(0, Qt::UserRole, row);
             }
             loaded();
-            state->setText(rows->topLevelItemCount() ? "Select an operation to check." : "No copy receipts on this device.");
+            state->setText(rows->topLevelItemCount() ? "Select an operation to check." :
+                           named ? "No project folder receipts on this device." : "No copy receipts on this device.");
         });
     }
 
@@ -403,11 +425,13 @@ private:
         adopt->setEnabled(false);
         review->setEnabled(row["checkable"].toBool() && path->text().startsWith('/') && !path->text().contains(QChar::Null));
         if (row.isEmpty()) state->setText("Select an operation to check.");
-        else if (row["state"] == "failed") state->setText("Copy failed. Private staging data may remain. No finished checkout to verify.");
+        else if (row["state"] == "failed") state->setText(named ? "Creation failed. No folder to verify from this receipt." :
+                                                            "Copy failed. Private staging data may remain. No finished checkout to verify.");
         else if (!row["checkable"].toBool()) state->setText("No directory proof recorded. Check the destination manually before retrying.");
-        else state->setText("Check the original destination. A similarly named copy is not a match.");
+        else state->setText("Check the original destination. A similarly named directory is not a match.");
     }
 
+    const bool named;
     QLineEdit *path = new QLineEdit;
     QPlainTextEdit *detail = new QPlainTextEdit;
     QLabel *state = note({});
@@ -880,6 +904,7 @@ public:
         fields->addLayout(input);
         auto *sources = new QHBoxLayout;
         sources->addWidget(newFolder);
+        sources->addWidget(previousFolders);
         sources->addWidget(discover);
         sources->addWidget(importFile);
         sources->addWidget(cloneLocal);
@@ -981,10 +1006,14 @@ public:
         });
         activation.bind(discover, [this] { findCheckouts(); });
         activation.bind(cloneLocal, [this] { cloneProject(); });
-        activation.bind(previousCopies, [this] {
-            invalidateReview();
-            new CloneHistory(this, guard, [this](const QJsonObject &data) { reviewCopy(data); });
-        });
+        for (auto *history : {previousFolders, previousCopies}) {
+            activation.bind(history, [this, history] {
+                invalidateReview();
+                auto *picker = new FolderHistory(this, history == previousFolders ? FolderHistory::Folders : FolderHistory::Copies,
+                                                 guard, [this](const QJsonObject &data) { reviewCopy(data); });
+                connect(path, &QLineEdit::textChanged, picker, [picker] { if (picker->isVisible()) picker->reject(); });
+            });
+        }
         activation.bind(importFile, [this] {
             invalidateReview();
             auto *picker = new WorkspacePicker(this, guard, lastWorkspace, [this](const QJsonObject &data, const QString &origin) {
@@ -1537,6 +1566,7 @@ private:
         discover->setVisible(!moving);
         importFile->setVisible(!moving && writable);
         newFolder->setVisible(!moving && writable);
+        previousFolders->setVisible(!moving && writable);
         cloneLocal->setVisible(!moving && writable);
         previousCopies->setVisible(!moving && writable);
         launch->setEnabled(false);
@@ -2136,6 +2166,7 @@ private:
     QPushButton *importFile = button("projectImport", "Import workspace…");
     QPushButton *newFolder = button("projectNewFolder", "New folder…");
     QPushButton *cloneLocal = button("projectClone", "Clone locally…");
+    QPushButton *previousFolders = button("projectFolders", "Previous folders…");
     QPushButton *previousCopies = button("projectCopies", "Previous copies…");
     QString lastWorkspace;
     QPushButton *review = button("projectReview", "Review");
