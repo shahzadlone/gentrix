@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QSysInfo>
 #include <QVBoxLayout>
 
 // Folder creation never adopts a project or launches a shell. Both consumers
@@ -16,7 +17,7 @@
 class FolderCreation final : public QDialog {
 public:
     enum Purpose { Scratch, Project };
-    FolderCreation(QDialog *parent, const QJsonObject &instance, Purpose purpose, std::function<void(QString, QString)> use)
+    FolderCreation(QWidget *parent, const QJsonObject &instance, Purpose purpose, std::function<void(QString, QString)> use)
         : QDialog(parent), instance(instance), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()},
           command(purpose == Project ? "project-folder" : "scratch")
     {
@@ -28,6 +29,10 @@ public:
         setWindowTitle(named ? "New project folder · Local" : "Create scratch folder · Local");
         resize(660, named ? 435 : 365);
         auto *box = new QVBoxLayout(this);
+        auto *host = new QLabel("Host · " + QSysInfo::machineHostName());
+        host->setTextFormat(Qt::PlainText);
+        host->setWordWrap(true);
+        box->addWidget(host);
         auto *name = new QLabel("Existing &parent folder");
         name->setBuddy(base);
         box->addWidget(name);
@@ -80,7 +85,7 @@ public:
         activation.bind(check, [this] { submit(false); });
         activation.bind(choose, [this, parent, use = std::move(use)] {
             const auto path = root, id = operation;
-            if (acceptLayer(this, parent)) use(path, id);
+            if (acceptLayer(this, qobject_cast<QDialog *>(parent))) use(path, id);
         });
         invalidate();
         (named ? leafName : base)->setFocus();

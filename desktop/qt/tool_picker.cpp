@@ -195,8 +195,10 @@ private:
 
     void filter(Choice *restore = nullptr)
     {
-        const auto terms = query->text().simplified().split(' ', Qt::SkipEmptyParts);
+        const auto text = query->text().simplified();
+        const auto terms = text.split(' ', Qt::SkipEmptyParts);
         const QSignalBlocker blocked(rows);
+        Choice *exact = nullptr;
         numbered.fill(nullptr);
         size_t count = 0;
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
@@ -206,13 +208,20 @@ private:
                 if (!row->search.contains(term, Qt::CaseInsensitive)) { show = false; break; }
             row->setHidden(!show);
             if (show) {
+                // A description can mention a different tool. Prefer its
+                // actual name without moving any numbered targets.
+                if (!exact && !text.isEmpty()) {
+                    QStringView name(row->tool ? row->tool->name : row->group.name);
+                    if (name.endsWith(u'…') && !text.endsWith(u'…')) name.chop(1);
+                    if (!name.compare(text, Qt::CaseInsensitive)) exact = row;
+                }
                 const bool numberedRow = count < numbered.size();
                 if (numberedRow) numbered[count++] = row;
                 row->number(numberedRow ? int(count) : 0);
             }
         }
         rows->publishOrder();
-        auto *selected = restore ? restore : numbered.front();
+        auto *selected = restore ? restore : exact ? exact : numbered.front();
         rows->setCurrentItem(selected, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         if (selected) rows->scrollToItem(selected);
         describe();

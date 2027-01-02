@@ -15,19 +15,30 @@
 #include <QScrollArea>
 
 namespace {
+struct FolderPlan {
+    SplitPlan split;
+    QString project, root;
+    TabDelivery delivery = TabDelivery::Enter;
+    ScratchFolder scratch;
+};
+
 class NewFolder final : public QDialog {
 public:
     NewFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-              StartTab start, const SplitPlan &plan = {}, const QString &project = {}, const QString &root = {},
-              TabDelivery delivery = TabDelivery::Enter)
+              StartTab start, const FolderPlan &source)
         : QDialog(parent), owner(layout["instance"].toObject()), revision(layout["revision"].toString()),
-          space(space), project(project), root(root), origin(origin), start(std::move(start))
+          space(space), project(source.project), root(source.root), origin(origin), start(std::move(start))
     {
+        const auto &plan = source.split;
+        const auto &scratch = source.scratch;
+        const auto delivery = source.delivery;
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("newFolder");
         const bool split = !plan.anchor.isEmpty();
-        setWindowTitle(!project.isEmpty() ? "Capped project shell" : split ? "Split pane in folder" : "New tab in folder");
+        const bool published = !scratch.operation.isEmpty();
+        setWindowTitle(published ? "New scratch tab" : !project.isEmpty() ? "Capped project shell" :
+                       split ? "Split pane in folder" : "New tab in folder");
         resize(680, qMin(screen()->availableGeometry().height() - 64, split ? 700 : 620));
         auto *outer = new QVBoxLayout(this);
         outer->setContentsMargins(18, 16, 18, 16);
@@ -80,7 +91,7 @@ public:
         pathLine->addWidget(path, 1);
         pathLine->addWidget(browse);
         choices->addLayout(pathLine);
-        if (project.isEmpty() && !split) {
+        if (project.isEmpty() && !split && !published) {
             auto *scratch = new QPushButton("New scratch…");
             scratch->setObjectName("newScratch");
             scratch->setAutoDefault(false);
@@ -168,6 +179,17 @@ public:
             auto *catalog = !this->project.isEmpty() && placement.isEmpty() ? qobject_cast<QDialog *>(parentWidget()) : nullptr;
             if (acceptLayer(this, catalog)) launch(std::move(args), choice);
         });
+        // Direct scratch entry is a receipt handoff, not an editable path.
+        // Never let a late starting-folder preference replace this source.
+        if (published) {
+            sources->hide();
+            path->setText(scratch.path);
+            scratchOperation = scratch.operation;
+            invalidate();
+            review->setFocus();
+            open();
+            return;
+        }
         if (!project.isEmpty()) {
             limits->requireLimits();
             invalidate();
@@ -231,7 +253,8 @@ private:
         details->setPlainText(foreground->isChecked()
             ? "Review the separate foreground group leader’s local folder. Other pipeline members may use different folders."
             : inherit->isChecked() ? "Review the original process’s folder. If a separate foreground tool is visible, compare both folders."
-            : !scratchOperation.isEmpty() ? "Scratch folder created. Review its identity and shell before opening. Cancelling keeps the folder."
+            : !scratchOperation.isEmpty() ? "Scratch folder created: " + quotedLiteral(path->text()) +
+              "\nReview its identity and shell before opening. Cancelling keeps the folder."
             : "Review the resolved directory before starting a new shell.");
     }
 
@@ -338,7 +361,7 @@ private:
 QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
                          const QString &project, StartTab start)
 {
-    auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), plan, project);
+    auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), {.split = plan, .project = project});
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
     return dialog;
 }
@@ -346,11 +369,11 @@ QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticke
 void newProjectTab(QDialog *catalog, const QJsonObject &layout, const QString &space, const QString &project,
                    const QString &root, TabDelivery delivery, StartTab start)
 {
-    new NewFolder(catalog, layout, space, {}, std::move(start), {}, project, root, delivery);
+    new NewFolder(catalog, layout, space, {}, std::move(start), {.project = project, .root = root, .delivery = delivery});
 }
 
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-                    StartTab start)
+                    const ScratchFolder &scratch, StartTab start)
 {
-    new NewFolder(parent, layout, space, origin, std::move(start));
+    new NewFolder(parent, layout, space, origin, std::move(start), {.scratch = scratch});
 }

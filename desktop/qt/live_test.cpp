@@ -21199,7 +21199,7 @@ private slots:
         QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
         auto *launcher = desk->findChild<QWidget *>("spaceLauncher");
         QVERIFY(launcher && launcher->isVisible());
-        for (const auto *name : {"launcherShell", "launcherFolder", "launcherProjects"})
+        for (const auto *name : {"launcherShell", "launcherFolder", "launcherProjects", "launcherScratch"})
             QCOMPARE(launcher->findChild<QPushButton *>(name)->isVisible(), panes[1] == "Recover");
         auto *holds = launcher->findChild<QPushButton *>("launcherParked");
         QVERIFY(holds && holds->isVisible() && holds->isEnabled());
@@ -39700,8 +39700,9 @@ private slots:
         auto *shell = launcher->findChild<QPushButton *>("launcherShell");
         auto *folder = launcher->findChild<QPushButton *>("launcherFolder");
         auto *projects = launcher->findChild<QPushButton *>("launcherProjects");
+        auto *scratch = launcher->findChild<QPushButton *>("launcherScratch");
         auto *look = launcher->findChild<QPushButton *>("launcherSearch");
-        QVERIFY(shell && folder && projects && look && look->isVisible());
+        QVERIFY(shell && folder && projects && scratch && look && look->isVisible());
         QVERIFY(!shell->hasFocus() && !launcher->findChild<QPushButton *>("launcherParked")->isVisible());
         auto *title = launcher->findChild<QLabel *>("launcherTitle");
         QVERIFY(title && title->text().contains(cold ? "Home" : "Fresh"));
@@ -39742,7 +39743,7 @@ private slots:
         } else if (cold) {
             auto *notice = desk->findChild<QLabel *>("workspaceNotice");
             QVERIFY(notice->isVisible() && notice->text().contains("Nothing started"));
-            QVERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
+            QVERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible() && !scratch->isVisible());
             auto *header = desk->findChild<QPushButton *>("newTab");
             auto *repair = launcher->findChild<QPushButton *>("launcherSettings");
             QVERIFY(!header->isEnabled() && repair->isVisible());
@@ -39792,15 +39793,77 @@ private slots:
             cancelPicker(folder, Qt::Key_C, Qt::NoModifier);
             if (QTest::currentTestFailed()) return;
             publish("schema=2\n");
-            QTRY_VERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
+            QTRY_VERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible() && !scratch->isVisible());
             publish("schema=1\n[workspace]\nstartup='Browser'\n");
             QTRY_VERIFY(shell->isVisible() && shell->isEnabled());
             QTRY_VERIFY(hint->text().contains("Alt+T  New tab"));
             QCOMPARE(pages->count(), 0);
             shell->setFocus();
             QTest::keyClick(shell, Qt::Key_Space);
+        } else if (panes[2].startsWith("scratch-")) {
+            const auto modal = [] { return QApplication::activeModalWidget(); };
+            const bool cancel = panes[2] == "scratch-cancel", stale = panes[2] == "scratch-stale";
+            QVERIFY(scratch->isVisible() && scratch->isEnabled());
+            scratch->setFocus();
+            if (cancel) {
+                QTest::keyClick(scratch, Qt::Key_T, Qt::AltModifier);
+                pickTool("new scratch", "New scratch");
+            } else {
+                QTest::keyClick(scratch, Qt::Key_Space);
+            }
+            QVERIFY(modal() && modal()->objectName() == "scratchFolder");
+            auto *layer = modal();
+            auto *parent = layer->findChild<QLineEdit *>("scratchParent");
+            auto *make = layer->findChild<QPushButton *>("scratchCreate");
+            auto *use = layer->findChild<QPushButton *>("scratchUse");
+            QTRY_VERIFY(parent->hasFocus());
+            QCOMPARE(parent->text(), QDir::homePath());
+            QTest::keyClick(parent, Qt::Key_Return);
+            QTRY_VERIFY(make->isEnabled());
+            QVERIFY(!use->isVisible() && QDir().entryList({"Scratch-*"}, QDir::Dirs).isEmpty());
+            if (!capture.isEmpty()) QVERIFY(layer->grab().save(capture + ".first-scratch.png", "PNG"));
+            make->click();
+            auto *apply = holdClient(qApp, "scratch");
+            QVERIFY(apply && apply->arguments()[1] == "apply");
+            apply->closeReadChannel(QProcess::StandardOutput);
+            QTRY_VERIFY(use->isVisible());
+            const auto created = QDir().entryList({"Scratch-*"}, QDir::Dirs);
+            QCOMPARE(created.size(), 1);
+            const auto path = QDir().absoluteFilePath(created.first());
+            QVERIFY(!holdClient(qApp, "allocate") && pages->count() == 0);
+            QTest::keyClick(use, Qt::Key_Space);
+            QVERIFY(modal() && modal()->objectName() == "newFolder");
+            auto *form = modal();
+            auto *review = form->findChild<QPushButton *>("newFolderReview");
+            auto *open = form->findChild<QPushButton *>("newFolderCreate");
+            auto *details = form->findChild<QPlainTextEdit *>("newFolderDetails");
+            QTRY_VERIFY(review->hasFocus() && review->isEnabled());
+            QVERIFY(!form->findChild<QCheckBox *>("backgroundTab"));
+            QVERIFY(!form->findChild<QLineEdit *>("newFolderPath")->isVisible());
+            QVERIFY(!open->isEnabled() && details->toPlainText().contains(path));
+            if (stale) {
+                QProcess peer;
+                peer.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Peer"});
+                QVERIFY(peer.waitForFinished(5000) && !peer.exitCode());
+            } else if (cancel) {
+                QVERIFY(QDir().rename(path, path + ".old") && QDir().mkdir(path));
+            }
+            QTest::keyClick(review, Qt::Key_Space);
+            QTRY_VERIFY(review->isEnabled());
+            if (cancel || stale) {
+                QVERIFY(!open->isEnabled() && !holdClient(qApp, "allocate"));
+                QVERIFY2(details->toPlainText().contains(cancel ? "original scratch" : "original desk"), qPrintable(details->toPlainText()));
+                if (cancel) QVERIFY(QDir().rmdir(path) && QDir().rename(path + ".old", path));
+                QTest::keyClick(form, Qt::Key_Escape);
+                QVERIFY(!modal() && launcher->isVisible() && QDir(path).exists() && !pages->count());
+                return;
+            }
+            QVERIFY(open->isEnabled() && details->toPlainText().contains(path) && details->toPlainText().contains(panes[1]));
+            QVERIFY(details->toPlainText().contains("Scratch · " + path.right(32)));
+            if (!capture.isEmpty()) QVERIFY(form->grab().save(capture + ".first-scratch-shell.png", "PNG"));
+            QTest::keyClick(open, Qt::Key_Space);
         } else {
-            QVERIFY(shell->isVisible() && folder->isVisible() && projects->isVisible());
+            QVERIFY(shell->isVisible() && folder->isVisible() && projects->isVisible() && scratch->isVisible());
             QVERIFY(hint->text().contains("Alt+T  New tab"));
             QTest::mousePress(shell, Qt::LeftButton);
             QTest::mouseMove(shell, QPoint(-10, -10));

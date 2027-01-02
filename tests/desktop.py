@@ -5508,6 +5508,46 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(shell['grants']['writer']['generation'], '1')
         self.assertEqual((self.root / 'here').read_text().strip(), str(self.root))
 
+    def test_first_scratch_uses_its_receipt_in_the_selected_space_not_the_fixed_preference(self):
+        self.first_scratch('scratch-open')
+
+    def test_first_scratch_refuses_a_replaced_folder_and_cancel_keeps_the_original(self):
+        self.first_scratch('scratch-cancel')
+
+    def test_first_scratch_rejects_a_new_layout_after_folder_creation(self):
+        self.first_scratch('scratch-stale')
+
+    def first_scratch(self, mode):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        original = self.status(origin)
+        space = self.cli('space-new', 'Fresh')
+        fixed = self.root / 'fixed'
+        fixed.mkdir()
+        change = json.loads(self.cli('starting-folder', 'review', 'none', 'fixed', fixed))
+        self.cli('starting-folder', 'save', 'none', 'fixed', fixed, '--review', change['review'])
+        self.run_launcher(space, mode)
+        receipt, = json.loads(self.cli('scratch', 'receipts'))['receipts']
+        path, = self.root.glob('Scratch-*')
+        self.assertEqual(receipt['state'], 'published')
+        self.assertTrue(path.name.endswith(receipt['operation']))
+        self.assertEqual(json.loads(self.cli('starting-folder'))['cwd'], str(fixed))
+        self.assertEqual(list(fixed.iterdir()), [])
+        self.assertEqual(json.loads(self.cli('projects')), [])
+        jobs = json.loads(self.cli('list'))
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        if mode != 'scratch-open':
+            self.assertEqual([job['target'] for job in jobs], [original['target']])
+            self.assertEqual(list(path.iterdir()), [])
+            return
+        shell, = [job for job in jobs if job['target'] != original['target']]
+        self.assertEqual((self.root / 'kept').read_text(), f"{original['pid']} beforeafter\n")
+        self.assertEqual((path / 'here').read_text().strip(), str(path))
+        address = json.loads(self.cli('address', shell['target']['pane']))
+        self.assertEqual(address['space'], space)
+        sample = json.loads(self.cli('jobs', 'task:' + address['task'], '--scratch', '--target', json.dumps(shell['target'])))
+        self.assertEqual(sample['folder']['operation'], receipt['operation'])
+        self.assertEqual(sample['folder']['starting'], str(path))
+
     def test_launcher_opens_reviewed_folder_in_empty_space_not_home(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         original = self.status(pane)

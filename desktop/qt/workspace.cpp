@@ -45,6 +45,7 @@
 #include "space_list.h"
 #include "space_status.h"
 #include "start_folder.h"
+#include "folder_creation.h"
 #include "tab_button.h"
 #include "tab_selection.h"
 #include "terminal.h"
@@ -2145,6 +2146,7 @@ public:
         box->addLayout(start);
         start->addWidget(folder, 1);
         start->addWidget(projects, 1);
+        box->addWidget(scratch);
         box->addLayout(find);
         find->addWidget(search, 1);
         find->addWidget(parked, 1);
@@ -2191,7 +2193,7 @@ public:
         hint->setText(message);
         const bool canStart = writable && hostAllowed;
         repair->setVisible(writable && !hostAllowed);
-        for (auto *button : {shell, folder, projects}) {
+        for (auto *button : {shell, folder, projects, scratch}) {
             button->setEnabled(canStart);
             button->setVisible(canStart);
         }
@@ -2207,6 +2209,7 @@ public:
     QPushButton *shell = action("launcherShell", "Plain shell at Home", "Start a new Host shell in your home directory in this space");
     QPushButton *folder = action("launcherFolder", "Choose folder…", "Review a directory for a new Host shell in this space");
     QPushButton *projects = action("launcherProjects", "Projects…", "Review local projects and their roots");
+    QPushButton *scratch = action("launcherScratch", "New scratch…", "Review a private folder on Host, then decide whether to start a shell in this space");
     QPushButton *search = action("launcherSearch", "Search", "Find tasks and spaces on this machine");
     QPushButton *parked = action("launcherParked", "Parked", "Review parked tabs across local spaces");
 
@@ -3122,6 +3125,10 @@ private:
                 if (current()) allocate({}, {}, {}, TabDelivery::Background);
             }});
         }
+        terminals.choices.append({"New scratch…", "Create a private dated folder on Host without a project. Starting a shell needs a separate review.",
+                                  "Review scratch…", [this, layout, space, ticket, current] {
+            if (current()) createScratch(layout, space, ticket);
+        }});
         terminals.choices.append({"Project shell…", "Choose a saved project or review a new root before opening a Host shell.",
                                   "Open Projects…", [this, current] { if (current()) projects->click(); }});
         const auto program = [this, layout, space, current, hasTab = !ticket.tab.isEmpty()](AgentChoices *agents) {
@@ -3169,10 +3176,23 @@ private:
                    fence.keys->listKeys("palette"));
     }
 
-    void chooseFolder(const QJsonObject &layout, const QString &space, const Ticket &ticket)
+    void createScratch(const QJsonObject &layout, const QString &space, const Ticket &ticket)
     {
         if (!currentLaunch(layout, space, ticket)) return;
-        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, layout](QStringList proposal, TabDelivery delivery) {
+        new FolderCreation(pages->window(), layout["instance"].toObject(), FolderCreation::Scratch,
+                           [this, layout, space, ticket](const QString &folder, const QString &operation) {
+            if (!currentLaunch(layout, space, ticket)) {
+                addNotice("Scratch folder kept. The original desk changed. No shell started. Folder operation " + operation);
+                return;
+            }
+            chooseFolder(layout, space, ticket, {folder, operation});
+        });
+    }
+
+    void chooseFolder(const QJsonObject &layout, const QString &space, const Ticket &ticket, const ScratchFolder &scratch = {})
+    {
+        if (!currentLaunch(layout, space, ticket)) return;
+        newTabInFolder(pages->window(), layout, space, ticket, scratch, [this, space, ticket, layout](QStringList proposal, TabDelivery delivery) {
             if (currentLaunch(layout, space, ticket))
                 allocate(proposal, {}, {}, delivery);
             else {
@@ -4305,6 +4325,7 @@ private:
             });
             bind(launcher->shell, [this] { if (create->isEnabled()) allocate({}); });
             bind(launcher->folder, [this] { chooseFolder(snapshot["layout"].toObject(), currentSpace, {}); });
+            bind(launcher->scratch, [this] { createScratch(snapshot["layout"].toObject(), currentSpace, {}); });
             bind(launcher->projects, [this] { projects->click(); });
             bind(launcher->search, [this] { search->click(); });
             bind(launcher->parked, [this] { parked->click(); });

@@ -22,8 +22,11 @@ QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticke
                          const QString &project, StartTab start);
 void newProjectTab(QDialog *catalog, const QJsonObject &layout, const QString &space, const QString &project,
                    const QString &root, TabDelivery delivery, StartTab start);
+struct ScratchFolder {
+    QString path, operation;
+};
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-                    StartTab start);
+                    const ScratchFolder &scratch, StartTab start);
 
 // Only the CLI compares directory identities. The picker receives matching
 // targets, not a list of other processes' working directories.
