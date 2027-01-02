@@ -150,14 +150,26 @@ struct Command {
     bytes: Vec<u8>,
     reply: mpsc::Sender<Outcome>,
 }
+enum Start {
+    Local(Option<String>),
+    Managed(Pty),
+}
+
 impl Job {
     pub fn start(
         target: Target,
         task: TaskId,
         launch: Launch,
         feed: Option<Arc<crate::events::Feed>>,
+        version: Option<String>,
     ) -> io::Result<(Self, mpsc::Sender<()>)> {
-        Self::local(target, task, launch, feed.map(Reporter::Desk), None)
+        Self::local(
+            target,
+            task,
+            launch,
+            feed.map(Reporter::Desk),
+            Start::Local(version),
+        )
     }
 
     fn local(
@@ -165,7 +177,7 @@ impl Job {
         task: TaskId,
         mut launch: Launch,
         feed: Option<Reporter>,
-        prepared: Option<Pty>,
+        prepared: Start,
     ) -> io::Result<(Self, mpsc::Sender<()>)> {
         let purpose = launch.purpose.take();
         let (wake, reader) = UnixStream::pair()?;
@@ -457,7 +469,7 @@ impl Owner {
         task: TaskId,
         launch: Launch,
         feed: Option<Reporter>,
-        prepared: Option<Pty>,
+        prepared: Start,
     ) -> io::Result<(Self, String)> {
         let size = launch.size;
         let cell_pixels = launch.cell_pixels;
@@ -467,14 +479,15 @@ impl Owner {
             cell_pixels.map(|cell| (cell.width, cell.height)),
         )?;
         let pty = match prepared {
-            Some(pty) => pty,
-            None => Pty::spawn(
+            Start::Managed(pty) => pty,
+            Start::Local(version) => Pty::spawn(
                 &launch.program,
                 &launch.args,
                 launch.cwd.as_ref(),
                 task,
                 size,
                 cell_pixels,
+                version.as_deref(),
             )?,
         };
         let pidfd = Some(pid_handle(pty.pid())?);

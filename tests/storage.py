@@ -38,7 +38,7 @@ def no_space(*calls):
 
 
 @contextmanager
-def blocked_dispatch(desk, *args):
+def blocked_dispatch(desk, *args, data=None):
     """Hold the real CLI at its operation announcement, after reminder publication."""
     directory = desk.root / 'state/gentrix-desktop'
     directory.mkdir(mode=0o700, exist_ok=True)
@@ -54,8 +54,11 @@ def blocked_dispatch(desk, *args):
         size = fcntl.fcntl(write, fcntl.F_GETPIPE_SZ) - free
         desk.assertEqual(os.write(write, b'x' * size), size)
         client = sp.Popen([desk.bin / 'gentrix', *args], cwd=desk.root, env=desk.env,
-                          stdin=sp.DEVNULL, stdout=sp.PIPE, stderr=write)
+                          stdin=sp.PIPE if data is not None else sp.DEVNULL, stdout=sp.PIPE, stderr=write)
         try:
+            if data is not None:
+                with client.stdin:
+                    client.stdin.write(data)
             desk.assertTrue(select.select([watch], [], [], 5)[0], args)
             desk.assertIn(b'reminders\0', os.read(watch, 4096))
             yield client, read, size
@@ -203,6 +206,41 @@ class Reminders(LocalDesk):
         self.assertNotIn(b'launchPending', failed.stderr)
         self.assertFalse(self.path.exists())
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+
+    def test_program_tab_owner_rechecks_after_announcement_and_never_falls_back_to_sh(self):
+        directory = self.root / 'private'
+        directory.mkdir()
+        program = self.root / 'program'
+        source = json.dumps(dict(program=str(program), args=[], cwd=str(directory))).encode()
+        for changed in ['program', 'folder', 'layout', 'bad elf', 'bad interpreter']:
+            with self.subTest(changed=changed):
+                content = {'bad elf': b'\x7fELF\ntouch unexpected\n',
+                           'bad interpreter': b'#!/no/such/interpreter\ntouch unexpected\n'}
+                program.write_bytes(content.get(changed, b'#!/bin/sh\ntouch unexpected\n'))
+                program.chmod(0o700)
+                layout = json.loads(self.cli('tabs'))['layout']
+                review = json.loads(self.cli('program-review', layout['space'], layout['revision'], '--stdin',
+                                             '--instance', *self.scope[1:3], data=source))
+                op = review['operation']
+                with blocked_dispatch(self, 'allocate', '--announce', *self.scope[1:4], layout['revision'],
+                                      '--program', op, '--review', review['review'], data=source) as (client, read, size):
+                    if changed == 'program':
+                        program.rename(self.root / 'old-program')
+                        program.write_bytes(b'#!/bin/sh\ntouch replacement\n')
+                        program.chmod(0o700)
+                    elif changed == 'folder':
+                        directory.rename(self.root / 'previous')
+                        directory.mkdir()
+                    elif changed == 'layout':
+                        self.cli('space-new', 'Altered')
+                        layout = json.loads(self.cli('tabs'))['layout']
+                    self.assertEqual(len(os.read(read, size)), size)
+                    self.assertNotEqual(client.wait(timeout=5), 0)
+                    self.assertEqual(client.stdout.read(), b'')
+                self.cli('inspect', op, failure='Stale' if changed == 'layout' else 'LaunchFailed')
+                self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+                self.assertFalse(list(self.root.glob('*/unexpected')))
+                self.assertFalse((directory / 'replacement').exists())
 
     def test_announce_interruption_keeps_only_the_undispatched_request(self):
         ticket = interrupt_before_dispatch(self, 'allocate', '--announce', *self.scope[1:],

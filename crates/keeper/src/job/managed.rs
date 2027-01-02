@@ -408,7 +408,7 @@ pub(crate) fn serve() -> io::Result<()> {
         request.setup.task,
         request.setup.launch,
         Some(Reporter::Remote(tx)),
-        Some(pty),
+        Start::Managed(pty),
     )?;
     let done = job.done.clone();
     thread::Builder::new()

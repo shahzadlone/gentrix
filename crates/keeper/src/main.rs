@@ -105,15 +105,25 @@ impl Keeper {
             Action::Allocation { request, .. } => request.budget,
             _ => None,
         };
-        let (allocation, directory, scratch) = if let Action::Allocation { request, .. } = &action {
-            (
+        let (allocation, directory, scratch) = match &action {
+            Action::Allocation { request, .. } => (
                 Some((request.layout, request.origin, request.space)),
                 request.directory,
                 request.scratch,
-            )
-        } else {
-            (None, None, None)
+            ),
+            Action::ProgramTab {
+                layout,
+                space,
+                directory,
+                ..
+            } => (
+                Some((*layout, ShellOrigin::Manual, *space)),
+                Some(*directory),
+                None,
+            ),
+            _ => (None, None, None),
         };
+        let mut version = None;
         let (mut launch, placement, destination, project) = match action {
             Action::Allocation { request, .. } => {
                 let Allocation {
@@ -127,6 +137,15 @@ impl Keeper {
             }
             Action::Open(launch) | Action::Initialize(launch) => (launch, None, None, None),
             Action::OpenIn { launch, space } => (launch, None, Some(space), None),
+            Action::ProgramTab {
+                launch,
+                space,
+                executable,
+                ..
+            } => {
+                version = Some(executable);
+                (launch, None, Some(space), None)
+            }
             Action::OpenManaged { launch, space, .. } => (launch, None, space, None),
             Action::OpenProject {
                 launch,
@@ -202,7 +221,7 @@ impl Keeper {
                 Some(budget) => {
                     job::managed::start(target, task, launch, budget, self.feed.clone())
                 }
-                None => Job::start(target, task, launch, Some(self.feed.clone()))
+                None => Job::start(target, task, launch, Some(self.feed.clone()), version)
                     .map_err(|_| Refusal::LaunchFailed),
             }?;
             // The descriptor is only an exec mechanism, not the user's path.
@@ -420,6 +439,7 @@ impl Keeper {
             | Action::OpenManaged { .. }
             | Action::Allocation { .. }
             | Action::OpenIn { .. }
+            | Action::ProgramTab { .. }
             | Action::OpenProject { .. }
             | Action::SplitProject { .. }
             | Action::Initialize(_)

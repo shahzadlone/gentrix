@@ -12884,6 +12884,102 @@ private slots:
         QTRY_VERIFY(QFileInfo::exists("proof"));
     }
 
+    void programTab()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1260, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *create = desk->findChild<QPushButton *>("newTab");
+        QTRY_VERIFY(create->isEnabled() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "kept-draft");
+        QTRY_COMPARE(origin->document()->firstBlock().text(), "kept-draft");
+
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        for (bool cancel : {true, false}) {
+            if (cancel) QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+            else QTest::mouseClick(create, Qt::LeftButton);
+            QTRY_VERIFY(modal() && modal()->objectName() == "toolPicker");
+            auto *query = modal()->findChild<QLineEdit *>("toolQuery");
+            QTRY_VERIFY(query->hasFocus());
+            QTest::keyClick(query, Qt::Key_Return); // Terminal group, not Task views
+            QVERIFY(modal()->findChild<QPushButton *>("allTools")->isVisible());
+            pickTool("run program", "Run program…");
+            QTRY_VERIFY(modal() && modal()->objectName() == "availablePrograms");
+            auto *inventory = modal();
+            auto *command = inventory->findChild<QLineEdit *>("programCommand");
+            auto *use = inventory->findChild<QPushButton *>("useProgram");
+            QVERIFY(use && !use->isEnabled());
+            QTRY_VERIFY(command->hasFocus());
+            QTest::keyClicks(command, panes[2]);
+            QTest::keyClick(command, Qt::Key_Return);
+            QTRY_VERIFY(use->isEnabled());
+            use->setFocus();
+            QTest::keyClick(use, Qt::Key_Space);
+            QTRY_VERIFY(modal() && modal()->objectName() == "programTab");
+            auto *form = modal();
+            auto *folder = form->findChild<QLineEdit *>("programFolder");
+            auto *args = form->findChild<QPlainTextEdit *>("programArguments");
+            auto *review = form->findChild<QPushButton *>("programReview");
+            auto *open = form->findChild<QPushButton *>("programOpen");
+            auto *details = form->findChild<QPlainTextEdit *>("programDetails");
+            auto *status = form->findChild<QLabel *>("programTabStatus");
+            QVERIFY(folder && args && review && open && details && status);
+            QCOMPARE(folder->text(), QDir::homePath());
+            QCOMPARE(args->toPlainText(), "[]");
+            QVERIFY(!open->isEnabled() && details->isReadOnly());
+            folder->setText(panes[3]);
+            args->setFocus();
+            args->selectAll();
+            QTest::keyClicks(args, "[\"discarded\"]");
+            review->setFocus();
+            QTest::keyClick(review, Qt::Key_Space);
+            QTRY_VERIFY2(open->isEnabled(), qPrintable(status->text()));
+            QVERIFY(details->toPlainText().contains("discarded"));
+            if (cancel) {
+                QTest::keyClick(form, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), inventory);
+                QTest::keyClick(inventory, Qt::Key_Escape);
+                QTRY_VERIFY(!modal());
+                desk->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+                QTRY_VERIFY(origin->hasFocus() && create->isEnabled());
+                QCOMPARE(origin->document()->firstBlock().text(), "kept-draft");
+                QVERIFY(!QFile::exists("launches") && !holdClient(qApp, "allocate"));
+                continue;
+            }
+
+            // A review that completes under a held press needs a new gesture.
+            QTest::mousePress(open, Qt::LeftButton);
+            args->setPlainText(R"json(["two words","","$HOME","*","$(touch injected)","--flag"])json");
+            QVERIFY(!open->isEnabled() && !details->toPlainText().contains("discarded"));
+            review->click();
+            QTRY_VERIFY2(open->isEnabled(), qPrintable(status->text()));
+            QTest::mouseRelease(open, Qt::LeftButton);
+            QCOMPARE(modal(), form);
+            QVERIFY(!holdClient(qApp, "allocate") && !QFile::exists("launches"));
+            const auto summary = details->toPlainText();
+            QVERIFY2(summary.contains("Host") && summary.contains("script", Qt::CaseInsensitive) &&
+                     summary.contains(panes[2]) && summary.contains(panes[3]) && summary.contains("two words") &&
+                     summary.contains("$(touch injected)") && !summary.contains("discarded"), qPrintable(summary));
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(form->grab().save(capture + ".program-tab.png", "PNG"));
+            open->setFocus();
+            QTest::keyClick(open, Qt::Key_Space);
+            QTRY_VERIFY(!modal());
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->focusWidget() != origin && qobject_cast<QPlainTextEdit *>(desk->focusWidget()) &&
+                    desk->focusWidget()->testAttribute(Qt::WA_InputMethodEnabled));
+        auto *launched = qobject_cast<QPlainTextEdit *>(desk->focusWidget());
+        QTRY_VERIFY(launched->toPlainText().contains("<--flag>"));
+        QTRY_VERIFY(!holdClient(qApp, "reminders"));
+    }
+
     void availablePrograms()
     {
         auto desk = makeDesk({}, false);
@@ -12939,6 +13035,8 @@ private slots:
         };
         selectGents();
         QVERIFY(copy->isEnabled() && adapter->isEnabled());
+        auto *use = dialog->findChild<QPushButton *>("useProgram");
+        QVERIFY(!use || !use->isVisible());
         QVERIFY(detail->toPlainText().contains(panes[2]) && detail->toPlainText().contains("Native session: not checked"));
         QTest::keyClick(adapter, Qt::Key_Space);
         if (native) {
@@ -45483,6 +45581,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-move")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
+    if (test.panes.size() == 4 && test.panes.first() == "--program-tab")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "programTab"});
     if (test.panes.size() == 4 && (test.panes.first() == "--programs" || test.panes.first() == "--programs-native"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "availablePrograms"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")

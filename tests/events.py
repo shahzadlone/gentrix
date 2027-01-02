@@ -1627,6 +1627,20 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], live)
 
+    def test_program_tab_needs_the_installed_client_and_all_launch_authorities(self):
+        layout = json.loads(self.cli('tabs'))['layout']
+        launch = dict(operation=OP, instance=layout['instance'], program='/bin/true', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        request = dict(launch=launch, space=layout['space'], layout=layout['revision'], executable='sha256:' + 'a' * 64,
+                       directory=dict(device='1', inode='2', createdSecs='3', createdNanos=0))
+        methods = ['program.tab', 'space.open', 'shell.directory']
+        for missing in methods:
+            with self.assertRaises(EOFError):
+                self.connect([m for m in methods if m != missing])(program_tab=request)
+        self.assertEqual(self.connect(methods)(program_tab=request), {'refused': 'denied'})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+
     def test_scratch_launch_cannot_shed_directory_or_manual_open_authority(self):
         layout = json.loads(self.cli('tabs'))['layout']
         launch = dict(operation=OP, instance=layout['instance'], program='/bin/sh', args=[],

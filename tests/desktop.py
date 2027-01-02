@@ -3688,6 +3688,40 @@ read draft'''
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
         self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
 
+    def test_run_program_tab_requires_fresh_review_and_preserves_literal_arguments_and_draft(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        folder = self.root / 'here with spaces'
+        folder.mkdir()
+        program = self.root / 'show $arguments'
+        program.write_text(r'''#!/bin/sh
+echo $$ >> "$HOME/launches"
+pwd -P
+printf 'argc=%s\n' "$#"
+printf '<%s>\n' "$@"
+exec /bin/cat
+''')
+        program.chmod(0o700)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', SHELL=str(self.root / 'missing shell'))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--program-tab', pane, program, folder],
+               cwd=self.root, env=env, timeout=30, check=True)
+
+        jobs = json.loads(self.cli('list'))
+        self.assertEqual(len(jobs), 2)
+        launched, = (job for job in jobs if job['target']['pane'] != pane)
+        self.assertEqual((self.root / 'launches').read_text(), f"{launched['pid']}\n")
+        self.assertEqual(self.cli('capture', launched['target']['pane']).splitlines(),
+                         [str(folder), 'argc=6', '<two words>', '<>', '<$HOME>', '<*>', '<$(touch injected)>', '<--flag>'])
+        self.assertFalse((folder / 'injected').exists())
+        layout = json.loads(self.cli('tabs'))['layout']
+        self.assertCountEqual([tab['root'] for tab in layout['tabs']], [original['target'], launched['target']])
+        self.assertTrue(all(tab.get('space', layout['space']) == layout['space'] and not tab['splits']
+                            for tab in layout['tabs']))
+        self.assertEqual(self.cli('capture', pane), 'kept-draft')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_available_programs_checks_client_path_without_launching_or_losing_input(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         original = self.status(pane)

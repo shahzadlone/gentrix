@@ -2,6 +2,7 @@
 import json
 import os
 from pathlib import Path
+import subprocess
 import time
 import unittest
 
@@ -15,6 +16,230 @@ class Jobs(LocalDesk):
         fd = os.open(path, os.O_RDWR | os.O_NONBLOCK)
         self.addCleanup(os.close, fd)
         return fd
+
+    def _program_fixture(self, native=False):
+        self.space = self.cli('space-new', 'Programs')
+        self.layout = json.loads(self.cli('tabs'))['layout']
+        owner = self.layout['instance']
+        self.guard = ('--instance', owner['boot'], owner['keeper'])
+        self.preview = ('program-review', self.space, self.layout['revision'], '--stdin', *self.guard)
+        self.folder = self.root / 'private working directory'
+        self.folder.mkdir()
+        (self.folder / 'glob match').touch()
+        alias = self.root / 'private folder alias'
+        alias.symlink_to(self.folder)
+        self.record = self.root / 'launches'
+        self.script = self.root / 'private reporter'
+        self.script.write_text(f'''#!/usr/bin/python3
+import json, os, sys
+with open({str(self.record)!r}, 'a') as log:
+    print(json.dumps([os.getpid(), os.getcwd(), sys.argv[1:]]), file=log)
+print('reported-start', flush=True)
+input()
+''')
+        self.script.chmod(0o700)
+        self.program = self.root / 'private program alias'
+        self.program.symlink_to('/usr/bin/python3' if native else self.script)
+        self.arguments = ['', 'private-argument λ', ' "$HOME" ', '*', '$(touch expanded)', r'a\b', ';', '--review', '']
+        args = [str(self.script), *self.arguments] if native else self.arguments
+        self.source = dict(program=str(self.program), args=args, cwd=str(alias))
+        self.body = json.dumps(self.source, ensure_ascii=False).encode()
+        self.kind = 'native' if native else 'script'
+
+    def _program_plan(self):
+        plan = json.loads(self.cli(*self.preview, data=self.body))
+        self.assertRegex(plan['operation'], r'^[0-9a-f]{32}$')
+        self.assertRegex(plan['review'], r'^sha256:[0-9a-f]{64}$')
+        self.assertEqual((plan['instance'], plan['space'], plan['spaceName'], plan['layout']),
+                         (self.layout['instance'], self.space, 'Programs', self.layout['revision']))
+        self.assertEqual(plan['source'], self.source)
+        self.assertEqual((plan['executable'], plan['format'], plan['cwd']),
+                         (str(self.program.resolve()), self.kind, str(self.folder)))
+        return plan
+
+    @staticmethod
+    def _program_command(plan, *flags):
+        owner = plan['instance']
+        return ('allocate', *flags, owner['boot'], owner['keeper'], plan['space'], plan['layout'],
+                '--program', plan['operation'], '--review', plan['review'])
+
+    def _program_call(self, *args, data=b''):
+        return subprocess.run([self.bin / 'gentrix', *args], input=data, capture_output=True,
+                              cwd=self.root, env=self.env, timeout=10)
+
+    def _program_denied(self, *args, data=b''):
+        result = self._program_call(*args, data=data)
+        self.assertGreater(result.returncode, 0, (args, result.stdout, result.stderr))
+        return result
+
+    def _no_program_started(self, layout):
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        self.assertFalse(self.record.exists())
+
+    def _program_started(self, launch):
+        target = launch['target']
+        pane = target['pane']
+        self.cli('wait-output', pane, '3', '--screen', 'reported-start')
+        status, = json.loads(self.cli('list'))
+        self.assertEqual(status['target'], target)
+        self.assertEqual(status['grants']['writer']['generation'], '0')
+        address = json.loads(self.cli('address', pane))
+        self.assertEqual(address['space'], self.space)
+        folders = json.loads(self.cli('jobs', 'task:' + address['task'], '--folders', '--target', json.dumps(target)))
+        self.assertEqual((folders['starting'], folders['leader']['cwd']), (str(self.folder), str(self.folder)))
+        self.assertEqual([json.loads(line) for line in self.record.read_text().splitlines()],
+                         [[status['pid'], str(self.folder), self.arguments]])
+        self.assertFalse((self.folder / 'expanded').exists())
+
+    def _program_private(self, *reports):
+        for report in reports:
+            for secret in (bytes(self.root), b'private-argument', b'private program alias', b'private folder alias'):
+                self.assertNotIn(secret, report)
+
+    def test_program_native_without_a_shell_starts_only_after_review(self):
+        self._program_fixture(native=True)
+        self.env['SHELL'] = str(self.root / 'missing shell')
+        before = self.cli('journal'), self.cli('reminders')
+        plan = self._program_plan()
+        self._no_program_started(self.layout)
+        self.assertEqual((self.cli('journal'), self.cli('reminders')), before)
+        self._program_denied('inspect', plan['operation'])
+        launch = json.loads(self.cli(*self._program_command(plan), data=self.body))
+        self.assertEqual(launch['operation'], plan['operation'])
+        self._program_started(launch)
+
+    def test_program_script_argv_receipt_and_announcement_are_bound_to_one_tab(self):
+        self._program_fixture()
+        self.env['SHELL'] = 'invalid relative shell'
+        plan = self._program_plan()
+        self._no_program_started(self.layout)
+        result = self._program_call(*self._program_command(plan, '--announce'), data=self.body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = json.loads(result.stdout)
+        op = plan['operation']
+        self.assertEqual(launch, dict(operation=op, target=launch['target']))
+        self.assertEqual(json.loads(result.stderr), dict(launchPending=dict(
+            operation=op, instance=plan['instance'], space=self.space, kind='tab')))
+        self._program_started(launch)
+        receipt = self.cli('receipt', op, *self.guard)
+        outcome = dict(opened=launch['target'])
+        self.assertEqual(json.loads(receipt)['outcome'], outcome)
+        self.assertEqual(json.loads(self.cli('inspect', op)), outcome)
+        reminders = self.cli('reminders')
+        ticket, = json.loads(reminders)['reminders']
+        self.assertEqual((ticket['operation'], ticket['instance'], ticket['space']), (op, plan['instance'], self.space))
+        self._program_private(result.stdout, result.stderr, receipt.encode(), reminders.encode(),
+                              (self.root / 'state/gentrix-desktop/reminders').read_bytes(),
+                              self.cli('jobs', launch['target']['pane']).encode(), self.cli('events').encode())
+
+    def test_program_undispatched_reminder_cannot_finish_as_a_shell_or_replay_arguments(self):
+        from storage import blocked_dispatch
+        self._program_fixture()
+        plan = self._program_plan()
+        op = plan['operation']
+        with blocked_dispatch(self, *self._program_command(plan, '--announce'), data=self.body):
+            reminders = self.cli('reminders')
+            ticket, = json.loads(reminders)['reminders']
+            self.assertEqual(ticket['operation'], op)
+        self._program_private(reminders.encode(), (self.root / 'state/gentrix-desktop/reminders').read_bytes())
+        for folder in [(), ('--cwd', self.folder)]:
+            self._program_denied('finish-review', op, *folder)
+            self._program_denied('finish', op, plan['review'], *folder)
+        self._program_denied('inspect', op)
+        self.assertEqual(self.cli('reminders'), reminders)
+        self._no_program_started(self.layout)
+
+    def test_program_review_rejects_malformed_sources_and_unsupported_executables(self):
+        self._program_fixture()
+        plain = self.root / 'no interpreter'
+        plain.write_text(f'touch {self.record}\n')
+        plain.chmod(0o700)
+        disabled = self.root / 'not executable'
+        disabled.write_bytes(self.script.read_bytes())
+        bad = [
+            dict(args='--flag'), dict(args=None), dict(args=[1]), dict(args=[None]), dict(args=[''] * 257),
+            dict(args=['bad\0arg']), dict(args=['bad\narg']), dict(args=['bad\x7farg']), dict(args=['bad\u202earg']),
+            dict(program='python3'), dict(program=''), dict(program=[str(self.script)]), dict(program=str(self.folder)),
+            dict(program=str(plain)), dict(program=str(disabled)), dict(program=str(self.root / 'missing')),
+            dict(program='/' + 'a' * 4095), dict(cwd='.'), dict(cwd=''), dict(cwd=None), dict(cwd=str(self.script)),
+            dict(cwd=str(self.root / 'missing')), dict(cwd='/' + 'a' * 4095),
+        ]
+        for field, mark in [('program', '\u2067'), ('cwd', '\n')]:
+            path = self.root / ('bad' + mark)
+            path.symlink_to(self.script if field == 'program' else self.folder)
+            bad.append({field: str(path)})
+        bodies = [b'', b'{', b'[]', self.body + b'\xff', self.body.ljust(32769)]
+        bodies.extend(json.dumps(dict(self.source, **change)).encode() for change in bad)
+        for body in bodies:
+            with self.subTest(body=body[:130], size=len(body)):
+                result = self._program_denied(*self.preview, data=body)
+                self.assertEqual(set(json.loads(result.stdout)), {'refused'})
+                self._program_private(result.stdout, result.stderr)
+        self._no_program_started(self.layout)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
+    def test_program_approval_rejects_mixed_identity_source_and_layout(self):
+        self._program_fixture()
+        plan, other = self._program_plan(), self._program_plan()
+        self.assertNotEqual(plan['operation'], other['operation'])
+        self.assertNotEqual(plan['review'], other['review'])
+        for changes in [dict(operation=other['operation']), dict(review=other['review']),
+                        dict(space=self.layout['space']), dict(instance=dict(plan['instance'], keeper='f' * 32)),
+                        dict(instance=dict(plan['instance'], boot='e' * 32))]:
+            with self.subTest(changes=changes):
+                self._program_denied(*self._program_command(dict(plan, **changes)), data=self.body)
+        for change in [dict(args=self.arguments[1:]), dict(args=['substituted']), dict(program='/bin/cat'),
+                       dict(cwd=str(self.root))]:
+            body = json.dumps(dict(self.source, **change)).encode()
+            self._program_denied(*self._program_command(plan), data=body)
+        self._program_denied(*self._program_command(plan))
+        self._no_program_started(self.layout)
+        self.cli('space-new', 'Layout changed')
+        current = json.loads(self.cli('tabs'))['layout']
+        self._program_denied(*self.preview, data=self.body)
+        for revision in (plan['layout'], current['revision']):
+            self._program_denied(*self._program_command(dict(plan, layout=revision)), data=self.body)
+        self._no_program_started(current)
+
+    def test_program_approval_rechecks_files_even_when_resolved_paths_are_unchanged(self):
+        self._program_fixture()
+        plan = self._program_plan()
+        original = self.script.rename(self.root / 'old reporter')
+        self.script.write_bytes(original.read_bytes())
+        self.script.chmod(0o700)
+        self._program_denied(*self._program_command(plan), data=self.body)
+        self._no_program_started(self.layout)
+        plan = self._program_plan()
+        self.folder.rename(self.root / 'old directory')
+        self.folder.mkdir()
+        self._program_denied(*self._program_command(plan), data=self.body)
+        self._no_program_started(self.layout)
+
+    def test_program_competing_approvals_only_run_one_child(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Barrier
+        self._program_fixture()
+        plans = [self._program_plan(), self._program_plan()] * 2
+        ready = Barrier(len(plans), timeout=5)
+
+        def approve(plan):
+            ready.wait()
+            return self._program_call(*self._program_command(plan), data=self.body)
+
+        with ThreadPoolExecutor(len(plans)) as workers:
+            results = list(workers.map(approve, plans))
+        launches = []
+        for result, plan in zip(results, plans, strict=True):
+            if not result.returncode:
+                launch = json.loads(result.stdout)
+                self.assertEqual(launch['operation'], plan['operation'])
+                launches.append(launch)
+        self.assertTrue(launches, [result.stderr for result in results])
+        for launch in launches:
+            self.assertEqual(launch, launches[0])
+        self._program_started(launches[0])
 
     def test_task_folders_follow_the_live_leaders_not_the_starting_folder(self):
         start = self.root / 'private start'
@@ -310,7 +535,6 @@ cd ..; echo shell-ready; read finish
         self.assertEqual(json.loads(self.cli('search', 'Shared folder'))['results'], [])
 
     def test_folder_search_rejects_invalid_or_stale_scope_without_private_output(self):
-        import subprocess
         path = self.root / 'private-path'
         path.mkdir()
         pane = self.cli('open', '--cwd', path, '--', '/bin/cat')

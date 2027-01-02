@@ -1,3 +1,5 @@
+mod reviewed;
+
 use gentrix_protocol::{CellPixels, Size, TaskId};
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Write};
@@ -22,9 +24,19 @@ impl Pty {
         task: TaskId,
         grid: Size,
         cell: Option<CellPixels>,
+        version: Option<&str>,
     ) -> io::Result<Self> {
         let (master, slave) = Self::pair(grid, cell)?;
-        let child = Self::program(program, args, cwd, task)
+        let mut command = Self::program(
+            program,
+            if version.is_some() { &[] } else { args },
+            cwd,
+            task,
+        );
+        if let Some(expected) = version {
+            reviewed::bind(&mut command, program, args, expected)?;
+        }
+        let child = command
             .stdin(slave.try_clone()?)
             .stdout(slave.try_clone()?)
             .stderr(slave)
@@ -270,6 +282,7 @@ mod tests {
             TaskId::new(1).unwrap(),
             Size { cols: 91, rows: 27 },
             None,
+            None,
         )
         .unwrap()
     }
@@ -326,6 +339,7 @@ mod tests {
             Path::new("/"),
             TaskId::new(1).unwrap(),
             Size::DEFAULT,
+            None,
             None,
         );
         assert_eq!(failure.err().unwrap().raw_os_error(), Some(libc::ENOTDIR));

@@ -187,8 +187,8 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
                 "No event for browsing. Jump checks the selected pane and tab again. No input or size control requested.",
                 "Escape cancels. After a jump, use Back to return to the original location."};
     if (id == "tab.picker")
-        return {space + " · Choose a tool", {"space.open", "shell.directory", "shell.managed", "run.managed", "project.open"},
-                "No event for browsing. Only a confirmed shell launch creates a tab and records opened.", launch};
+        return {space + " · Choose a tool", {"space.open", "program.tab", "shell.directory", "shell.managed", "run.managed", "project.open"},
+                "No event for browsing. Only starting a shell or confirming a reviewed program creates a tab and records opened. Program arguments may be visible to other processes.", launch};
     if (id == "tab.folder")
         return {space + " · Host folder pending", {"shell.directory", "space.open", "operation.finish", "shell.managed", "run.managed"},
                 "opened after the reviewed launch. The current pane can supply a folder; it is not replaced. Optional memory limits apply only to the new workload.", launch};

@@ -951,6 +951,7 @@ impl Writer {
             Action::Open(launch)
             | Action::OpenManaged { launch, .. }
             | Action::OpenIn { launch, .. }
+            | Action::ProgramTab { launch, .. }
             | Action::OpenProject { launch, .. }
             | Action::SplitProject { launch, .. }
             | Action::Initialize(launch)
@@ -1264,6 +1265,7 @@ fn main() -> io::Result<()> {
                         ..
                     }
                     | Action::CreateFile { .. }
+                    | Action::ProgramTab { .. }
                     | Action::ReviewRelocation { .. }
                     | Action::RelocateProject(_)
                     | Action::PromoteScratch { .. }

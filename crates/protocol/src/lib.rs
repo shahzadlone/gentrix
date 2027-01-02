@@ -800,6 +800,14 @@ pub enum Action {
         launch: Launch,
         space: SpaceId,
     },
+    /// Explicit program, not eligible for the shell finish/recovery path.
+    ProgramTab {
+        launch: Launch,
+        space: SpaceId,
+        layout: Revision,
+        directory: DirectoryIdentity,
+        executable: String,
+    },
     CreateSpace {
         operation: OperationId,
         instance: Instance,

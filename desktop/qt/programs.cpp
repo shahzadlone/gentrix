@@ -3,6 +3,7 @@
 #include "filtered_tree.h"
 #include "local_field.h"
 #include "palette.h"
+#include "quoted_literal.h"
 #include "visible_choice.h"
 #include "visible_message.h"
 
@@ -11,8 +12,10 @@
 #include <QHeaderView>
 #include <QPlainTextEdit>
 #include <QRegularExpression>
+#include <QScrollArea>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QTextDocument>
 #include <QVBoxLayout>
 
 namespace {
@@ -47,9 +50,234 @@ void integration(QTreeWidgetItem *item, const QString &label)
     item->setData(0, Qt::AccessibleTextRole, item->text(0) + " · Terminal: " + item->text(1) + " · Integration: " + label);
 }
 
+bool programPath(const QString &path)
+{
+    return path.startsWith('/') && safeText(path) && path.toUtf8().size() <= 4095;
+}
+
+using StartProgram = std::function<void(QString, QString, QByteArray)>;
+
+struct Destination {
+    QString space, revision;
+    StartProgram start;
+};
+
+class ProgramTab final : public QDialog {
+public:
+    ProgramTab(QDialog *picker, const QJsonObject &instance, const Destination &destination, const QString &path)
+        : QDialog(picker), instance(instance), destination(destination), path(path)
+    {
+        setObjectName("programTab");
+        setWindowTitle("Run program · New tab");
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        resize(qBound(340, picker->width(), 740), qBound(400, picker->height() + 60, 650));
+        auto *outer = new QVBoxLayout(this);
+        auto *scroll = new QScrollArea;
+        scroll->setFrameShape(QFrame::NoFrame);
+        scroll->setWidgetResizable(true);
+        auto *form = new QWidget;
+        scroll->setWidget(form);
+        outer->addWidget(scroll, 1);
+        auto *box = new QVBoxLayout(form);
+        const auto label = [box](const QString &text) {
+            auto *line = new QLabel(text);
+            line->setTextFormat(Qt::PlainText);
+            line->setWordWrap(true);
+            box->addWidget(line);
+        };
+        label("Host · New terminal tab · Uses the keeper’s environment, not a shell profile. "
+              "Terminal only, not a native session. Account, model, cost and privileges are unknown.");
+        auto *program = new QLineEdit(quotedLiteral(path));
+        program->setReadOnly(true);
+        program->setAccessibleName("Selected program · Quoted path");
+        program->setCursorPosition(0);
+        box->addWidget(program);
+        label("Working folder · Absolute path");
+        folder->setObjectName("programFolder");
+        folder->setAccessibleName("Absolute working folder");
+        folder->setText(QDir::homePath());
+        box->addWidget(folder);
+        label("Literal arguments · JSON array of up to 256 strings, e.g. [\"two words\", \"\"]. "
+              "No shell expansion. Scripts run their interpreter; a shell you start can interpret arguments. "
+              "Avoid secrets: other processes or terminal output may expose them.");
+        arguments->setObjectName("programArguments");
+        arguments->setAccessibleName("Literal arguments as a JSON string array");
+        arguments->setPlainText("[]");
+        arguments->setTabChangesFocus(true);
+        arguments->setMinimumHeight(3 * arguments->fontMetrics().lineSpacing() + 16);
+        box->addWidget(arguments, 1);
+        details->setObjectName("programDetails");
+        details->setAccessibleName("Reviewed Host program, arguments, folder and destination");
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        details->setMinimumHeight(7 * details->fontMetrics().lineSpacing() + 24);
+        box->addWidget(details, 2);
+        status->setObjectName("programTabStatus");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        outer->addWidget(status);
+        auto *buttons = new QHBoxLayout;
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setObjectName("programCancel");
+        review->setObjectName("programReview");
+        create->setObjectName("programOpen");
+        buttons->addWidget(review);
+        buttons->addStretch();
+        buttons->addWidget(cancel);
+        buttons->addWidget(create);
+        outer->addLayout(buttons);
+        for (auto *button : {review, cancel, create}) {
+            button->setAutoDefault(false);
+            button->installEventFilter(this);
+        }
+        picker->installEventFilter(this);
+        folder->installEventFilter(this);
+        arguments->installEventFilter(this);
+        connect(folder, &QLineEdit::textChanged, this, &ProgramTab::invalidate);
+        connect(arguments, &QPlainTextEdit::textChanged, this, &ProgramTab::invalidate);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(review, [this, scroll] {
+            inspect();
+            scroll->ensureWidgetVisible(details);
+        });
+        activation.bind(create, [this, picker] {
+            if (body.isEmpty() || !picker->isVisible() || !unchanged()) return invalidate();
+            auto start = this->destination.start;
+            auto input = std::move(body);
+            auto id = std::move(operation), token = std::move(proof);
+            if (acceptLayer(this, picker) && acceptLayer(picker))
+                start(std::move(id), std::move(token), std::move(input));
+        });
+        invalidate();
+        open();
+        folder->setFocus();
+    }
+
+private:
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::Hide ||
+            event->type() == QEvent::WindowDeactivate)
+            invalidate();
+        return QDialog::event(event);
+    }
+
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object == parentWidget()) {
+            if (event->type() == QEvent::Hide && isVisible()) reject();
+            return false;
+        }
+        if (event->type() == QEvent::InputMethod) invalidate();
+        // Return in the array editor inserts a newline; only the folder
+        // and focused buttons use the form's press-release handling.
+        if (object == arguments && event->type() != QEvent::InputMethod && event->type() != QEvent::FocusOut &&
+            event->type() != QEvent::Hide) return false;
+        return activation.filter(object, event, qobject_cast<QPushButton *>(object));
+    }
+
+    void invalidate()
+    {
+        activation.cancel();
+        delete request;
+        request = nullptr;
+        body.clear();
+        create->setEnabled(false);
+        review->setEnabled(true);
+        details->clear();
+        status->setText("Review the exact program and folder before opening. Nothing started.");
+    }
+
+    void report(const QString &message)
+    {
+        status->setText(message);
+        announce(status, message);
+    }
+
+    bool unchanged() const
+    {
+        return folder->text() == directory && arguments->document()->toRawText() == raw;
+    }
+
+    void inspect()
+    {
+        invalidate();
+        directory = folder->text();
+        if (!programPath(directory))
+            return report("Enter an absolute working folder up to 4095 UTF-8 bytes without control or direction marks.");
+        if (arguments->document()->characterCount() > 32769)
+            return report("Shorten the arguments. The request must fit in 32 KiB.");
+        // toPlainText normalizes non-breaking spaces, changing literal arguments.
+        raw = arguments->document()->toRawText();
+        auto text = raw;
+        text.replace(QChar::ParagraphSeparator, '\n');
+        // Qt accepts unknown escapes by discarding the backslash.
+        for (qsizetype i = 0; i < text.size(); ++i) {
+            if (text.at(i) != '\\') continue;
+            if (++i == text.size() || !QStringLiteral("\"\\/bfnrtu").contains(text.at(i)))
+                return report("Invalid JSON escape. Use two backslashes for a literal backslash.");
+        }
+        const auto json = QJsonDocument::fromJson(text.toUtf8());
+        const auto args = json.array();
+        if (!text.isValidUtf16() || !json.isArray() || args.size() > 256)
+            return report("Use a JSON array of up to 256 strings, or [] for no arguments.");
+        for (const auto &arg : args)
+            if (!arg.isString() || (!arg.toString().isEmpty() && !safeText(arg.toString())))
+                return report("Use only strings without control or direction marks. Empty strings are allowed.");
+        const QJsonObject source{{"program", path}, {"args", args}, {"cwd", directory}};
+        const auto input = QJsonDocument(source).toJson(QJsonDocument::Compact);
+        if (input.size() > 32768) return report("Shorten the arguments or paths. The request must fit in 32 KiB.");
+        review->setEnabled(false);
+        status->setText("Checking the program, folder and destination without starting anything…");
+        request = new QObject(this);
+        fetch(request, {"program-review", destination.space, destination.revision, "--stdin", "--instance",
+                        instance["boot"].toString(), instance["keeper"].toString()},
+              [this, source, input](const QJsonObject &data) {
+            request->deleteLater();
+            request = nullptr;
+            review->setEnabled(true);
+            if (!unchanged() || QApplication::activeModalWidget() != this) return invalidate();
+            static const QRegularExpression id("\\A[0-9a-f]{32}\\z"), token("\\Asha256:[0-9a-f]{64}\\z");
+            const auto executable = data["executable"].toString(), cwd = data["cwd"].toString();
+            const auto format = data["format"].toString(), name = data["spaceName"].toString();
+            operation = data["operation"].toString();
+            proof = data["review"].toString();
+            if (!id.match(operation).hasMatch() || !token.match(proof).hasMatch() || data["instance"] != instance ||
+                data["space"] != destination.space || data["layout"] != destination.revision || data["source"] != source ||
+                !safeText(name) || !programPath(executable) || !programPath(cwd) || (format != "native" && format != "script"))
+                return report("Review failed. Check the executable format and folder, or reopen New tab to refresh the destination. Nothing started.");
+            details->setPlainText("Host · New tab in " + quotedLiteral(name) + " · Space " + destination.space +
+                "\nProgram: " + quotedLiteral(path) + "\nResolved executable: " + quotedLiteral(executable) +
+                (format == "script" ? " · Script\nInterpreter receives /dev/fd/… instead of the script path. "
+                                      "Tools that locate files relative to their own name may fail." : " · Native executable") +
+                "\nWorking folder: " + quotedLiteral(directory) + "\nResolved folder: " + quotedLiteral(cwd) +
+                "\nLiteral arguments: " + quotedLiteral(source["args"]));
+            body = input;
+            create->setEnabled(true);
+            report("Review ready · Check the details. Open new tab rechecks the program, folder and destination.");
+        }, input);
+    }
+
+    const QJsonObject instance;
+    const Destination destination;
+    const QString path;
+    LocalField *folder = new LocalField;
+    QPlainTextEdit *arguments = new QPlainTextEdit;
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QLabel *status = new QLabel;
+    QPushButton *review = new QPushButton("Review");
+    QPushButton *create = new QPushButton("Open new tab");
+    FormActivation activation{this, review};
+    QObject *request = nullptr;
+    QString directory, raw, operation, proof;
+    QByteArray body;
+};
+
 class Programs final : public QDialog {
 public:
-    Programs(QWidget *parent, const QJsonObject &owner) : QDialog(parent), instance(owner)
+    Programs(QWidget *parent, const QJsonObject &owner, Destination destination = {})
+        : QDialog(parent), instance(owner)
     {
         setObjectName("availablePrograms");
         setWindowTitle("Available programs");
@@ -110,7 +338,23 @@ public:
         actions->addWidget(adapter);
         actions->addStretch();
         box->addLayout(actions);
-        if (width() < 440) box->addWidget(close, 0, Qt::AlignRight);
+        if (destination.start) {
+            use = new QPushButton("Use program…");
+            use->setObjectName("useProgram");
+            use->setAutoDefault(false);
+            use->installEventFilter(this);
+            choice.bind(use, status, [this, destination = std::move(destination)] {
+                const auto path = selected()["path"].toString();
+                if (tab || !programPath(path)) return;
+                tab = new ProgramTab(this, instance, destination, path);
+                connect(tab, &QDialog::finished, this, [this] { tab = nullptr; });
+            });
+            auto *bottom = new QHBoxLayout;
+            bottom->addStretch();
+            bottom->addWidget(close);
+            bottom->addWidget(use);
+            box->addLayout(bottom);
+        } else if (width() < 440) box->addWidget(close, 0, Qt::AlignRight);
         else actions->addWidget(close);
         for (auto *button : {check, refresh, copy, adapter, close}) {
             button->setAutoDefault(false);
@@ -119,10 +363,15 @@ public:
         command->installEventFilter(this);
         rows->installEventFilter(this);
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
-        connect(rows, &QTreeWidget::currentItemChanged, this, &Programs::select);
-        connect(rows, &QTreeWidget::itemSelectionChanged, this, &Programs::select);
+        const auto changeSelection = [this] {
+            if (tab) tab->reject();
+            select();
+        };
+        connect(rows, &QTreeWidget::currentItemChanged, this, changeSelection);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, changeSelection);
         connect(command, &QLineEdit::textChanged, this, [this] {
             activation.cancel();
+            if (tab) tab->reject();
             if (custom) {
                 reset();
                 status->setText("Command changed. Check again or refresh all programs.");
@@ -166,6 +415,8 @@ private:
     void reset()
     {
         activation.cancel();
+        if (tab) tab->reject();
+        if (use) use->setEnabled(false);
         delete request;
         request = nullptr;
         const QSignalBlocker block(rows);
@@ -245,6 +496,7 @@ private:
         copy->setEnabled(!path.isEmpty());
         const bool pinned = !instance["boot"].toString().isEmpty() && !instance["keeper"].toString().isEmpty();
         adapter->setEnabled(gents(program) && pinned);
+        if (use) use->setEnabled(pinned && programPath(path));
         if (program.isEmpty()) return detail->clear();
         auto text = "Command: " + visibleMessage(name) + " · Terminal: " + rows->currentItem()->text(1) +
             "\nSource: " + (name.startsWith('/') ? QString("Exact client path") : QString("Client PATH · absolute folders only")) +
@@ -316,6 +568,8 @@ private:
     QPlainTextEdit *detail = new QPlainTextEdit;
     QPushButton *copy = new QPushButton("Copy path");
     QPushButton *adapter = new QPushButton("Check Gents adapter");
+    QPushButton *use = nullptr;
+    QPointer<ProgramTab> tab;
     FormActivation activation{this, check};
     VisibleChoice choice{rows, activation};
 };
@@ -324,4 +578,10 @@ private:
 void showPrograms(QWidget *parent, const QJsonObject &instance)
 {
     new Programs(parent, instance);
+}
+
+void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space,
+                   std::function<void(QString, QString, QByteArray)> start)
+{
+    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), std::move(start)});
 }

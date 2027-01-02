@@ -115,6 +115,13 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('program.reports', names)
         self.assertNotIn('program.timeline', names)
         self.assertNotIn('program.reporter', names)
+        self.assertNotIn('program.tab', names)
+        old_layout = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(json.loads(self.cli('program-review', old_layout['space'], old_layout['revision'], '--stdin',
+                                             '--instance', original['boot'], original['keeper'], failure='Unsupported',
+                                             data=json.dumps(dict(program='/bin/true', args=[], cwd=str(self.root))).encode())),
+                         {'refused': 'unsupported'})
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], old_layout)
         self.assertNotIn('program.report', names)
         self.assertEqual(json.loads(self.cli('reports', pane, '--reporter', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('report', '--stdin', data=b'{}', failure='Unsupported')), {'refused': 'unsupported'})

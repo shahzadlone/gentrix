@@ -616,6 +616,28 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
     {
         return Err(stale_placement());
     }
+    if let [flag, id, review, token] = rest
+        && flag == "--program"
+        && review == "--review"
+    {
+        let operation = id.parse().map_err(io::Error::other)?;
+        let action = match program_tab::confirm(client, &layout, space, operation, token) {
+            Ok(action) => action,
+            Err(reason) => return print_outcome(Outcome::Refused(reason)),
+        };
+        // Persist only the receipt address. In particular, a missing ACK
+        // must never offer a program retry or a substitute home shell.
+        Store::save(Reminder {
+            operation,
+            instance,
+            space,
+            layout: layout.revision,
+            placement: None,
+            project: None,
+            proof: None,
+        })?;
+        return dispatch_open(client, action, operation, instance, space, "tab", progress);
+    }
     let mut launch = tabs::home_shell(instance, Client::operation_id()?)?;
     let (placement, project) = match rest {
         [] => (None, None),
@@ -694,8 +716,27 @@ fn submit(
             "Cannot save private reminder. Nothing started. {e}"
         ))
     })?;
+    dispatch_open(
+        client,
+        action,
+        operation,
+        instance,
+        space,
+        if split { "split" } else { "tab" },
+        progress,
+    )
+}
+
+fn dispatch_open(
+    client: &mut Client,
+    action: Action,
+    operation: OperationId,
+    instance: Instance,
+    space: SpaceId,
+    kind: &'static str,
+    progress: bool,
+) -> io::Result<()> {
     if progress {
-        let kind = if split { "split" } else { "tab" };
         announce(operation, instance, space, kind)?;
     } else {
         eprintln!("operation {operation} · Check Operations before repeating this request.");

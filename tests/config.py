@@ -198,6 +198,8 @@ class Config(unittest.TestCase):
         self.assertEqual(set(candidates('gentrix project-g')), {'project-group'})
         self.assertEqual(set(candidates('gentrix gents queue')), {'queue', 'queue-review', 'queue-move'})
         self.assertEqual(candidates('gentrix completions z'), ['zsh'])
+        self.assertIn('program-review', candidates('gentrix program-'))
+        self.assertTrue({'completed', 'completions'} <= set(candidates('gentrix comple')))
         self.assertNotIn('project-open', candidates('gentrix open -- /bin/echo project-o'))
         self.assertFalse((self.home / 'gentrix').exists())
 
@@ -226,7 +228,8 @@ class Config(unittest.TestCase):
                     until(fd, b'completionready')
                     # Let the shell's real line editor expand both words. Only
                     # the fully completed command prints a Fish definition.
-                    os.write(fd, b'gentrix comple\tfi\t\n')
+                    # "comple" also matches the Completed turns reader.
+                    os.write(fd, b'gentrix completi\tfi\t\n')
                     until(fd, b'complete -c gentrix -f')
                 finally:
                     os.close(fd)

@@ -2030,6 +2030,7 @@ struct LocalLaunch {
     QJsonObject result;
     SplitPlan split;
     bool independent = false;
+    bool program = false;
 
     // A historical opened receipt survives later edits. Only the original
     // live seat may take input or retire this window's reminder.
@@ -3111,8 +3112,16 @@ private:
         }, [this, layout, space, ticket, current] {
             if (current()) chooseFolder(layout, space, ticket);
         });
+        terminals.detail = "Start a new Host shell or review a program and its arguments. No existing input is copied.";
         terminals.choices.append({"Project shell…", "Choose a saved project or review a new root before opening a Host shell.",
                                   "Open Projects…", [this, current] { if (current()) projects->click(); }});
+        terminals.choices.append({"Run program…", "Choose a Host executable. Review the folder and literal arguments before opening one terminal tab.",
+                                  "Choose program…", [this, layout, space, current] {
+            if (!current()) return;
+            chooseProgram(pages->window(), layout, space, [this, current](QString operation, QString review, QByteArray body) {
+                if (current()) allocate({"--program", operation, "--review", review}, {}, body);
+            });
+        }});
         ToolGroup views{"Task views", "Open a workspace view without creating a tab or starting a program.", {}};
         const auto view = [this, current, &views](QPushButton *button, const QString &description) {
             views.choices.append({button->text(), description, "Show view", [this, current, button] {
@@ -3624,12 +3633,13 @@ private:
         updateRail(reordered);
     }
 
-    void allocate(const QStringList &placement, const SplitPlan &plan = {})
+    void allocate(const QStringList &placement, const SplitPlan &plan = {}, const QByteArray &body = {})
     {
         const auto layout = snapshot["layout"].toObject();
         const auto owner = layout["instance"].toObject();
         run(QStringList{"allocate", "--announce", owner["boot"].toString(), owner["keeper"].toString(),
-                        currentSpace, layout["revision"].toString()} + placement, {}, 0, {}, false, {}, {}, {{}, plan});
+                        currentSpace, layout["revision"].toString()} + placement, {}, 0, {}, false, {}, {},
+                        {{}, plan, false, !body.isEmpty()}, {}, {}, body);
     }
 
     void placement(const QString &selected)
@@ -5131,12 +5141,13 @@ private:
         footer->setCurrentWidget(pendingShell);
     }
 
-    void inspectShell(const QString &operation, const QJsonObject &owner, const QString &diagnostic, bool independent = false)
+    void inspectLaunch(const QString &operation, const QJsonObject &owner, const QString &diagnostic, const LocalLaunch &launch)
     {
         // Even a verified receipt after a lost reply isn't delivery. Look up
         // the original operation once, without a retry or a writer request.
         busy = true;
-        const QString subject = independent ? "Independent shell" : "Shell";
+        const bool independent = launch.independent;
+        const QString subject = independent ? "Independent shell" : launch.program ? "Program" : "Shell";
         showLaunch("Checking " + subject.toLower() + " on the original keeper · " + operation);
         const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
         fetch(this, QStringList{"inspect", operation} + guard,
@@ -5162,7 +5173,7 @@ private:
     void run(QStringList args, const QString &select = {}, quint64 intent = 0,
              const HoldReceipt &receipt = {}, bool automatic = false, const QString &destination = {},
              const std::optional<Travel> &route = {}, const LocalLaunch &launch = {},
-             const std::optional<PaneTransfer> &transfer = {}, const QStringList &moved = {})
+             const std::optional<PaneTransfer> &transfer = {}, const QStringList &moved = {}, const QByteArray &body = {})
     {
         if (busy)
             return;
@@ -5188,10 +5199,11 @@ private:
             showLaunch("Independent shell pending · Operation " + args[3] + " · Not yet confirmed");
         } else if (!launch.result.isEmpty()) {
             const auto id = launch.result["operation"].toString();
+            const QString subject = launch.program ? "Program" : "Shell";
             if (!launch.independent)
-                launchWarning = "Shell recorded · Pane " + paneId(launch.result["target"]) +
+                launchWarning = subject + " recorded · Pane " + paneId(launch.result["target"]) +
                                 " · Placement not confirmed. Check Operations for " + id;
-            showLaunch("Checking shell placement · Operation " + id);
+            showLaunch("Checking " + subject.toLower() + " placement · Operation " + id);
         }
         if (initial || allocating) {
             const QString kind = initial ? "initial" : launch.split.anchor.isEmpty() ? "tab" : "split";
@@ -5235,8 +5247,15 @@ private:
             launchErrors.clear();
             const bool success = !code && status == QProcess::NormalExit;
             if (initial && (!success || issued != visit)) passiveStartup = true;
+            // A program review already names its operation. A different or
+            // missing announcement cannot grant focus to a returned pane.
+            if (allocating && launch.program && pending.operation != args.value(7)) {
+                if (success || status != QProcess::NormalExit || !pending.operation.isEmpty())
+                    return inspectLaunch(args[7], snapshot["layout"].toObject()["instance"].toObject(), diagnostic, launch);
+                return error("Program launch not confirmed. Check the original file, folder, space and Operations before reviewing again.\n" + diagnostic);
+            }
             if (!pending.operation.isEmpty() && !success)
-                return inspectShell(pending.operation, pending.instance, diagnostic);
+                return inspectLaunch(pending.operation, pending.instance, diagnostic, launch);
             if (!operation.isEmpty()) {
                 const auto before = snapshot["layout"].toObject();
                 const auto instance = (transfer ? transfer->request : before)["instance"].toObject();
@@ -5283,7 +5302,7 @@ private:
                 const auto owner = snapshot["layout"].toObject()["instance"].toObject();
                 const auto target = reply["target"].toObject();
                 if (reply["operation"] != args[3] || !launchTarget(target, owner))
-                    return inspectShell(args[3], owner, diagnostic, true);
+                    return inspectLaunch(args[3], owner, diagnostic, {{}, {}, true});
                 unconfirmedLayout = "Independent shell recorded · Input not requested. Check Operations for " + args[3];
                 return run(QStringList{"tabs"} + args.last(3), paneId(target), issued, {}, false, {}, {}, {reply, {}, true});
             }
@@ -5307,15 +5326,15 @@ private:
                 const auto request = allocating ? data : data["allocation"].toObject();
                 const auto owner = (allocating ? snapshot["layout"].toObject() : layout)["instance"].toObject();
                 if (!pending.matches(request, allocating ? args[4] : layout["space"].toString(), owner)) {
-                    if (!pending.operation.isEmpty()) return inspectShell(pending.operation, pending.instance, diagnostic);
+                    if (!pending.operation.isEmpty()) return inspectLaunch(pending.operation, pending.instance, diagnostic, launch);
                     passiveStartup = !ready;
                     return error("Allocation not confirmed. Check Operations before repeating the request.");
                 }
                 if (allocating)
-                    return run({"tabs"}, paneId(data["target"]), issued, {}, false, {}, {}, {data, launch.split});
+                    return run({"tabs"}, paneId(data["target"]), issued, {}, false, {}, {}, {data, launch.split, false, launch.program});
             }
             if (!layout["tabs"].isArray()) {
-                if (!pending.operation.isEmpty()) return inspectShell(pending.operation, pending.instance, diagnostic);
+                if (!pending.operation.isEmpty()) return inspectLaunch(pending.operation, pending.instance, diagnostic, launch);
                 return error(launch.independent ? unconfirmedLayout : !launch.result.isEmpty() ? launchWarning :
                              QString("Could not read the live tab layout. No job was retried."));
             }
@@ -5427,7 +5446,7 @@ private:
             if (launch.independent && reflect) unconfirmedLayout.clear();
             if (!request.isEmpty() && !launch.independent) {
                 if (reflect) launchWarning.clear();
-                else launchWarning = "Shell recorded · Pane " + pane + " · Input not requested. Check Operations for " +
+                else launchWarning = (launch.program ? "Program recorded · Pane " : "Shell recorded · Pane ") + pane + " · Input not requested. Check Operations for " +
                                      request["operation"].toString();
             }
             const bool entering = !destination.isEmpty() && follow && (request.isEmpty() || reflect);
@@ -5484,7 +5503,7 @@ private:
             // or a different occupant must leave the original reminder intact.
             const bool delivered = reflect && active() && active()->current == pane && active()->isVisible();
             if (!request.isEmpty() && !startup) {
-                const QString summary = !delivered ? "Shell recorded. Check Operations." :
+                const QString summary = !delivered ? (launch.program ? "Program recorded. Check Operations." : "Shell recorded. Check Operations.") :
                     launch.independent ? "Independent shell placed." : !destination.isEmpty() ? "New space shell placed." :
                     launch.split.anchor.isEmpty() ? "New tab placed." : "New split placed.";
                 speakPlacement(pages, summary);
@@ -5507,6 +5526,10 @@ private:
             watch();
         });
         proc->start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+        if (!body.isEmpty()) {
+            proc->write(body);
+            proc->closeWriteChannel();
+        }
     }
     void present(const QJsonObject &data, const QString &select, const QString &recovered, bool entering,
                  const Arrival &arrival = {})

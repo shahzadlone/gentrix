@@ -192,13 +192,10 @@ impl State {
         if layout != self.layout.revision || !has_space(&self.layout, space) {
             return Err(Refusal::Stale);
         }
-        // Two independent reviews have different operation and tab IDs.
-        // The first launch owns the empty desk from reserve through place,
-        // including the unlocked interval while its child crosses exec.
-        if self.layout.tabs.is_empty()
-            && self.layout.spaces.is_empty()
-            && !self.launching.is_empty()
-        {
+        // New tabs have no common anchor to lock. A competing review must
+        // not consume the same layout revision while exec is unlocked and
+        // the first launch hasn't published its tab yet.
+        if placement.is_none() && !self.launching.is_empty() {
             return Err(Refusal::Conflict);
         }
         if origin == ShellOrigin::Initial
@@ -973,6 +970,33 @@ mod tests {
         state.release(tab);
         check(&state).unwrap();
         assert_eq!(state.previous(op, None), Some(Err(Refusal::LaunchFailed)));
+    }
+
+    #[test]
+    fn reviewed_new_tab_cannot_reuse_the_in_flight_revision_on_a_populated_desk() {
+        let (keeper, _) = selection();
+        let mut state = keeper.state.lock().unwrap();
+        let space = state.layout.space;
+        let layout = state.layout.revision;
+        let check = |desk: &State| desk.check_allocation(layout, ShellOrigin::Manual, space, None);
+        check(&state).unwrap();
+        let tab = TabId::new(42).unwrap();
+        let op = OperationId::new(42).unwrap();
+        state
+            .reserve(
+                op,
+                [7; 32],
+                (tab, PaneId::new(42).unwrap()),
+                None,
+                Some(space),
+                None,
+            )
+            .unwrap();
+        state.operations.get_mut(&op).unwrap().dispatch().unwrap();
+        assert_eq!(check(&state), Err(Refusal::Conflict));
+        state.operations.get_mut(&op).unwrap().finish(None).unwrap();
+        state.release(tab);
+        check(&state).unwrap();
     }
 
     fn selection() -> (Keeper, MoveTabs) {

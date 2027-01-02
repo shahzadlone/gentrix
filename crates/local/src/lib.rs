@@ -483,6 +483,7 @@ fn method(action: &Action) -> &'static str {
         Action::CreateFile { .. } => "files.create",
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
+        Action::ProgramTab { .. } => "program.tab",
         Action::CreateSpace { .. } => "space.create",
         Action::RenameSpace { .. } => "space.rename",
         Action::MoveTabs(_) => "tab.move_many",
@@ -864,6 +865,10 @@ impl Channel {
                 kind: InputKind::Key | InputKind::Mouse,
                 ..
             }) => self.methods.iter().any(|m| m == "terminal.input"),
+            Action::ProgramTab { .. } => {
+                self.methods.iter().any(|m| m == "space.open")
+                    && self.methods.iter().any(|m| m == "shell.directory")
+            }
             Action::OpenManaged { launch, space, .. } => {
                 (space.is_none() || self.methods.iter().any(|m| m == "space.open"))
                     && (launch.cell_pixels.is_none()
@@ -1301,6 +1306,7 @@ impl Peer {
                         | "operation.finish"
                         | "shell.first_slot"
                         | "shell.directory"
+                        | "program.tab"
                         | "shell.scratch"
                         | "shell.split_directory"
                         | "shell.managed"
