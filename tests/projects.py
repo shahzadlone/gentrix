@@ -3571,6 +3571,166 @@ done
         self.assertEqual(self.cli('capture', origin), 'draft-kept')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def checkout_family(self):
+        base = self.root / 'studio'
+        main, link = base / 'main', base / 'linked'
+        main.mkdir(parents=True)
+        self.git(main, 'init', '-q', '-b', 'private-branch')
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/private-branch\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        self.git(main, 'worktree', 'add', '--quiet', '--detach', link)
+        for path in (main / 'pkg', link / 'pkg', base / 'plain'):
+            path.mkdir()
+            (path / 'local').write_text('unsaved work')
+        return base, [self.add(path) for path in (main, link, main / 'pkg', link / 'pkg', base / 'plain')]
+
+    def checkout_choices(self, action=None, token=None, settings=None, failure=None):
+        if not action:
+            return json.loads(self.cli('projects', '--checkouts', failure=failure))
+        instance = self.layout()['instance']
+        data = settings if isinstance(settings, bytes) else json.dumps(settings).encode()
+        return json.loads(self.cli('project-checkouts', action, token, '--instance', instance['boot'],
+                                   instance['keeper'], data=data, failure=failure))
+
+    def test_grouped_checkouts_keep_distinct_physical_ids_and_propose_only_saved_roots(self):
+        base, ids = self.checkout_family()
+        other = base / 'another' / 'main'
+        self.git(base, 'clone', '--quiet', '--local', base / 'main', other)
+        foreign = self.add(other)
+        initial = self.checkout_choices()
+        self.assertNotIn('private-branch', json.dumps(initial))
+        self.assertNotIn('witness', initial['projects'][0])
+        self.assertEqual(len({r['group'] for r in initial['projects']}), 6)
+        self.assertEqual([r['defaultProject'] for r in initial['projects']], ids + [foreign])
+        self.assertEqual([r['repository'] for r in initial['projects'][:4]], [initial['projects'][0]['repository']] * 4)
+        self.assertNotEqual(initial['projects'][0]['repository'], initial['projects'][-1]['repository'])
+        def preview(mode, exceptions):
+            return self.checkout_choices('preview', initial['pin'], dict(mode=mode, exceptions=exceptions))['projects']
+        main, link, pkg, other_pkg, plain, clone = preview('relative', {})
+        self.assertEqual(main['group'], link['group'])
+        self.assertEqual(pkg['group'], other_pkg['group'])
+        self.assertEqual(len({r['group'] for r in (main, pkg, plain, clone)}), 4)
+        self.assertEqual((pkg['checkout'], pkg['relative'], pkg['common']),
+                         (str(base / 'main'), 'pkg', str(base / 'main/.git')))
+        self.assertEqual(other_pkg['checkout'], str(base / 'linked'))
+        self.assertEqual(other_pkg['start'], other_pkg['root'])
+        self.assertEqual(link['start'], main['root'])
+        self.assertEqual((plain['state'], plain['repository']), ('plain', None))
+        rows = preview('repository', {ids[0]: 'separate'})
+        self.assertEqual([r['defaultProject'] for r in rows], [ids[0], ids[1], ids[1], ids[1], ids[4], foreign])
+        self.assertEqual(rows[2]['start'], link['root'])
+        orphan = preview('repository', {i:'separate' for i in ids[:2]})
+        self.assertEqual(orphan[2]['group'], orphan[3]['group'])
+        self.assertEqual([r['start'] for r in orphan], [r['root'] for r in orphan])
+        joined = preview('relative', {ids[3]: 'repository'})
+        self.assertEqual(joined[0]['group'], joined[3]['group'])
+        self.assertNotEqual(joined[2]['group'], joined[3]['group'])
+        self.assertEqual(self.checkout_choices(), initial)
+        self.assertFalse(json.loads(self.cli('list')))
+
+    def test_checkout_grouping_stops_at_broken_markers_and_never_merges_replacements(self):
+        base, ids = self.checkout_family()
+        root = base / 'main/pkg'
+        marker = root / '.git'
+        def rows():
+            return self.checkout_choices()['projects']
+        def check(state):
+            row = rows()[2]
+            self.assertEqual((row['project'], row['state']), (ids[2], state))
+            for field in ('repository', 'common', 'checkout', 'relative'):
+                self.assertIsNone(row[field])
+        for create in (lambda: marker.symlink_to(base / 'main/.git'), lambda: os.mkfifo(marker),
+                       lambda: marker.write_bytes((base / 'linked/.git').read_bytes())):
+            create()
+            check('unavailable')
+            marker.unlink()
+        self.git(root, 'init', '-q')
+        nested = rows()
+        self.assertNotEqual(nested[2]['repository'], nested[0]['repository'])
+        self.assertEqual((nested[2]['checkout'], nested[2]['relative']), (str(root), ''))
+        self.add(root / '.git/refs')
+        self.assertEqual(rows()[-1]['state'], 'unavailable')
+        root.rename(base / 'saved')
+        check('missing')
+        root.mkdir()
+        self.git(root, 'init', '-q')
+        check('changed')
+        self.assertEqual((base / 'saved/local').read_text(), 'unsaved work')
+
+    def test_checkout_choice_binds_whole_catalog_private_revision_and_git_evidence(self):
+        base, ids = self.checkout_family()
+        opt = dict(mode='relative', exceptions={ids[1]:'relative', ids[3]:'repository'})
+        read = self.checkout_choices
+        original = read()
+        pin = original['pin']
+        for bad in (dict(mode='auto', exceptions={}), dict(opt, reset=True), dict(mode='relative'),
+                    dict(opt, exceptions={ids[0]:'unknown'}),
+                    ('{"mode":"relative","exceptions":{"%s":"separate","%s":"repository"}}' % (ids[0], ids[0])).encode()):
+            read('preview', pin, bad, 'Invalid')
+        read('preview', pin, dict(opt, exceptions={'f'*32:'repository'}), 'Stale')
+        read('save', pin, opt, 'Stale')
+        preview = read('preview', pin, opt)
+        read('save', preview['review'], dict(opt, mode='repository'), 'Stale')
+        self.git(base / 'main', 'symbolic-ref', 'HEAD', 'refs/heads/new-topic')
+        read('save', preview['review'], opt, 'Stale')
+        read('preview', pin, opt, 'Stale')
+        preview = read('preview', read()['pin'], opt)
+        folder = base / 'late'
+        folder.mkdir()
+        self.add(folder)
+        read('save', preview['review'], opt, 'Stale')
+        preview = read('preview', read()['pin'], opt)
+        self.cli('project-group', 'none', data=json.dumps(dict(changes=[dict(project=ids[1], root=str(base / 'linked'),
+                                                                         group='Studio/Team')])).encode())
+        read('save', preview['review'], opt, 'Stale')
+        self.assertEqual(read()['settings'], original['settings'])
+        preview = read('preview', read()['pin'], opt)
+        receipt = read('save', preview['review'], opt)
+        self.assertTrue(receipt['changed'])
+        self.assertEqual(receipt['settings'], opt)
+        read('save', preview['review'], opt, 'Stale')
+        preview = read('preview', read()['pin'], opt)
+        self.assertEqual(read('save', preview['review'], opt), dict(receipt, changed=False))
+        self.restart(cold=True)
+        self.assertEqual(read()['settings'], opt)
+        self.assertEqual(read()['revision'], receipt['revision'])
+        book = json.loads(self.cli('projects', '--personal'))['organization']
+        self.assertEqual(book['v1'][ids[1]]['group'], 'Studio/Team')
+        proposal = dict(mode='repository', exceptions=opt['exceptions'])
+        trial = read('preview', read()['pin'], proposal)
+        self.assertEqual(trial['projects'][1]['mode'], 'relative')
+        lock = os.open(self.root / 'state/gentrix-desktop', os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            read('save', trial['review'], proposal, 'Busy')
+        finally:
+            os.close(lock)
+        self.assertEqual(read()['settings'], opt)
+        default = original['settings']
+        read('save', read('preview', read()['pin'], default)['review'], default)
+        book = json.loads(self.cli('projects', '--personal'))['organization']
+        self.assertNotIn('checkouts', book)
+        self.assertEqual(book['v1'][ids[1]]['group'], 'Studio/Team')
+
+    def test_checkout_groups_filter_originals_and_save_independently_of_running_work(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        other = self.cli('space-new', 'Other')
+        base, ids = self.checkout_family()
+        peers = [self.cli('project-open', project, other) for project in ids]
+        before = self.layout()
+        grants = [self.status(p)['grants'] for p in peers]
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--checkout-groups', origin, base],
+               cwd=self.root, env=env, timeout=40, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual([self.status(p)['grants'] for p in peers], grants)
+        self.assertEqual(self.cli('capture', origin), 'original-draft')
+        self.assertEqual(self.checkout_choices()['settings'], dict(mode='repository', exceptions={ids[3]:'separate'}))
+        for path in ('main/pkg', 'linked/pkg', 'plain'):
+            self.assertEqual((base / path / 'local').read_text(), 'unsaved work')
+
     def test_group_membership_undo_never_replaces_unrelated_personal_details(self):
         roots = []
         for i in range(2):

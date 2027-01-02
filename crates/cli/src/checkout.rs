@@ -1,8 +1,9 @@
-//! Read exact Git evidence. Never discover a parent repository, contact a
-//! remote or treat a snapshot as a write grant. Creating a clone or an empty
-//! repository requires an independent review and durable reservation.
+//! Read exact Git evidence. Only opt-in grouping inspects parent markers.
+//! Never contact a remote or treat a snapshot as a write grant. Creating a
+//! clone or empty repository requires independent review and reservation.
 pub(super) mod branch;
 pub(super) mod clone;
+pub(super) mod grouping;
 mod guard;
 pub(super) mod init;
 use super::*;

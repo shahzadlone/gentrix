@@ -4,6 +4,8 @@ use super::*;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
+pub(crate) mod checkouts;
+
 #[derive(Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 enum Icon {
@@ -110,6 +112,8 @@ struct Book {
     order: Vec<ProjectId>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     columns: Vec<Column>,
+    #[serde(default, skip_serializing_if = "checkouts::Settings::is_default")]
+    checkouts: checkouts::Settings,
 }
 
 #[derive(Default, Clone, Copy, PartialEq, Eq, Deserialize, Serialize)]
@@ -150,7 +154,8 @@ impl Book {
             || ((!book.v1.is_empty()
                 || !book.visibility.is_empty()
                 || !book.order.is_empty()
-                || !book.columns.is_empty())
+                || !book.columns.is_empty()
+                || !book.checkouts.is_default())
                 && book.revision.is_none())
             || book
                 .v1
@@ -191,10 +196,10 @@ impl Book {
         Ok((record, book))
     }
 
-    fn save(mut self, record: private::Record, changed: bool) -> io::Result<Option<OperationId>> {
+    fn save(&mut self, record: private::Record, changed: bool) -> io::Result<Option<OperationId>> {
         if changed {
             self.revision = Some(Client::operation_id()?);
-            record.publish(&self)?;
+            record.publish(self)?;
         }
         Ok(self.revision)
     }

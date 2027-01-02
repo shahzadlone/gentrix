@@ -1084,6 +1084,7 @@ public:
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
         });
         if (writable) originals->saveGroups = [this](const QJsonObject &batch) { saveOrganization(batch, false); };
+        if (writable) originals->savedCheckouts = [this] { refreshCatalog(); };
         items->addWidget(originals, 1);
         items->addWidget(guide);
         confirmation->setObjectName("projectConfirmation");

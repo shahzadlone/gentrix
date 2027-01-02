@@ -2,6 +2,7 @@
 
 #include "projects.h"
 #include "project_groups.h"
+#include "checkout_groups.h"
 #include "recovery.h"
 #include "palette.h"
 #include "filtered_tree.h"
@@ -63,6 +64,20 @@ public:
         branches->setToolTip("Read local HEAD names in all saved projects, including hidden rows. No Git commands.");
         filters->addWidget(branches);
         activation.bind(branches, [this] { checkBranches(); });
+        checkouts->setObjectName("projectCheckouts");
+        checkouts->setAutoDefault(false);
+        checkouts->setEnabled(false);
+        checkouts->setToolTip("Group all saved roots, including hidden projects. Check for Git metadata here and in parent folders. No Git commands.");
+        filters->addWidget(checkouts);
+        activation.bind(checkouts, [this, catalog] {
+            QHash<QString, QString> roots;
+            for (int i = 0; i < catalog->topLevelItemCount(); ++i) {
+                const auto *item = catalog->topLevelItem(i);
+                roots.insert(item->text(3), item->text(1));
+            }
+            new CheckoutGroups(qobject_cast<QDialog *>(window()), this->instance, roots, bool(savedCheckouts),
+                [this](QSet<QString> ids) { filterRoots(std::move(ids)); }, savedCheckouts);
+        });
         all->setObjectName("projectAll");
         unbound->setObjectName("projectUnbound");
         for (auto *button : {all, unbound}) {
@@ -252,6 +267,7 @@ public:
     }
 
     ProjectGroups::Save saveGroups;
+    std::function<void()> savedCheckouts;
 
     void focusSearch() { search->setFocus(); }
 
@@ -292,7 +308,7 @@ public:
         detail->clear();
         diagram->clear();
         coverage->setText("Reading original panes…");
-        for (auto *button : {all, unbound, choose}) button->setEnabled(false);
+        for (auto *button : {all, unbound, choose, checkouts}) button->setEnabled(false);
         search->setEnabled(false);
     }
 
@@ -323,6 +339,7 @@ public:
         visit.returning.reset();
         stale = true;
         choose->setEnabled(false);
+        checkouts->setEnabled(false);
         forgetLinks();
         cancelTools();
         tools->setEnabled(false);
@@ -911,16 +928,22 @@ private:
             for (const auto *item : leaves)
                 if (item->checkState(0) == Qt::Checked) ids.insert(item->data(0, Qt::UserRole).toString());
             if (!acceptLayer(dialog, qobject_cast<QDialog *>(window()))) return;
-            visit.returning.reset();
-            scope.clear();
-            subset = std::move(ids);
-            filter(true);
-            choose->setFocus();
-            announce(coverage, coverage->text());
+            filterRoots(std::move(ids));
         });
         update();
         dialog->open();
         rows->setFocus();
+    }
+
+    void filterRoots(QSet<QString> ids)
+    {
+        if (!loaded || stale || ids.isEmpty()) return;
+        visit.returning.reset();
+        scope.clear();
+        subset = std::move(ids);
+        filter(true);
+        choose->setFocus();
+        announce(coverage, coverage->text());
     }
 
     void group(const QString &id)
@@ -1013,6 +1036,7 @@ private:
         all->setEnabled(groups > 1 || putAway || !subset.isEmpty());
         all->setChecked(scope.isEmpty() && subset.isEmpty());
         choose->setEnabled(!stale && (catalog->topLevelItemCount() || !subset.isEmpty()));
+        checkouts->setEnabled(!stale && catalog->topLevelItemCount());
         choose->setText(subset.isEmpty() ? QString("Choose groups…") : QString("Chosen groups · %1…").arg(subset.size()));
         const QSignalBlocker block(panes);
         QTreeWidgetItem *first = nullptr;
@@ -1120,6 +1144,7 @@ private:
     QString scope;
     QSet<QString> subset;
     QPushButton *choose = new QPushButton("Choose groups…");
+    QPushButton *checkouts = new QPushButton("Checkouts…");
     QHash<QString, QJsonObject> tabs;
     QHash<QString, QString> names;
     QHash<QString, QString> projectTerms, projectAliases;

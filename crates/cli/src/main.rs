@@ -119,7 +119,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-plan [--instance BOOT KEEPER]\n\
   gentrix space-new --review TOKEN [--remember] NAME [--instance BOOT KEEPER]\n\
   gentrix space-new --announce --review TOKEN --remember NAME [--instance BOOT KEEPER]\n\
-  gentrix projects [--branches|--personal] [--instance BOOT KEEPER]\n\
+  gentrix projects [--branches|--personal|--checkouts] [--instance BOOT KEEPER]\n\
+  gentrix project-checkouts preview PIN|save REVIEW --instance BOOT KEEPER  (JSON: mode and exceptions on stdin)\n\
   gentrix project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-review PATH --matches SPACE --instance BOOT KEEPER  (project, matching live panes and a separate host shell offer; no launch)\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
@@ -812,6 +813,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "project-group"
             | "project-order"
             | "project-board"
+            | "project-checkouts"
             | "project-add"
             | "processes"
             | "resources"
@@ -1119,6 +1121,14 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("projects", []) => projects::list(&mut client)?,
         ("projects", [flag]) if flag == "--branches" => checkout::branch::catalog(&mut client)?,
         ("projects", [flag]) if flag == "--personal" => projects::organization::list(&mut client)?,
+        ("projects", [flag]) if flag == "--checkouts" => {
+            projects::organization::checkouts::show(&mut client, None)?
+        }
+        ("project-checkouts", [action, token])
+            if expected.is_some() && matches!(action.as_str(), "preview" | "save") =>
+        {
+            projects::organization::checkouts::show(&mut client, Some((action == "save", token)))?
+        }
         ("project-organize", [id, revision]) => {
             projects::organization::edit(&mut client, id, revision)?
         }

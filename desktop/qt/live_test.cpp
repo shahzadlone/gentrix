@@ -35688,6 +35688,158 @@ private slots:
         QCOMPARE(unified->toPlainText(), full);
     }
 
+    void checkoutGroups()
+    {
+        const auto base = panes[2], main = base + "/main", linked = base + "/linked";
+        const auto first = main + "/pkg", second = linked + "/pkg", plain = base + "/plain";
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "original");
+        QTRY_VERIFY(origin->toPlainText().contains("original"));
+
+        const auto exercise = [&](QWidget *window, bool observer) {
+            auto *projects = window->findChild<QPushButton *>("projects");
+            QTRY_VERIFY(projects->isEnabled());
+            projects->click();
+            auto *dialog = modal();
+            QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+            auto *catalog = dialog->findChild<QTreeWidget *>("projectList");
+            auto *check = dialog->findChild<QPushButton *>("projectCheckouts");
+            auto *launch = dialog->findChild<QPushButton *>("projectOpen");
+            QTRY_VERIFY(check->isEnabled() && catalog->topLevelItemCount() == 5);
+            const auto root = [catalog](const QString &path) { return catalog->findItems(path, Qt::MatchExactly, 1).value(0); };
+            QVERIFY(root(first) && root(second));
+            const auto id = root(second)->text(3);
+            QWidget *layer = nullptr;
+            QTreeWidget *rows = nullptr;
+            QComboBox *mode = nullptr, *exception = nullptr;
+            QPushButton *preview = nullptr, *save = nullptr, *filter = nullptr;
+            QPlainTextEdit *details = nullptr;
+            const auto open = [&](int groups) {
+                QTRY_VERIFY(check->isEnabled() && modal() == dialog);
+                QTest::keyClick(check, Qt::Key_Space);
+                layer = modal();
+                QVERIFY(layer && layer->objectName() == "checkoutGroups");
+                rows = layer->findChild<QTreeWidget *>("checkoutRows");
+                mode = layer->findChild<QComboBox *>("checkoutMode");
+                exception = layer->findChild<QComboBox *>("checkoutException");
+                preview = layer->findChild<QPushButton *>("checkoutPreview");
+                save = layer->findChild<QPushButton *>("checkoutSave");
+                filter = layer->findChild<QPushButton *>("checkoutFilter");
+                details = layer->findChild<QPlainTextEdit *>("checkoutDetails");
+                auto *status = layer->findChild<QLabel *>("checkoutStatus");
+                QTRY_VERIFY2(mode->isEnabled() && rows->topLevelItemCount() == groups, qPrintable(status->text()));
+                QVERIFY(details->isReadOnly() && !save->isEnabled());
+                QCOMPARE(save->isVisible(), !observer);
+            };
+            const auto member = [&](const QString &path) {
+                return rows->findItems(path, Qt::MatchExactly | Qt::MatchRecursive, 0).value(0);
+            };
+            open(5);
+            if (QTest::currentTestFailed()) return;
+            QCOMPARE(mode->currentData().toString(), "separate");
+            QVERIFY(member(plain) && member(second));
+            QCOMPARE(member(plain)->text(2), "plain");
+            rows->setCurrentItem(member(second));
+            QVERIFY(details->toPlainText().contains(id) && details->toPlainText().contains(second) &&
+                    details->toPlainText().contains(main + "/.git") && details->toPlainText().contains("Relative folder: \"pkg\""));
+            mode->setFocus();
+            QTest::keyClick(mode, Qt::Key_End);
+            QCOMPARE(mode->currentData().toString(), "relative");
+            QVERIFY(preview->isEnabled() && !filter->isEnabled());
+            QTest::keyClick(preview, Qt::Key_Space);
+            QTRY_VERIFY(filter->isEnabled() && rows->topLevelItemCount() == 3);
+            QCOMPARE(save->isEnabled(), !observer);
+            QVERIFY(member(main)->parent() == member(linked)->parent());
+            auto *group = member(first)->parent();
+            QVERIFY(group && group == member(second)->parent() && group->childCount() == 2);
+            if (!observer) {
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(layer->grab().save(capture + ".checkout-groups.png", "PNG"));
+            }
+            rows->setCurrentItem(group);
+            QVERIFY(!exception->isEnabled());
+            QTest::mousePress(filter, Qt::LeftButton);
+            rows->setCurrentItem(member(plain));
+            rows->setCurrentItem(group);
+            QTest::mouseRelease(filter, Qt::LeftButton);
+            QCOMPARE(modal(), layer);
+            QTest::keyClick(filter, Qt::Key_Space);
+            QTRY_COMPARE(modal(), dialog);
+            QVERIFY(!catalog->currentItem() && !launch->isEnabled());
+            for (const auto &path : {main, linked, first, second, plain})
+                QCOMPARE(root(path)->isHidden(), path != first && path != second);
+
+            if (!observer) {
+                open(5);
+                if (QTest::currentTestFailed()) return;
+                QCOMPARE(mode->currentData().toString(), "separate");
+                mode->setCurrentIndex(mode->findData("repository"));
+                preview->click();
+                QTRY_VERIFY(save->isEnabled() && rows->topLevelItemCount() == 2);
+                QTest::keyClick(layer, Qt::Key_Escape);
+                open(5);
+                if (QTest::currentTestFailed()) return;
+                QCOMPARE(mode->currentData().toString(), "separate");
+                mode->setCurrentIndex(mode->findData("repository"));
+                rows->setCurrentItem(member(second));
+                exception->setCurrentIndex(exception->findData("separate"));
+                preview->click();
+                QTRY_VERIFY(save->isEnabled() && rows->topLevelItemCount() == 3);
+                QTest::mousePress(save, Qt::LeftButton);
+                exception->setCurrentIndex(0);
+                QVERIFY(!save->isEnabled() && preview->isEnabled());
+                exception->setCurrentIndex(exception->findData("separate"));
+                QVERIFY(!save->isEnabled());
+                preview->click();
+                QTRY_VERIFY(save->isEnabled());
+                QTest::mouseRelease(save, Qt::LeftButton);
+                QVERIFY(!holdClient(qApp, "project-checkouts") && modal() == layer);
+                rows->setCurrentItem(member(first));
+                QVERIFY(details->toPlainText().contains("Suggested start only: \"" + main + "\""));
+                QTest::keyClick(save, Qt::Key_Space);
+                open(3);
+                if (QTest::currentTestFailed()) return;
+                QCOMPARE(mode->currentData().toString(), "repository");
+                QVERIFY(member(first)->parent() == member(main)->parent() && member(first)->parent() == member(linked)->parent());
+                QVERIFY(member(second)->parent() != member(first)->parent() && member(second)->parent()->childCount() == 1);
+                rows->setCurrentItem(member(second));
+                QCOMPARE(exception->currentData().toString(), "separate");
+                exception->setCurrentIndex(0);
+                preview->click();
+                QTRY_VERIFY(save->isEnabled() && rows->topLevelItemCount() == 2);
+                QVERIFY(member(second)->parent() == member(first)->parent());
+                QTest::keyClick(layer, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), dialog);
+            }
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+        };
+        {
+            auto observer = makeDesk({}, true);
+            observer->show();
+            QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+            exercise(observer.get(), true);
+            if (QTest::currentTestFailed()) return;
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        exercise(desk.get(), false);
+        if (QTest::currentTestFailed()) return;
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("original-draft"));
+    }
+
     void projectBranches()
     {
         auto desk = makeDesk({}, false);
@@ -44829,6 +44981,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tableLimits", "tableSnapshot"});
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
+    if (test.panes.size() == 3 && test.panes.first() == "--checkout-groups")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "checkoutGroups"});
     if (test.panes.size() == 8 && test.panes.first() == "--project-branches")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectBranches"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-tools")
