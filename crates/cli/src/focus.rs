@@ -107,8 +107,7 @@ enum Book {
     V1(Option<Mark>),
 }
 
-fn open() -> io::Result<(private::Record, Option<Mark>)> {
-    let record = private::FOCUS.open()?;
+fn read(record: &private::Record) -> io::Result<Option<Mark>> {
     let Book::V1(mark) = record.read()?.unwrap_or(Book::V1(None));
     if let Some(position) = mark.as_ref().and_then(|m| m.position.as_ref()) {
         position.validate()?;
@@ -116,17 +115,34 @@ fn open() -> io::Result<(private::Record, Option<Mark>)> {
     if let Some(dividers) = mark.as_ref().and_then(|m| m.dividers.as_ref()) {
         dividers.validate()?;
     }
-    Ok((record, mark))
+    Ok(mark)
 }
 
 pub(super) fn load() -> io::Result<Option<Mark>> {
-    Ok(open()?.1)
+    read(&private::FOCUS.open()?)
+}
+
+fn scope(task: &str, exact: &str) -> io::Result<(TaskId, Target)> {
+    let Selector::Task(task) = selector(task, false)? else {
+        return Err(invalid());
+    };
+    Ok((task, serde_json::from_str(exact)?))
 }
 
 pub(super) fn run(args: &[String]) -> io::Result<()> {
     let (expected, next) = match args {
         [] => {
             println!("{}", serde_json::json!({"focus":load()?}));
+            return Ok(());
+        }
+        [action, task, flag, exact] if action == "position" && flag == "--target" => {
+            let (task, target) = scope(task, exact)?;
+            // A busy preferences store must not hold up a separate encrypted
+            // text check. Never disclose the mark for another occupant.
+            let position = read(&private::FOCUS.try_open()?)?
+                .filter(|m| m.task == task && m.target == target)
+                .and_then(|m| m.position);
+            println!("{}", serde_json::json!({"position":position}));
             return Ok(());
         }
         [action, expected] if action == "forget" && expected != "none" => (expected, None),
@@ -160,10 +176,7 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
                     _ => return Err(invalid()),
                 };
             }
-            let Selector::Task(task) = selector(task, false)? else {
-                return Err(invalid());
-            };
-            let target: Target = serde_json::from_str(exact)?;
+            let (task, target) = scope(task, exact)?;
             let mut client = Client::connect()?;
             let location = client.resolve(Selector::Task(task))?;
             if location.target != target
@@ -205,7 +218,8 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
         }
         _ => return Err(invalid()),
     };
-    let (record, prior) = open()?;
+    let record = private::FOCUS.open()?;
+    let prior = read(&record)?;
     if *expected
         != prior
             .as_ref()

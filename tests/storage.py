@@ -577,6 +577,43 @@ class Storage(ReceiptDesk):
         self.assertNotIn(two['task'].encode(), path.read_bytes())
         self.cli('list', failure='cannot connect')
 
+    def test_offline_position_discloses_only_coordinates_for_the_exact_saved_occupant(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        other = self.cli('split', pane, 'right', '1', '--', '/bin/cat')
+        a, b = (json.loads(self.cli('address', p)) for p in (pane, other))
+        target = a['target']
+        args = ('task:' + a['task'], '--target', json.dumps(target))
+        def position(task=a['task'], exact=target):
+            return json.loads(self.cli('recovery-focus', 'position', 'task:' + task, '--target', json.dumps(exact)))
+        self.assertEqual(position(), dict(position=None))
+        point = dict(frame='0', start=[5, -1], end=[0, 1], top=-2, left=4, rectangle=True)
+        sizes = dict(tab=a['tab'], revision=a['tabRevision'], pairs=[dict(fork='2', incoming=4500)])
+        mark = json.loads(self.cli('recovery-focus', 'save', 'none', *args, '--position', json.dumps(point),
+                                   '--track-output', '--dividers', json.dumps(sizes)))['focus']
+        stop(self.node)
+        stop(self.keeper)
+        self.assertEqual(position(), dict(position=point))
+        self.assertEqual(position(task=b['task']), dict(position=None))
+        for changed in (b['target'], dict(target, run=b['target']['run']), dict(target, pane=other),
+                        dict(target, instance=dict(target['instance'], keeper='a' * 32))):
+            self.assertEqual(position(exact=changed), dict(position=None))
+        self.assertEqual(json.loads(self.cli('recovery-focus'))['focus'], mark)
+        self.cli('recovery-focus', 'forget', mark['revision'])
+        self.assertEqual(position(), dict(position=None))
+        path = self.root / 'state/gentrix-desktop/recovery-focus'
+        directory = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            fcntl.flock(directory, fcntl.LOCK_EX)
+            busy = sp.run([BIN / 'gentrix', 'recovery-focus', 'position', *args],
+                          cwd=self.root, env=self.env, capture_output=True, timeout=2)
+            self.assertNotEqual(busy.returncode, 0)
+            self.assertEqual(busy.stdout, b'')
+        finally:
+            os.close(directory)
+        path.write_bytes(b'torn')
+        self.cli('recovery-focus', 'position', *args, failure='damaged')
+        self.assertEqual(path.read_bytes(), b'torn')
+
     def test_focus_dividers_require_the_complete_original_fork_order_and_tab_revision(self):
         pane = self.cli('open', '--', '/bin/cat')
         second = self.cli('split', pane, 'left', '1', '--', '/bin/cat')

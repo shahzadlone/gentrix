@@ -27340,12 +27340,55 @@ private slots:
         auto *local = card->findChild<QLabel *>("recoverySnapshotStatus");
         auto *external = card->findChild<QLabel *>("recoveryCopyStatus");
         QVERIFY(local->text().contains("No snapshot selected") && external->text().contains("Not checked"));
-        card->findChild<QPushButton *>("checkRecoverySnapshots")->click();
+        auto *snapshots = card->findChild<QPushButton *>("checkRecoverySnapshots");
+        snapshots->click();
+        auto *lookup = holdClient(qApp, "recovery-focus");
+        QVERIFY(lookup && lookup->arguments().value(1) == "position");
+        QPointer<QProcess> retired = lookup;
+        {
+            QDialog cover(card);
+            cover.open();
+            QCOMPARE(modal(), &cover);
+            cover.reject();
+        }
+        QTRY_VERIFY(!retired);
+        QCOMPARE(modal(), card);
+        QVERIFY(!card->findChild<QDialog *>("savedOutput"));
+        snapshots->click();
         QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
         const auto saved = qEnvironmentVariable("GENTRIX_TEST_DIRECT");
+        const bool damaged = qEnvironmentVariableIsSet("GENTRIX_TEST_DAMAGED_FOCUS");
+        QCOMPARE(card->findChild<QLabel *>("recoveryPositionNotice")->isVisible(), damaged);
         if (saved.isEmpty()) modal()->close();
         else {
-            auto *show = modal()->findChild<QPushButton *>("showSnapshotEvidence");
+            auto *collection = modal();
+            auto *rows = collection->findChild<QTreeWidget *>("outputRows");
+            auto *show = collection->findChild<QPushButton *>("showSnapshotEvidence");
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            const auto read = [&](QWidget *source, const char *action, bool same) {
+                source->findChild<QPushButton *>(action)->click();
+                QTRY_VERIFY(modal() && modal()->objectName() == "outputSnapshot");
+                auto *screen = modal()->findChild<QPlainTextEdit *>("snapshotScreen");
+                QTRY_VERIFY(screen->toPlainText().contains("ready-to-interrupt"));
+                QVERIFY(screen->isReadOnly());
+                QCOMPARE(screen->toPlainText().contains("later-frame"), !same);
+                QCOMPARE(screen->textCursor().selectedText(), same && !damaged ? QString("interrupt") : QString());
+                QCOMPARE(bool(modal()->findChild<QPushButton *>("snapshotPosition")), same && !damaged);
+                if (!same && !damaged) QVERIFY(modal()->findChild<QLabel *>("snapshotStatus")->text().contains("Different frame"));
+                if (same && !damaged && !capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".owner-position.png", "PNG"));
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_COMPARE(modal(), source);
+            };
+            auto *first = rows->topLevelItem(0), *later = rows->topLevelItem(1);
+            if (first->text(4) != saved) std::swap(first, later);
+            QCOMPARE(first->text(4), saved);
+            QCOMPARE(first->text(1).contains("Same frame"), !damaged);
+            QCOMPARE(later->text(1).contains("Different frame"), !damaged);
+            rows->setCurrentItem(later);
+            read(collection, "readOutput", false);
+            rows->setCurrentItem(first);
+            read(collection, "readOutput", true);
+            QVERIFY(local->text().contains("No snapshot selected"));
             QTRY_VERIFY(show && show->isEnabled());
             QTest::keyClick(show, Qt::Key_Space);
             QTRY_COMPARE(modal(), card);
@@ -27361,6 +27404,8 @@ private slots:
             QTRY_VERIFY(external->text().contains("Readable copy · Saved "));
             QVERIFY(!external->text().contains(path->text()) && !external->text().contains("ready-to-interrupt"));
             QVERIFY(!modal()->findChild<QPlainTextEdit *>("snapshotScreen"));
+            QCOMPARE(external->text().contains("Same frame"), !damaged);
+            read(modal(), "readCopy", true);
             QTest::keyClick(modal(), Qt::Key_Escape);
             QTRY_COMPARE(modal(), card);
             QCOMPARE(local->text(), selected);

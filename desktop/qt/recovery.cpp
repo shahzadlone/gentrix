@@ -31,6 +31,7 @@
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <optional>
 #include <utility>
 
 QString savedThrough(const QJsonObject &checkpoint)
@@ -153,12 +154,35 @@ static auto addPastChecks(QVBoxLayout *box, QPlainTextEdit *details, ButtonActiv
     };
 }
 
-static QWidget *textChecks(QDialog *card, ButtonActivation &activation, const QString &task,
-                           const QJsonObject &target, const OutputAnchor &anchor = {})
+// A new action or even a temporary cover retires the request before it
+// can open a private reader or ask the keyring to unlock the collection.
+class RecoveryChecks final : public ButtonActivation {
+public:
+    using ButtonActivation::ButtonActivation;
+
+    void cancel() override
+    {
+        ButtonActivation::cancel();
+        delete std::exchange(pending, nullptr);
+    }
+
+    QObject *pending = nullptr;
+};
+
+static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QString &task,
+                           const QJsonObject &target, std::optional<OutputAnchor> checkpoint = std::nullopt)
 {
     auto *group = new QWidget(card);
     auto *box = new QVBoxLayout(group);
     box->setContentsMargins(0, 0, 0, 0);
+    QLabel *notice = nullptr;
+    if (!checkpoint) {
+        notice = new QLabel("Saved position unavailable. You can still read this run’s saved text.");
+        notice->setObjectName("recoveryPositionNotice");
+        notice->setWordWrap(true);
+        notice->hide();
+        box->addWidget(notice);
+    }
     auto observation = [&](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
         auto *line = new QHBoxLayout;
         auto *last = new QLabel(initial);
@@ -170,8 +194,23 @@ static QWidget *textChecks(QDialog *card, ButtonActivation &activation, const QS
         button->setAutoDefault(false);
         line->addWidget(button);
         box->addLayout(line);
-        activation.bind(button, [card, last, task, target, anchor, inspect] {
-            inspect(card, task, target, anchor, [last](const QString &result) { last->setText(result); });
+        activation.bind(button, [card, last, task, target, checkpoint, inspect, notice, &activation] {
+            const auto open = [card, last, task, target, inspect](const OutputAnchor &anchor) {
+                inspect(card, task, target, anchor, [last](const QString &result) { last->setText(result); });
+            };
+            // An interrupted layout owns a frozen choice (including no mark).
+            // A live loss card instead checks the current device mark on demand.
+            if (checkpoint) return open(*checkpoint);
+            activation.pending = new QObject(&activation);
+            fetch(activation.pending, {"recovery-focus", "position", "task:" + task, "--target",
+                  QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact))},
+                  [card, open, notice, &activation](const QJsonObject &reply) {
+                std::exchange(activation.pending, nullptr)->deleteLater();
+                if (!card->isVisible() || QApplication::activeModalWidget() != card) return;
+                const auto point = reply["position"];
+                notice->setVisible(!point.isNull() && !point.isObject());
+                open(OutputAnchor::fromJson(point.toObject()));
+            });
         });
     };
     auto *local = new QPushButton("Saved text…");
@@ -205,7 +244,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     details->setAccessibleName("Last verified terminal evidence");
     const auto instance = ticket.target["instance"].toObject();
     box->addWidget(details, 1);
-    auto *activation = new ButtonActivation(dialog);
+    auto *activation = new RecoveryChecks(dialog);
     activation->setParent(dialog);
     const auto pastCheck = addPastChecks(box, details, *activation);
     auto *output = textChecks(dialog, *activation, ticket.task, ticket.target);
@@ -962,7 +1001,7 @@ private:
     const QString project, serial, saved;
     const bool fallback, earlier;
     const QJsonObject key, later, observed, loss;
-    ButtonActivation activation{this};
+    RecoveryChecks activation{this};
     QJsonObject checked, requests;
     QString root;
     QLabel *lookupNote = new QLabel;

@@ -982,7 +982,12 @@ x = bytearray(40 * 1024 * 1024)
     def test_lost_owner_card_keeps_only_checked_snapshot_metadata_separate_from_folder_identity(self):
         self.owner_card(True)
 
-    def owner_card(self, protected):
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE') and os.environ.get('GENTRIX_TEST_KEYRING'),
+                         'requires native Qt test binary and an isolated test keyring')
+    def test_lost_owner_can_still_read_encrypted_text_when_focus_is_damaged(self):
+        self.owner_card(True, damaged=True)
+
+    def owner_card(self, protected, damaged=False):
         folder = self.root / 'original location'
         folder.mkdir()
         pane = self.launch('--cwd', folder, '--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
@@ -1002,14 +1007,30 @@ x = bytearray(40 * 1024 * 1024)
             self.cli('wait-output', pane, '3', '--screen', 'ready-to-interrupt')
             plan = json.loads(self.cli('archive', 'review', *scope))
             saved = json.loads(self.cli('archive', 'save', *scope, data=plan['review'].encode()))['id']
+            row = plan['text']['screen'].split('\n').index('ready-to-interrupt')
+            point = dict(frame=plan['text']['cut']['frame'], start=[9, row], end=[18, row], top=0, left=0)
             plan = json.loads(self.cli('archive', 'export', 'review', saved, self.root))
             self.cli('archive', 'export', 'save', saved, self.root, data=plan['review'].encode())
+            self.cli('send', pane, data=b'later-frame\n')
+            self.cli('wait-output', pane, '3', '--screen', 'later-frame')
+            later = json.loads(self.cli('archive', 'review', *scope))
+            second = json.loads(self.cli('archive', 'save', *scope, data=later['review'].encode()))['id']
             self.env['GENTRIX_TEST_DIRECT'] = saved
+            if damaged:
+                self.env['GENTRIX_TEST_DAMAGED_FOCUS'] = '1'
         env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
         ui = sp.Popen([BIN / 'gentrix-qt-test', '--owner-loss', json.dumps(address), neighbor],
                       cwd=self.root, env=env, stdout=sp.PIPE)
         self.addCleanup(stop, ui)
         until(ui.stdout.fileno(), b'owner-visible')
+        if protected:
+            # The mark did not exist at startup. A live card needs the device's
+            # current choice, not whatever this window restored on first launch.
+            self.cli('recovery-focus', 'save', 'none', *scope, '--position', json.dumps(point))
+            focus = self.root / 'state/gentrix-desktop/recovery-focus'
+            if damaged:
+                focus.write_bytes(b'torn')
+            original = focus.read_bytes()
         folder.rename(self.root / 'moved')
         folder.mkdir()
         self.kill_unit('owner', address['target'], [owner])
@@ -1017,7 +1038,8 @@ x = bytearray(40 * 1024 * 1024)
         self.assertEqual(ui.returncode, 0, output.decode())
         self.assertEqual(list(folder.iterdir()), [])
         if protected:
-            self.assertEqual([e['id'] for e in json.loads(self.cli('archive', 'list'))['entries']], [saved])
+            self.assertCountEqual([e['id'] for e in json.loads(self.cli('archive', 'list'))['entries']], [saved, second])
+            self.assertEqual(focus.read_bytes(), original)
         survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
         self.assertEqual((other['pid'], other['target']), (survivor['pid'], survivor['target']))
 
