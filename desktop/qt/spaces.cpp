@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "local_field.h"
 #include "health.h"
 #include "host_shell.h"
 #include "layout_preview.h"
@@ -288,7 +289,7 @@ public:
                       [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
         resize(480, 320);
-        auto *name = new QLineEdit;
+        auto *name = new LocalField;
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
         fields->addWidget(note("Space name"));

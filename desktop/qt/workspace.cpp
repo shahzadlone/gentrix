@@ -13,6 +13,7 @@
 #include "guide.h"
 #include "health.h"
 #include "keys.h"
+#include "local_field.h"
 #include "method_scope.h"
 #include "palette.h"
 #include "pane_float.h"
@@ -213,7 +214,7 @@ private:
 
     const TabMark originalMark;
     const QString initialLive;
-    QLineEdit *field = new QLineEdit;
+    QLineEdit *field = new LocalField;
     QComboBox *icons = nullptr;
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
     QPushButton *save = buttons->button(QDialogButtonBox::Save), *cancel = buttons->button(QDialogButtonBox::Cancel);

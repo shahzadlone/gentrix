@@ -1,4 +1,5 @@
 #include "colors.h"
+#include "local_field.h"
 #include "temporary.h"
 #include "health.h"
 #include "park.h"
@@ -338,7 +339,7 @@ private:
     QString operation, result, submitted;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = note({});
-    QLineEdit *name = new QLineEdit;
+    QLineEdit *name = new LocalField;
     QPushButton *refresh = button("temporaryRefresh", "Refresh");
     QPushButton *limits = button("temporaryLimits", "Keeper limits…");
     QPushButton *join = button("temporaryJoin", {});

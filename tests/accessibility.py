@@ -712,8 +712,11 @@ def search_journey(screen, desk, bus, events, binary, source, locations, destina
     focus_window(screen, 'Search · Local')
     query = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
                      if n.name == 'Search local tasks and spaces' and n.focused), None), 'focused search field')
-    type_keys(screen, [*'twin'])
-    wait_for(lambda: 'Result 1 of 2' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'first preview')
+    type_keys(screen, [*'twin', 'Left', 'Left', 'Control_L+k'])
+    wait_for(lambda: read_node(bus, query).text == 'tw', 'field cut')
+    type_keys(screen, ['Control_L+y'])
+    wait_for(lambda: read_node(bus, query).text == 'twin' and 'Result 1 of 2' in
+             prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'restored query and first preview')
 
     def choose(key, position):
         cell = focused_cell(screen, bus, events, key, 'Twin')

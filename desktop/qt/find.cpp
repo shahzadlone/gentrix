@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "find.h"
 #include "history.h"
+#include "local_field.h"
 #include "paint.h"
 #include "rectangle.h"
 
@@ -53,7 +54,7 @@ FindBar::FindBar(QPlainTextEdit *screen, GxView *view, uint64_t frame, bool alte
     auto *line = new QHBoxLayout;
     line->setSpacing(6);
     box->addLayout(line);
-    query = new QLineEdit;
+    query = new LocalField;
     query->setObjectName("findQuery");
     query->setAccessibleName("Find in terminal output");
     query->setPlaceholderText("Find in output");

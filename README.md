@@ -212,6 +212,12 @@ In the appearance sample, choose **Cursor**, **Enter space**, **Park tab**, **Re
 
 Traces use geometry only, in a focused terminal with input control. They require a live report of canonical PTY echo (`viewport.echo`). They stay off in raw or no-echo modes, including many interactive editors and shells, and with older hosts. Selection, composition, program mouse tracking and focus loss clear them. The PTY report is a snapshot, not a way to identify passwords.
 
+### Edit names and queries
+
+In tab, pane, space and temporary shell names, Search, Actions, Settings filters, Shortcut help and terminal Find, **Backspace** and **Delete** remove a whole character, including its combining marks. Use the arrow keys to move and Ctrl+Left/Right to move by word.
+
+**Ctrl+U** cuts to the beginning, **Ctrl+K** to the end, **Ctrl+W** back one word and **Alt+D** forward one word. A selection takes priority. **Ctrl+Y** inserts the last cut in that field only. These cuts leave the clipboard alone. Hiding the field or leaving a private folder search discards the cut. Configured list keys take priority in their own filters. These editing keys don’t change how the terminal handles input.
+
 ### Use terminal shortcuts
 
 In the desktop workspace, press and release `Ctrl+Space` for the leader. The key table appears above the footer without taking focus. Press the leader again to send it literally to the focused writer. `Z` toggles zoom, `[` and `]` cycle panes, `=` balances the tab, `P` opens Search and `B` goes Back. Escape, a click, a focus change, composition or a 2.2-second timeout cancels the sequence. An unknown second key is not sent to the terminal.

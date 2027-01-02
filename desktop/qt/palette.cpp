@@ -1,6 +1,7 @@
 #include "palette.h"
 #include "fetch.h"
 #include "keys.h"
+#include "local_field.h"
 #include "shortcut_lookup.h"
 #include "filtered_tree.h"
 #include "announce.h"
@@ -296,7 +297,7 @@ private:
     QStringList &recent;
     SettingsRoute settings;
     ExplainRoute explain;
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     FilteredTree *rows = new FilteredTree;
     QLabel *detail = new QLabel;
     QLabel *note = new QLabel;

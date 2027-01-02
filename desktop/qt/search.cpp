@@ -15,6 +15,7 @@
 #include "recovery.h"
 #include "saved_output.h"
 #include "keys.h"
+#include "local_field.h"
 #include "visible_choice.h"
 #include "memory_strip.h"
 #include "visible_message.h"
@@ -904,6 +905,7 @@ public:
             const QSignalBlocker initializing(space);
             if (wasFolders) {
                 const QSignalBlocker editing(query);
+                query->forgetCut();
                 query->setText({});
                 blurredRange.reset();
             }
@@ -1994,7 +1996,7 @@ private:
     QString revision;
     QHash<QString, Destination *> tasks;
     QJsonObject snapshot;
-    QLineEdit *query = new QLineEdit;
+    LocalField *query = new LocalField;
     Destinations *rows = new Destinations;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *diagram = new QLabel;

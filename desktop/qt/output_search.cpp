@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
+#include "local_field.h"
 #include "palette.h"
 #include "visible_choice.h"
 #include "visible_message.h"
@@ -366,7 +367,7 @@ private:
     QComboBox *source = new QComboBox, *space = new QComboBox, *state = new QComboBox;
     QLabel *privacy = new QLabel;
     QCheckBox *recent = new QCheckBox("Include 64 recent rows");
-    QLineEdit *query = new QLineEdit;
+    QLineEdit *query = new LocalField;
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = new QLabel, *details = new QLabel;
     QPushButton *scan = new QPushButton("Scan"), *read = new QPushButton("Read match…"), *go = new QPushButton("Jump");

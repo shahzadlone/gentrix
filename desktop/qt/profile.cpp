@@ -9,6 +9,7 @@
 #include "profile_conflict.h"
 #include "profile_import.h"
 #include "keys.h"
+#include "local_field.h"
 #include "list_activation.h"
 #include "list_editor.h"
 #include "shortcuts.h"
@@ -1233,9 +1234,9 @@ private:
     ProfileDraft *source = new ProfileDraft;
     QPlainTextEdit *previous = new QPlainTextEdit, *readiness = new QPlainTextEdit;
     QTabWidget *tabs = new QTabWidget;
-    QLineEdit *search = new QLineEdit;
+    QLineEdit *search = new LocalField;
     FilteredTree *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
-    QLineEdit *shortcutSearch = new QLineEdit;
+    QLineEdit *shortcutSearch = new LocalField;
     ShortcutLookup shortcutLookup;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *probe = button("profileProbeKey", "Check a key…");
@@ -1250,7 +1251,7 @@ private:
     QLabel *shortcutInfo = label("shortcutInfo");
     FilteredTree *shortcuts = table("profileShortcuts", "Linux desktop shortcuts",
                                    {"Physical sequence", "Action", "Status", "Origin"});
-    QLineEdit *changeSearch = new QLineEdit;
+    QLineEdit *changeSearch = new LocalField;
     QLabel *changeCount = label("changeCount");
     QLabel *routeNote = label("routeScopeNote");
     FilteredTree *changes = table("profileChanges", "Reviewed changes", {"Key", "Kind", "Before", "After"});
@@ -1281,7 +1282,7 @@ void openShortcutHelp(QWidget *parent, const QJsonObject &keyboard, bool safeKey
     auto *probe = button("helpProbe", "Check a key…");
     bar->addWidget(probe);
     box->addLayout(bar);
-    auto *query = new QLineEdit;
+    auto *query = new LocalField;
     query->setObjectName("helpQuery");
     query->setAccessibleName("Filter active shortcuts");
     query->setPlaceholderText("Search by key, action or effect");
