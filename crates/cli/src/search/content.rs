@@ -248,6 +248,15 @@ fn first(grid: &Grid, history: &[HistoryRow], needle: &str) -> Option<(Point, Po
     None
 }
 
+// A refused observation is not a miss. Keep other panes' results only for
+// per-frame failures, never for a broken transport or a mismatched target.
+fn unavailable(reason: Refusal) -> bool {
+    matches!(
+        reason,
+        Refusal::Gap | Refusal::Busy | Refusal::Exhausted | Refusal::Offline
+    )
+}
+
 pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let scope = Scope::parse(args)?;
     let bytes = output::read_literal()?;
@@ -325,9 +334,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                             *unsupported += 1;
                             continue;
                         }
-                        Err(
-                            Refusal::Gap | Refusal::Busy | Refusal::Exhausted | Refusal::Offline,
-                        ) => {
+                        Err(reason) if unavailable(reason) => {
                             report.unavailable += 1;
                             continue;
                         }
@@ -355,12 +362,23 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                     history_gaps,
                     alternate_screens,
                 } => {
-                    let Some(grid) = view.as_mut().unwrap().viewport(target, None)? else {
-                        return Err(invalid());
+                    let grid = match view.as_mut().unwrap().viewport(target, None) {
+                        Ok(Some(grid)) => grid,
+                        Ok(None) => return Err(invalid()),
+                        Err(error)
+                            if error
+                                .get_ref()
+                                .and_then(|e| e.downcast_ref::<gentrix_client::Refused>())
+                                .is_some_and(|r| unavailable(r.0)) =>
+                        {
+                            report.unavailable += 1;
+                            continue;
+                        }
+                        Err(error) => return Err(error),
                     };
                     let (history, gap) = match output::recent(client, &grid, scope.recent) {
                         Ok(result) => result,
-                        Err(Refusal::Gap | Refusal::Busy | Refusal::Exhausted) => {
+                        Err(reason) if unavailable(reason) => {
                             report.unavailable += 1;
                             continue;
                         }

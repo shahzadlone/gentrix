@@ -483,6 +483,33 @@ time.sleep(15)
         self.kill_unit('owner', first['target'], [owner])
         return first, second
 
+    def test_output_search_counts_owner_loss_without_hiding_later_verified_frames(self):
+        script = r'printf "\033]133;A\007$ \033]133;B\007show-cut\n\033]133;C\007same-cut\n\033]133;D;0\007"; exec /bin/cat'
+        first = self.launch('--', '/bin/sh', '-c', script)
+        second = self.cli('open', '--', '/bin/sh', '-c', script)
+        for pane in (first, second):
+            self.cli('wait-output', pane, '3', '--screen', 'same-cut')
+        lost, live = (json.loads(self.cli('address', p)) for p in (first, second))
+        before = self.status(second)
+        layout = json.loads(self.cli('tabs'))['layout']
+        guard = ['--layout', layout['revision'], '--instance', layout['instance']['boot'], layout['instance']['keeper']]
+        def scan(*args, query=b'same-cut'):
+            data = json.loads(self.cli('search-output', *args, *guard, data=query))
+            self.assertFalse(data['limited'])
+            return (data['eligible'], data['scanned'], data['unavailable'], [hit['target'] for hit in data['results']])
+        self.assertEqual(scan(), (2, 2, 0, [lost['target'], live['target']]))
+        owner = json.loads(self.cli('memory', first))['managed']['ownerPid']
+        self.kill_unit('owner', lost['target'], [owner])
+        for args, text in (([], b'same-cut'), (['--recent', '64'], b'same-cut'),
+                           (['--command'], b'show-cut'), (['--output'], b'same-cut')):
+            self.assertEqual(scan(*args, query=text), (2, 1, 1, [live['target']]))
+            self.assertEqual(scan(*args, '--tab', lost['tab'], query=text), (1, 0, 1, []))
+            self.assertEqual(scan(*args, '--tab', live['tab'], query=text), (1, 1, 0, [live['target']]))
+        self.assertEqual(scan(query=b'absent'), (2, 1, 1, []))
+        survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
+        self.assertEqual((survivor['target'], survivor['grants']), (live['target'], before['grants']))
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+
     def test_blocked_scan_distinguishes_missing_owner_from_no_claim(self):
         group = self.cli('space-new', 'Separate')
         pane = self.launch('--', '/bin/sh', '-c', r"printf '\033]7501;state=blocked\007ready'; exec /bin/cat")
@@ -829,7 +856,8 @@ x = bytearray(40 * 1024 * 1024)
         origin = self.cli('open', '--', '/bin/cat')
         space = self.cli('space-new', 'Other')
         pane = self.launch('--space', space, '--purpose', 'Twin', '--', '/bin/cat')
-        sibling = self.cli('split', pane, 'right', '1', '--purpose', 'Twin', '--', '/bin/cat')
+        sibling = self.cli('split', pane, 'right', '1', '--purpose', 'Twin', '--', '/bin/sh', '-c', 'echo surviving-cut; exec /bin/cat')
+        self.cli('wait-output', sibling, '3', '--screen', 'surviving-cut')
         address, live = [json.loads(self.cli('address', p)) for p in (pane, sibling)]
         owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
         before = json.loads(self.cli('tabs'))['layout']

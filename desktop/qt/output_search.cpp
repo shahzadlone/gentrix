@@ -395,7 +395,9 @@ private:
                 if (!rows->currentItem()) select();
                 const auto issues = data["issues"].toArray();
                 if (!issues.isEmpty()) summary += "\n" + gentsRepair(issues.first().toString());
-            } else if (data["unavailable"].toInt()) summary += " · Some frames unavailable";
+            } else if (const int lost = data["unavailable"].toInt()) {
+                summary += QString(" · %1 %2 unavailable").arg(lost).arg(lost == 1 ? "frame" : "frames");
+            }
             if (const int missing = data[kind == "output" ? "missingOutputs" : "missingCommands"].toInt())
                 summary += QString(" · %1 without a complete mark").arg(missing);
             if (const int unsupported = data[kind == "output" ? "unsupportedOutputs" : "unsupportedCommands"].toInt())
