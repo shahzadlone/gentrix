@@ -4984,7 +4984,8 @@ private:
             notice->setText(QString("Private storage blocked (%1) · No saved launches. %2 After repair restart the node, not the keeper.")
                                 .arg(fault, storageAdvice(data["storageStage"].toString())));
         } else if (skipped) {
-            notice->setText("First shell skipped · Nothing started. Review Settings → Workspace.");
+            notice->setText(data["invalidShell"].toBool() ? "First shell skipped · SHELL must be an absolute UTF-8 program path. Nothing started." :
+                            "First shell skipped · Nothing started. Review Settings → Workspace.");
         } else if (!focus.isEmpty() && !data.contains("interrupted")) {
             const auto state = focus["state"].toString();
             const auto progress = focus["outputSinceSave"];

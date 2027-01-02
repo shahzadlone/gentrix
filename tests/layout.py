@@ -30,6 +30,53 @@ class Layout(LocalDesk):
     def tabs(self, name='tabs'):
         return json.loads(self.cli(name))['layout']['tabs']
 
+    def test_only_an_unset_shell_uses_the_default_and_explicit_argv_remains_literal(self):
+        for invalid in ('', 'bin/sh', b'/bin/\xff'):
+            self.env['SHELL'] = invalid
+            self.cli('open', failure='absolute UTF-8')
+            blocked = json.loads(self.cli('desk', '--workspace-ui', '--remember'))
+            self.assertTrue(blocked['initialBlocked'] and blocked['invalidShell'])
+            self.assertNotIn('allocation', blocked)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        actual = self.cli('open', '--', '/usr/bin/printf', '%s', 'literal; $HOME *')
+        self.cli('wait', actual, '3')
+        self.assertEqual(self.cli('capture', actual), 'literal; $HOME *')
+        live = self.cli('open', '--', '/bin/cat')
+        target = self.status(live)['target']
+        owner = target['instance']
+        space = json.loads(self.cli('address', live))['space']
+        folder = ('--cwd', self.root)
+        def check():
+            return json.loads(self.cli('directory-review', space, *folder))
+        for program, status in ((b'/bin/\xff', 'invalid'), (self.root / 'missing', 'missing'),
+                                (self.root, 'notExecutable')):
+            self.env['SHELL'] = program
+            view = json.loads(self.cli('desk', *folder))['directory']
+            self.assertEqual(view['matches'], [target])
+            self.assertEqual(view['shell']['status'], status)
+            self.assertIsNone(view['review'])
+            self.assertIsNone(check()['review'])
+        del self.env['SHELL']
+        plan = check()
+        self.assertEqual((plan['program'], plan['shell']['source']), ('/bin/sh', 'default'))
+        self.assertIs(plan['shell']['loginRequested'], False)
+        self.env['SHELL'] = '/bin/sh'
+        scope = ('allocate', owner['boot'], owner['keeper'], space, plan['layout'], *folder, '--review')
+        self.cli(*scope, plan['review'], failure='Review again')
+        program = self.root / 'my shell'
+        program.write_text('#!/bin/sh\necho should-not-run > ran\n')
+        self.env['SHELL'] = program
+        program.chmod(0o600)
+        self.assertEqual(check()['shell']['status'], 'notExecutable')
+        program.chmod(0o700)
+        executable = check()
+        self.assertEqual(executable['shell']['status'], 'executable')
+        program.unlink()
+        self.cli(*scope, executable['review'], failure='Review again')
+        self.assertFalse((self.root / 'ran').exists())
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+
     def test_inherit_verified_process_folder_and_never_fall_back(self):
         space = self.cli('space-new', 'Working')
         root = self.root / 'actual cwd'

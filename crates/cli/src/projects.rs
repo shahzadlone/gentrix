@@ -161,7 +161,7 @@ pub fn open(client: &mut Client, id: &str, space: &str, options: &[String]) -> i
     let launch = Launch {
         operation,
         instance: client.instance(),
-        program: shell(),
+        program: shell()?,
         args: Vec::new(),
         purpose: None,
         cwd: project.root.clone(),

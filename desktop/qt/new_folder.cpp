@@ -190,6 +190,11 @@ private:
             if (issued != generation || !isVisible()) return;
             review->setEnabled(true);
             const auto token = data["review"].toString();
+            const auto mode = hostShellMode(data);
+            if (data["shell"].isObject() && mode.isEmpty()) {
+                details->setPlainText(hostShellIssue(data) + "\nCheck SHELL and review again. Nothing started.");
+                return;
+            }
             const auto leader = data["leader"].toObject();
             const bool current = inherit->isChecked();
             if (!project.isEmpty() && (!limits->limited() || data["project"] != project || (!root.isEmpty() && data["cwd"] != root))) {
@@ -203,7 +208,7 @@ private:
             if ((project.isEmpty() && data.contains("project")) || token.size() != 64 || data["instance"] != owner ||
                 data["layout"] != revision || data["space"] != space ||
                 (placement.isEmpty() ? data.contains("placement") : data["placement"] != expected) ||
-                !data["cwd"].toString().startsWith('/') || data["program"].toString().isEmpty() ||
+                !data["cwd"].toString().startsWith('/') || mode.isEmpty() ||
                 (current ? leader["task"] != origin.task || leader["target"] != origin.target || leader["tab"] != origin.tab ||
                     leader["tabRevision"] != origin.revision : !data["leader"].isNull())) {
                 details->setPlainText("Cannot verify this directory on the original desk. Check the pane and Host settings, choose an accessible folder or refresh the desk. Nothing started.");
@@ -215,7 +220,7 @@ private:
             };
             QString text;
             if (limits->limited()) text = managedBudgetText(data["budget"].toObject()) + '\n';
-            text += "Folder: " + quote(data["cwd"]) + "\nShell: " + quote(data["program"]) +
+            text += "Folder: " + quote(data["cwd"]) + "\nShell: " + quote(data["program"]) + " · " + mode +
                 "\nSpace: " + quote(data["spaceName"]) + " · " + space;
             if (current)
                 text += "\nOriginal process: PID " + QString::number(leader["pid"].toInteger()) + "\nPane: " + origin.pane() + "\nTask: " + origin.task;

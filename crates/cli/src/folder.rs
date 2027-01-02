@@ -224,13 +224,20 @@ impl Folder {
         launch.cwd.clone_from(&self.root);
     }
 
-    fn token(&self, layout: &Layout, space: SpaceId, program: &str) -> io::Result<String> {
+    fn token(
+        &self,
+        layout: &Layout,
+        space: SpaceId,
+        program: &str,
+        shell: &Value,
+    ) -> io::Result<String> {
         let intent = (
             "gentrix.v1.shell.directory",
             layout.instance,
             space,
             layout.revision,
             program,
+            shell,
             &self.source,
             &self.root,
             self.identity,
@@ -256,7 +263,8 @@ impl Folder {
         program: &str,
         token: &str,
     ) -> io::Result<()> {
-        if self.token(layout, space, program)? != token {
+        let info = shell_preview(Some(program));
+        if info["status"] != "executable" || self.token(layout, space, program, &info)? != token {
             return Err(io::Error::other(
                 "Starting folder, program or desk changed. Review again.",
             ));
@@ -265,7 +273,8 @@ impl Folder {
     }
 
     pub fn offer(&self, client: &mut Client, layout: &Layout, writable: bool) -> io::Result<Value> {
-        let program = shell();
+        let program = shell().ok();
+        let info = shell_preview(program.as_deref());
         let mut matches = Vec::new();
         let mut unknown = 0;
         if !layout.tabs.is_empty() {
@@ -301,11 +310,16 @@ impl Folder {
                 }
             }
         }
-        let available = writable && config::check_host(false).is_ok();
+        let review = program
+            .as_deref()
+            .filter(|_| {
+                writable && info["status"] == "executable" && config::check_host(false).is_ok()
+            })
+            .map(|path| self.token(layout, layout.space, path, &info))
+            .transpose()?;
         Ok(json!({
-            "source":self.source, "cwd":self.root, "program":program,
-            "matches":matches, "unknown":unknown,
-            "review":available.then(|| self.token(layout, layout.space, &program)).transpose()?,
+            "source":self.source, "cwd":self.root, "program":program, "shell":info,
+            "matches":matches, "unknown":unknown, "review":review,
         }))
     }
 }
@@ -365,11 +379,16 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
         .ok_or_else(|| io::Error::other("Unknown destination space"))?
         .1;
     let directory = Folder::proposal(client, &layout, space, source)?;
-    let program = shell();
-    let review = directory.token(&layout, space, &program)?;
+    let program = shell().ok();
+    let info = shell_preview(program.as_deref());
+    let review = program
+        .as_deref()
+        .filter(|_| info["status"] == "executable")
+        .map(|path| directory.token(&layout, space, path, &info))
+        .transpose()?;
     let mut preview = json!({
         "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
-        "cwd":directory.root, "program":program, "leader":directory.leader, "review":review,
+        "cwd":directory.root, "program":program, "shell":info, "leader":directory.leader, "review":review,
     });
     if let Some(placement) = directory.placement {
         preview["placement"] = json!(placement);

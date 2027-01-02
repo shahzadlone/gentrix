@@ -46,10 +46,16 @@ fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
                 plan["environment"] = settings["environment"].clone();
             }
             if mode == NewSpace::Shell {
-                let shell = tabs::home_shell(instance, Client::operation_id()?)?;
-                plan["program"] = json!(shell.program);
-                plan["cwd"] = json!(shell.cwd);
-                launch = Some(shell);
+                let program = shell().ok();
+                plan["shell"] = shell_preview(program.as_deref());
+                plan["program"] = json!(program);
+                if plan["shell"]["status"] == "executable" {
+                    let shell = tabs::home_shell(instance, Client::operation_id()?)?;
+                    plan["cwd"] = json!(shell.cwd);
+                    launch = Some(shell);
+                } else {
+                    plan["mode"] = json!(NewSpace::Unavailable);
+                }
             }
         }
     }

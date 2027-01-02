@@ -1259,6 +1259,10 @@ For **Split**, select a side or **Window**, then **Open here… → Terminal →
 
 The current folder comes from the original process, not a foreground child, terminal title or escape sequence. It is checked again on confirmation. If the pane moved, exited or changed directory, review again. A changed folder never falls back to Home.
 
+Folder and new-space reviews identify the Host program and its source. Gentrix requests no login flag or extra arguments. Only an **unset** `SHELL` selects `/bin/sh`. An empty, relative or non-UTF-8 override never selects a substitute. An explicit command after `--` keeps its own program and arguments. The check tests whether the file is executable, not whether an interpreter or startup script will succeed. No program runs during review.
+
+For `directory-review`, check `shell.status` and use only a non-null `review`. An invalid or unavailable shell still allows inspection of matching live panes. For `space-plan`, a failed shell check offers an empty space instead; review that choice before creating it. A changed choice invalidates the previous token.
+
 In either folder review, **Limit memory for this shell and its children** opts into a separate terminal owner and a capped workload. Enter the reclaim threshold, hard memory limit and swap limit in whole MiB. Reclaim must be positive and below the hard limit. Zero swap disables swap for this workload. Exceeding a limit can end work. The review shows requested limits; the keeper must verify them before starting the shell. This requires user systemd and cgroup v2. Failure never starts an ordinary shell instead.
 
 For the CLI, use `gentrix directory-review SPACE --from task:ID --target JSON` with the exact address from `gentrix address PANE`, or `gentrix directory-review SPACE --cwd PATH`. Use the returned instance, space and layout revision with `gentrix allocate BOOT KEEPER SPACE LAYOUT_REV` followed by the same folder arguments and `--review TOKEN`. Directory review also accepts a trailing `--instance BOOT KEEPER`. For an interrupted request, Operations needs the reviewed folder, not a fresh lookup of the process.

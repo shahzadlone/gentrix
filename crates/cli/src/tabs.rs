@@ -136,7 +136,7 @@ pub(super) fn home_shell(instance: Instance, operation: OperationId) -> io::Resu
     Ok(Launch {
         operation,
         instance,
-        program: shell(),
+        program: shell()?,
         cwd: env::var("HOME").map_err(|_| io::Error::other("set HOME"))?,
         args: Vec::new(),
         purpose: None,
@@ -171,18 +171,24 @@ fn initialize(
     directory: Option<&folder::Folder>,
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
-    if let Err(reason) = config::check_host(true) {
-        if !matches!(presentation, config::Presentation::Workspace) {
-            return Err(reason);
-        }
-        // No request or reminder exists. Leave Settings and the local
-        // launcher reachable, but never auto-retry when the user repairs it.
-        let mut data = report(client, Listing::Existing(directory), presentation)?;
-        data["initialBlocked"] = true.into();
-        return Ok(data);
-    }
     let id = Client::operation_id()?;
-    let mut launch = home_shell(client.instance(), id)?;
+    let mut launch = match config::check_host(true).and_then(|()| home_shell(client.instance(), id))
+    {
+        Ok(launch) => launch,
+        Err(reason) => {
+            if !matches!(presentation, config::Presentation::Workspace) {
+                return Err(reason);
+            }
+            // No request or reminder exists. Leave Settings and the local
+            // launcher reachable, but never auto-retry when the user repairs it.
+            let mut data = report(client, Listing::Existing(directory), presentation)?;
+            data["initialBlocked"] = true.into();
+            if shell().is_err() {
+                data["invalidShell"] = true.into();
+            }
+            return Ok(data);
+        }
+    };
     if let Some(folder) = directory {
         folder.apply(&mut launch);
     }

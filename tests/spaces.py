@@ -106,12 +106,38 @@ class Spaces(LocalDesk):
         self.cli('desk')
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
         self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['id'], tab['id'])
-        self.env['SHELL'] = '/missing-shell'
+        # An executable file can still fail at exec time. Space creation
+        # remains independent of the unconfirmed shell.
+        launcher = self.root / 'broken-interpreter'
+        launcher.write_text('#!/missing-interpreter\n')
+        launcher.chmod(0o700)
+        self.env['SHELL'] = str(launcher)
         broken = ('space-new', '--review', plan()['review'], 'Partial')
         self.assertEqual(self.cli(*broken, failure='Shell not confirmed'), '')
         self.cli(*broken, failure='Conflict')
         self.assertEqual([s['name'] for s in self.layout()['spaces']], ['Reviewed', 'Manual', 'Partial'])
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
+    def test_missing_host_program_requires_a_new_empty_space_review_without_dispatch(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        shell = json.loads(self.cli('space-plan'))
+        self.assertEqual(shell['shell'], dict(source='SHELL', loginRequested=False, environment='Host', status='executable'))
+        self.env['SHELL'] = str(self.root / 'missing shell')
+        request = ('space-new', '--announce', '--review')
+        refused = json.loads(self.cli(*request, shell['review'], '--remember', 'Cold', failure='settings changed'))
+        plan = refused['plan']
+        self.assertEqual((plan['mode'], plan['shell']['status'], plan['program']), ('unavailable', 'missing', self.env['SHELL']))
+        self.assertNotIn('spaces', self.layout())
+        self.env['SHELL'] = '/bin/sh'
+        self.cli(*request, plan['review'], '--remember', 'Cold', failure='settings changed')
+        self.env['SHELL'] = plan['program']
+        result = json.loads(self.cli(*request, plan['review'], '--remember', 'Cold'))
+        self.assertNotIn('startupOperation', result)
+        self.assertEqual(self.layout()['spaces'], [dict(name='Cold', id=result['space'])])
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
 
     def test_unavailable_startup_never_substitutes_a_shell(self):
         profile = self.root / '.config/gentrix/gentrix.toml'

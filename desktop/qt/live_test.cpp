@@ -32163,10 +32163,15 @@ private slots:
             QVERIFY(bar->value() > before);
         }
         const auto last = policy->document()->lastBlock();
-        QVERIFY(last.text().startsWith("Directory: "));
-        QVERIFY(policy->viewport()->rect().contains(policy->cursorRect(QTextCursor(last))));
+        QVERIFY(last.text().contains(longPath));
+        QVERIFY(policy->toPlainText().contains("Creates an empty space without a substitute"));
+        auto tail = QTextCursor(last);
+        tail.movePosition(QTextCursor::EndOfBlock);
+        QVERIFY(policy->viewport()->rect().contains(policy->cursorRect(tail)));
         QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_VERIFY(confirm->isEnabled() && policy->toPlainText().contains("Program: /bin/sh"));
+        QVERIFY(policy->toPlainText().contains("From SHELL · No login flag"));
+        QVERIFY(policy->toPlainText().contains("Directory: " + QDir::homePath()));
         QVERIFY(status->text().contains("settings changed"));
         auto *name = dialog->findChild<QLineEdit *>("spaceName");
         QCOMPARE(name->text(), "Build");
@@ -33497,12 +33502,19 @@ private slots:
             QTest::keyClick(review, Qt::Key_Space);
             QTRY_VERIFY(create->isEnabled());
             QVERIFY(details->isReadOnly() && details->toPlainText().contains(panes[2]));
+            QVERIFY(details->toPlainText().contains("From SHELL · No login flag"));
             if (cancel) {
                 QTest::mousePress(create, Qt::LeftButton);
                 auto *edit = project ? swap : path;
                 edit->clear();
                 QVERIFY(!create->isEnabled() && !details->toPlainText().contains(panes[2]));
                 edit->setText(project ? QString("0") : panes[2]);
+                const auto shell = qgetenv("SHELL");
+                qputenv("SHELL", "/missing-host-shell");
+                review->click();
+                QTRY_VERIFY(details->toPlainText().contains("Host shell missing: /missing-host-shell"));
+                QVERIFY(!create->isEnabled());
+                qputenv("SHELL", shell);
                 review->click();
                 QTRY_VERIFY(create->isEnabled());
                 QTest::mouseRelease(create, Qt::LeftButton);

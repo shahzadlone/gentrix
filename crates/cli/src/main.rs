@@ -329,8 +329,40 @@ fn pane_id(client: &mut Client, value: &str) -> io::Result<PaneId> {
     }
 }
 
-fn shell() -> String {
-    env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into())
+fn shell() -> io::Result<String> {
+    match env::var("SHELL") {
+        Ok(path) if path.starts_with('/') => Ok(path),
+        Err(env::VarError::NotPresent) => Ok("/bin/sh".into()),
+        _ => Err(io::Error::other(
+            "SHELL must be an absolute UTF-8 program path. No substitute shell requested.",
+        )),
+    }
+}
+
+// A local preflight, not proof that exec will succeed. In particular, do
+// not execute a script to test its interpreter or read its startup files.
+fn shell_preview(program: Option<&str>) -> serde_json::Value {
+    let status = match program {
+        None => "invalid",
+        Some(path) => match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => {
+                let path = std::ffi::CString::new(path).expect("environment values contain no NUL");
+                // SAFETY: the path is terminated and remains live through access.
+                if unsafe { libc::access(path.as_ptr(), libc::X_OK) } == 0 {
+                    "executable"
+                } else {
+                    "notExecutable"
+                }
+            }
+            Ok(_) => "notExecutable",
+            Err(e) if e.kind() == io::ErrorKind::NotFound => "missing",
+            Err(_) => "unavailable",
+        },
+    };
+    serde_json::json!({
+        "source": if env::var_os("SHELL").is_some() { "SHELL" } else { "default" },
+        "status": status, "loginRequested": false, "environment": "Host",
+    })
 }
 
 #[derive(Default)]
@@ -402,7 +434,7 @@ fn launch(
         None => env::current_dir()?,
     };
     let (program, args) = match args {
-        [] if !explicit => (shell(), Vec::new()),
+        [] if !explicit => (shell()?, Vec::new()),
         [sep, bin, args @ ..] if sep == "--" => (bin.clone(), args.to_vec()),
         _ => return Err(invalid()),
     };

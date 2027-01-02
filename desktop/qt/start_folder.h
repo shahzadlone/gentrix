@@ -1,6 +1,7 @@
 #pragma once
 
 #include "colors.h"
+#include "host_shell.h"
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -94,11 +95,14 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     auto *selection = label({});
     selection->setObjectName("folderSelection");
     selection->setVisible(found);
-    const bool allowed = folder["review"].toString().size() == 64;
+    const auto mode = hostShellMode(folder);
+    const bool allowed = !mode.isEmpty() && folder["review"].toString().size() == 64;
     if (allowed) {
         const auto quoted = QJsonDocument(QJsonArray{folder["program"]}).toJson(QJsonDocument::Compact);
-        label("New shell · Host / Home space · " + QString::fromUtf8(quoted.mid(1, quoted.size() - 2)) +
-              "\nStarts in the folder above. Does not adopt a project or run project setup.");
+        label("New shell · Host / Home space · " + visibleMessage(QString::fromUtf8(quoted.mid(1, quoted.size() - 2))) +
+              "\n" + mode + "\nStarts in the folder above. Does not adopt a project or run project setup.");
+    } else if (mode.isEmpty()) {
+        label(hostShellIssue(folder) + "\nNo substitute shell will be started.");
     } else {
         label("New shell unavailable. Check storage, recovery and the Host setting before starting another shell.");
     }

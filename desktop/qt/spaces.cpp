@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "health.h"
+#include "host_shell.h"
 #include "layout_preview.h"
 #include "launch_progress.h"
 #include "announce.h"
@@ -297,7 +298,7 @@ public:
         policy->setAccessibleName("Startup plan");
         policy->setReadOnly(true);
         policy->setTabChangesFocus(true);
-        policy->setMinimumHeight(3 * policy->fontMetrics().lineSpacing() + 24);
+        policy->setMinimumHeight(4 * policy->fontMetrics().lineSpacing() + 24);
         fields->addWidget(policy, 1);
         const auto validate = [this, name] {
             static const QRegularExpression controls("\\p{Cc}");
@@ -314,9 +315,11 @@ public:
             review.clear();
             mode = data["mode"].toString();
             QString description;
-            if (mode == "shell" && !data["program"].toString().isEmpty() && !data["cwd"].toString().isEmpty())
-                description = "Opens one Plain shell on Host.\nProgram: " + visibleMessage(data["program"].toString())
-                            + "\nDirectory: " + visibleMessage(data["cwd"].toString());
+            if (mode == "shell" && !hostShellMode(data).isEmpty() && data["cwd"].toString().startsWith('/'))
+                description = "Opens one Plain shell on Host.\nProgram: " + visibleMessage(data["program"].toString()).replace('\n', "\\n")
+                            + "\n" + hostShellMode(data) + "\nDirectory: " + visibleMessage(data["cwd"].toString()).replace('\n', "\\n");
+            else if (mode == "unavailable" && data["shell"].isObject())
+                description = "Creates an empty space without a substitute.\n" + hostShellIssue(data);
             else if (mode == "empty")
                 description = "Creates an empty space on this machine.";
             else if (mode == "unavailable")
