@@ -15,12 +15,18 @@
 
 class KeptFiles;
 
+struct FileBrowseScope {
+    QString root;
+    bool hidden = false;
+};
+
 struct PrivateFileView {
     QString source, origin;
     QStringList guard;
     QString project;
     QJsonObject selection;
     KeptFiles *kept;
+    FileBrowseScope scope;
 };
 
 // The inspector rebuilds its tree on every refresh. Explicitly kept reads
@@ -69,9 +75,9 @@ public:
 
     void offer(QDialog *preview, QPushButton *keep, QPushButton *compare, QLabel *state, const QStringList &guard,
                const QString &id, const QJsonObject &selection, const QString &source,
-               const QString &content, const QString &identity, const QString &digest)
+               const QString &content, const QString &identity, const QString &digest, const FileBrowseScope &scope)
     {
-        offerView(preview, keep, state, guard, id, selection, source, {}, [=, this] {
+        offerView(preview, keep, state, guard, id, selection, source, scope, {}, [=, this] {
             compare->show();
             compare->setEnabled(!identity.isEmpty() && !digest.isEmpty());
             compare->setToolTip(compare->isEnabled() ? "Check the current path before reading the reviewed disk version"
@@ -84,13 +90,15 @@ public:
 
     void offerProjection(QDialog *view, QPushButton *keep, QLabel *state, const PrivateFileView &file, const QString &format)
     {
-        offerView(view, keep, state, file.guard, file.project, file.selection, file.source, format, {});
+        offerView(view, keep, state, file.guard, file.project, file.selection, file.source, file.scope, format, {});
     }
 
 private:
+    void addBrowser(QDialog *preview, const QStringList &guard, const QString &id, const FileBrowseScope &scope);
+
     void offerView(QDialog *preview, QPushButton *keep, QLabel *state, const QStringList &guard,
                    const QString &id, const QJsonObject &selection, const QString &source,
-                   const QString &format, const std::function<void()> &enableComparison)
+                   const FileBrowseScope &scope, const QString &format, const std::function<void()> &enableComparison)
     {
         const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id},
                               {"selection", selection}, {"format", format}};
@@ -131,6 +139,7 @@ private:
             state->setText(labelState + "The file may have changed.");
             state->show();
             if (enableComparison) enableComparison();
+            addBrowser(preview, guard, id, scope);
             keep->setObjectName("checkFileVersion");
             keep->setText("Check version");
             keep->setToolTip("Check the original project, path and file metadata without reading the contents");

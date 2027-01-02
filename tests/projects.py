@@ -928,6 +928,8 @@ class Projects(LocalDesk):
         hits = {base64.b64decode(row['key']['path']): row for row in page['matches']}
         prefix = os.fsencode(sub.name) + b'/'
         self.assertEqual(set(hits), {prefix + b'match.bin', prefix + b'match.txt', prefix + raw})
+        self.assertEqual(hits[prefix + b'match.bin']['size'], str(len(b'not in metadata\0')))
+        self.assertEqual(hits[prefix + raw]['size'], '8')
         self.assertEqual(read(hits[prefix + raw]['key'])['content'], 'raw name')
         self.assertEqual(lookup(r'\x80\n')['matches'], [hits[prefix + raw]])
         self.assertEqual(lookup('RÉSUMÉ/Match.t')['matches'], [hits[prefix + b'match.txt']])

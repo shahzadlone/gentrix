@@ -1,4 +1,6 @@
 #include "file_opener.h"
+#include "file_lookup.h"
+#include <QShortcut>
 #include "list_activation.h"
 #include "project_preview.h"
 
@@ -30,7 +32,7 @@ template<ProjectPreview::Display format>
 void preview(QWidget *owner, const PrivateFileView &file, int size)
 {
     new ProjectPreview(owner, file.guard, file.project, {}, file.source, file.selection,
-                       ProjectPreview::File, {}, file.kept, nullptr, format, size);
+                       ProjectPreview::File, {}, file.kept, nullptr, format, size, file.scope);
 }
 
 template<char delimiter>
@@ -58,8 +60,8 @@ bool available(int index, quint64 bytes)
 
 class OpenWith final : public QDialog {
 public:
-    OpenWith(QTreeWidget *tree, const PrivateFileView &file, quint64 size, const QByteArray &type, int current,
-             bool room, std::function<void(int, bool)> commit) : QDialog(tree)
+    OpenWith(QWidget *owner, const PrivateFileView &file, quint64 size, const QByteArray &type, int current,
+             bool room, std::function<void(int, bool)> commit, bool onceOnly = false) : QDialog(owner)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("fileOpenWith");
@@ -84,10 +86,11 @@ public:
         effect->setObjectName("viewerAccess");
         auto *scope = new QLabel;
         scope->setObjectName("viewerScope");
-        if (type.isEmpty()) scope->setText("Open once only. No ordinary file extension to remember.");
+        if (onceOnly) scope->setText("Open once in a separate view. Files, kept snapshots and defaults do not change.");
+        else if (type.isEmpty()) scope->setText("Open once only. No ordinary file extension to remember.");
         else scope->setText(QString("Enter on .%1 files · %2 · This saved project in this window only. Selection previews and kept views do not change.")
                             .arg(QString::fromLatin1(type), viewers[current].name));
-        if (!room) scope->setText(scope->text() + " The 64-type limit is full. Reset another type first.");
+        if (!room && !type.isEmpty()) scope->setText(scope->text() + " The 64-type limit is full. Reset another type first.");
         for (auto *label : {effect, scope}) {
             label->setTextFormat(Qt::PlainText);
             label->setWordWrap(true);
@@ -102,6 +105,10 @@ public:
         save->setObjectName("setViewerDefault");
         reset->setObjectName("resetViewerDefault");
         reset->setEnabled(current != 0);
+        if (onceOnly) {
+            reset->hide();
+            save->hide();
+        }
         for (auto *button : {reset, cancel, once, save}) {
             button->setAutoDefault(false);
             bar->addWidget(button);
@@ -118,8 +125,6 @@ public:
         connect(choice, &QComboBox::currentIndexChanged, this, update);
         update(current);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        connect(tree, &QTreeWidget::itemSelectionChanged, this, &QDialog::reject);
-        connect(tree, &QTreeWidget::currentItemChanged, this, &QDialog::reject);
         const auto accept = [this, commit = std::move(commit)](int selected, bool remember) {
             if (acceptLayer(this)) commit(selected, remember);
         };
@@ -171,5 +176,41 @@ void FileOpeners::open(QTreeWidget *tree, const PrivateFileView &file, quint64 s
         viewers[index].open(tree, file, index ? int(size) : 0);
     };
     if (!choose && available(current, size)) launch(current, false);
-    else new OpenWith(tree, file, size, type, current, current || choices.size() < 64, launch);
+    else {
+        auto *dialog = new OpenWith(tree, file, size, type, current, current || choices.size() < 64, launch);
+        QObject::connect(tree, &QTreeWidget::itemSelectionChanged, dialog, &QDialog::reject);
+        QObject::connect(tree, &QTreeWidget::currentItemChanged, dialog, &QDialog::reject);
+    }
+}
+
+void KeptFiles::addBrowser(QDialog *preview, const QStringList &guard, const QString &id, const FileBrowseScope &scope)
+{
+    auto *row = new QHBoxLayout;
+    auto *browse = new QPushButton("Browse project…");
+    browse->setObjectName("browseKeptProject");
+    browse->setAutoDefault(false);
+    browse->setToolTip("Find another file in this snapshot’s original project · Ctrl+O");
+    row->addWidget(browse);
+    auto *note = new QLabel("Open another file without moving the Files selection.");
+    note->setWordWrap(true);
+    row->addWidget(note, 1);
+    static_cast<QVBoxLayout *>(preview->layout())->insertLayout(0, row);
+    auto *shortcut = new QShortcut(QKeySequence::Open, preview, [browse] { browse->click(); });
+    shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+    shortcut->setAutoRepeat(false);
+    connect(browse, &QPushButton::clicked, preview, [=, this] {
+        if (QApplication::activeModalWidget()) return;
+        auto *lookup = new FileLookup(preview, guard, id, scope.root, scope.hidden, FileLookup::Browse);
+        connect(lookup, &QDialog::accepted, preview, [=, this] {
+            if (QApplication::activeModalWidget() || lookup->chosen.isEmpty() || !preview->isVisible()) return;
+            const auto source = visibleMessage(scope.root) + "\nFile: " + lookup->display;
+            const auto origin = source + "\nVersion: " + lookup->chosen["version"].toString();
+            const PrivateFileView file{source, origin, guard, id, lookup->chosen, this, scope};
+            const auto size = lookup->bytes;
+            new OpenWith(preview, file, size, {}, 0, false, [preview, file, size](int index, bool) {
+                viewers[index].open(preview, file, index ? int(size) : 0);
+            }, true);
+        });
+        lookup->open();
+    });
 }

@@ -14,19 +14,20 @@
 #include <QVBoxLayout>
 #include <utility>
 
-// The dialog belongs to one Files view. Discard its request on any change of
-// binding. A hit identifies a file version, never a path parsed from text.
+// Bound to one Files tree or kept snapshot. A hit identifies a file
+// version, never a path parsed from a label or the active pane.
 class FileLookup final : public QDialog {
 public:
-    FileLookup(QWidget *parent, const QStringList &guard, const QString &id, const QString &root, bool hidden)
+    enum Use { Reveal, Browse };
+    FileLookup(QWidget *parent, const QStringList &guard, const QString &id, const QString &root, bool hidden, Use use)
         : QDialog(parent)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("fileLookup");
-        setWindowTitle("Files · Find a file");
+        setWindowTitle(use == Reveal ? "Files · Find a file" : "Kept snapshot · Browse original project");
         resize(690, 490);
         auto *box = new QVBoxLayout(this);
-        auto *scope = new QLabel("Local · " + root + (hidden ? "\nHidden names included · .git excluded" : "\nHidden names and .git excluded"));
+        auto *scope = new QLabel("Local · " + visibleMessage(root) + (hidden ? "\nHidden names included · .git excluded" : "\nHidden names and .git excluded"));
         scope->setWordWrap(true);
         scope->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
         scope->setTextFormat(Qt::PlainText);
@@ -62,6 +63,7 @@ public:
         auto *actions = new QHBoxLayout;
         auto *cancel = new QPushButton("Cancel");
         reveal->setObjectName("locateFile");
+        if (use == Browse) reveal->setText("Open with…");
         reveal->setEnabled(false);
         actions->addStretch();
         actions->addWidget(cancel);
@@ -91,7 +93,7 @@ public:
             fetch(request, QStringList{"files-find", id} + guard, [=, this](const QJsonObject &data) {
                 std::exchange(request, nullptr)->deleteLater();
                 find->setEnabled(true);
-                if (data["project"] != id || visibleMessage(data["root"].toString()) != root || data["hidden"] != hidden ||
+                if (data["project"] != id || data["root"] != root || data["hidden"] != hidden ||
                     !data["matches"].isArray() || !data["limited"].isBool() || data["skipped"].toInt(-1) < 0) {
                     const auto why = data["refused"].toString();
                     status->setText(why == "denied" ? "Access denied. Check the project folder permissions."
@@ -105,6 +107,7 @@ public:
                     const auto key = match["key"].toObject();
                     auto *row = new QTreeWidgetItem(rows, {visibleMessage(match["display"].toString())});
                     row->setData(0, Qt::UserRole, key);
+                    row->setData(0, Qt::UserRole + 1, match["size"].toString());
                 }
                 const int skipped = data["skipped"].toInt();
                 QString summary = matches.size() == 1 ? "1 file found" : QString("%1 files found").arg(matches.size());
@@ -118,14 +121,18 @@ public:
                 status->setText(summary);
             }, QJsonDocument(input).toJson(QJsonDocument::Compact));
         });
-        const auto select = [this, path] {
+        const auto select = [this, path, use] {
             activation.cancel();
             auto *item = rows->currentItem();
             const auto key = item && item->isSelected() ? item->data(0, Qt::UserRole).toJsonObject() : QJsonObject{};
             if (chosen == key) return;
             chosen = key;
-            path->setPlainText(chosen.isEmpty() ? QString{} : item->text(0));
-            reveal->setEnabled(!chosen.isEmpty());
+            display = chosen.isEmpty() ? QString{} : item->text(0);
+            path->setPlainText(display);
+            bool sized = false;
+            bytes = chosen.isEmpty() ? 0 : item->data(0, Qt::UserRole + 1).toString().toULongLong(&sized);
+            reveal->setEnabled(!chosen.isEmpty() && (use == Reveal || sized));
+            if (use == Browse && !sized && !chosen.isEmpty()) path->appendPlainText("File size unavailable. Check the local reader version.");
         };
         connect(rows, &QTreeWidget::itemSelectionChanged, this, select);
         connect(rows, &QTreeWidget::currentItemChanged, this, select);
@@ -137,6 +144,8 @@ public:
     }
 
     QJsonObject chosen;
+    QString display;
+    quint64 bytes = 0;
 
 private:
     bool eventFilter(QObject *object, QEvent *event) override

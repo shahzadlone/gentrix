@@ -202,7 +202,7 @@ private:
 
     void lookup()
     {
-        auto *dialog = new FileLookup(this, guard, id, root, hidden);
+        auto *dialog = new FileLookup(this, guard, id, rawRoot, hidden, FileLookup::Reveal);
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
             // The tree stays intact through cancellation. Only replace it
             // once the user chooses an exact result and no page owns a row.
@@ -333,7 +333,8 @@ private:
         auto *item = tree->currentItem();
         if (!item || !item->isSelected() || !snapshot.text || !open->isEnabled() ||
             item->data(0, Qt::UserRole).toJsonObject()["key"].toObject() != previewKey) return;
-        new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), previewKey, ProjectPreview::File, {}, kept, &snapshot);
+        new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), previewKey, ProjectPreview::File,
+                           {}, kept, &snapshot, ProjectPreview::Raw, 0, {rawRoot, hidden});
         if (!peek->isChecked()) clearPreview();
     }
 
@@ -383,7 +384,7 @@ private:
             const auto key = row["key"].toObject();
             const auto source = root + "\nFile: " + path(item);
             const auto origin = source + "\nVersion: " + key["version"].toString();
-            saved.openers.open(tree, {source, origin, guard, id, key, kept}, row["size"].toString().toULongLong(),
+            saved.openers.open(tree, {source, origin, guard, id, key, kept, {rawRoot, hidden}}, row["size"].toString().toULongLong(),
                                chooseViewer, [this] { selection(); });
         }
     }

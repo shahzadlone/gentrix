@@ -4824,6 +4824,7 @@ with open('typed', 'wb', buffering=0) as out:
             root.mkdir()
             (root / 'list.data').write_text(f'1,{name}\n2,second')
             (root / 'other.DATA').write_text('a,b\nc,d')
+            (root / '.other.private').write_text('hidden')
             (root / 'large.data').write_bytes(bytes((8 << 20) + 1))
             (root / 'README').write_text('# Read only\n')
             (root / 'broken.json').write_text('{]')

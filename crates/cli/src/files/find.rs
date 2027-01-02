@@ -23,6 +23,7 @@ struct Search {
 struct Hit {
     display: String,
     key: Key,
+    size: Revision,
 }
 
 #[derive(Serialize)]
@@ -127,6 +128,7 @@ impl Scan<'_> {
         self.results.matches.push(Hit {
             display,
             key: Key { path, version },
+            size: Revision(meta.len()),
         });
         Ok(())
     }

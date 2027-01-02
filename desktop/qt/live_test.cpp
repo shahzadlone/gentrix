@@ -32907,6 +32907,37 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
     }
 
+    static void browseFromSnapshot(QWidget *view, const QString &query, const QString &expected)
+    {
+        view->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(view));
+        auto *browse = view->findChild<QPushButton *>("browseKeptProject");
+        QVERIFY(browse && browse->isVisible() && browse->isEnabled());
+        if (query == "other") {
+            auto *grid = view->findChild<QTableView *>("tableCells");
+            QVERIFY(grid);
+            grid->setFocus();
+            QTRY_VERIFY(grid->hasFocus());
+            QTest::keyClick(grid, Qt::Key_O, Qt::ControlModifier);
+        } else QTest::mouseClick(browse, Qt::LeftButton);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileLookup");
+        auto *term = modal()->findChild<QLineEdit *>("fileQuery");
+        QTRY_VERIFY(term->hasFocus());
+        QTest::keyClicks(term, query);
+        QTest::keyClick(term, Qt::Key_Return);
+        auto *results = modal()->findChild<QTreeWidget *>("fileMatches");
+        QTRY_VERIFY(results->hasFocus() && results->currentItem());
+        QCOMPARE(results->topLevelItemCount(), 1);
+        QCOMPARE(results->currentItem()->text(0), expected);
+        QTest::keyClick(results, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileOpenWith");
+        QTRY_VERIFY(modal()->findChild<QComboBox *>("fileViewer")->hasFocus());
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("openWithSource")->toPlainText().contains("north\nFile: " + expected));
+        QVERIFY(!modal()->findChild<QPushButton *>("setViewerDefault")->isVisible());
+        QVERIFY(!modal()->findChild<QPushButton *>("resetViewerDefault")->isVisible());
+    }
+
     void fileOpenWith()
     {
         auto desk = makeDesk({}, false);
@@ -32946,6 +32977,7 @@ private slots:
             resume();
         };
         const auto chooser = [&] {
+            QTRY_VERIFY(tree->hasFocus());
             QTest::keyClick(tree, Qt::Key_Return, Qt::ControlModifier);
             QTRY_VERIFY(modal() && modal()->objectName() == "fileOpenWith");
             QTRY_VERIFY(modal()->findChild<QComboBox *>("fileViewer")->hasFocus());
@@ -33066,20 +33098,54 @@ private slots:
         peek->click();
         desk->findChild<QCheckBox *>("filesHidden")->click();
         tree = desk->findChild<QTreeWidget *>("filesTree");
-        QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() == 7);
+        QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() == 8);
         pick("list.data");
         QVERIFY(desk->findChild<QPushButton *>("filesOpen")->text().contains("CSV"));
         if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".viewer-default.png", "PNG"));
+        QPointer<QWidget> second;
         for (int index : {1, 0}) {
             tab(index)->click();
             QTRY_VERIFY(tab(index)->isChecked());
             QTRY_VERIFY(desk->findChild<QPlainTextEdit *>("filesLocation") &&
                         desk->findChild<QPlainTextEdit *>("filesLocation")->toPlainText().contains(index ? "south" : "north"));
             tree = desk->findChild<QTreeWidget *>("filesTree");
-            QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() == 7);
+            QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() ==
+                        (desk->findChild<QCheckBox *>("filesHidden")->isChecked() ? 8 : 7));
             pick("list.data");
             open = desk->findChild<QPushButton *>("filesOpen");
             QVERIFY(open->text().contains(index ? "Raw text" : "CSV"));
+            if (index == 1) {
+                const int sibling = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+                QFile record;
+                QVERIFY(sibling >= 0 && record.open(sibling, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+                QVERIFY(inotify_add_watch(sibling, "north/other.DATA", IN_ACCESS | IN_OPEN) >= 0);
+                QVERIFY(inotify_add_watch(sibling, "south/other.DATA", IN_ACCESS | IN_OPEN) >= 0);
+                browseFromSnapshot(kept, "other", "other.DATA");
+                if (QTest::currentTestFailed()) return;
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_VERIFY(!modal());
+                QCOMPARE(::read(sibling, &event, sizeof(event)), -1);
+                QCOMPARE(errno, EAGAIN);
+                browseFromSnapshot(kept, "other", "other.DATA");
+                if (QTest::currentTestFailed()) return;
+                auto *once = modal()->findChild<QPushButton *>("openViewerOnce");
+                once->click();
+                QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+                second = modal();
+                auto *text = second->findChild<QPlainTextEdit *>("fileText");
+                QTRY_COMPARE(text->toPlainText(), "a,b\nc,d");
+                second->findChild<QPushButton *>("keepFile")->click();
+                QTRY_VERIFY(!modal() && second && second->isVisible() && !second->isModal());
+                // Let the window manager finish mapping the newly independent
+                // viewer before requesting a switch back to the desk.
+                second->activateWindow();
+                QTRY_COMPARE(QApplication::activeWindow(), second.data());
+                QVERIFY(!kept->isAncestorOf(second));
+                QCOMPARE(tree->currentItem()->text(0), "list.data");
+                QCOMPARE(grid->currentIndex().data().toString(), "north");
+                if (!capture.isEmpty()) QVERIFY(kept->grab().save(capture + ".kept-browse.png", "PNG"));
+                resume();
+            }
         }
         while (::read(fd, &event, sizeof(event)) > 0) {}
         chooser();
@@ -33097,6 +33163,21 @@ private slots:
         kept->close();
         files->click();
         QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("echo stay-local"));
+        QVERIFY(second && second->isVisible());
+        browseFromSnapshot(second, "broken", "broken.json");
+        if (QTest::currentTestFailed()) return;
+        QFile change("north/broken.json");
+        QVERIFY(change.open(QIODevice::WriteOnly) && change.write("replacement") == 11);
+        change.close();
+        modal()->findChild<QPushButton *>("openViewerOnce")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+        QTRY_VERIFY(modal()->findChild<QLabel *>("filePreviewState")->text().contains("changed"));
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("fileText")->toPlainText().isEmpty());
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        QVERIFY(!files->isChecked() && second->isVisible());
+        QCOMPARE(second->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "a,b\nc,d");
+        second->close();
     }
 
     void archiveInspection()

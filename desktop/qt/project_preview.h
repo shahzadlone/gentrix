@@ -70,7 +70,7 @@ public:
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
                    const QString &source, const QJsonObject &selection, Source type, const QString &mode = {},
                    KeptFiles *kept = nullptr, const Snapshot *verified = nullptr,
-                   Display initial = Raw, int byteSize = 0) : QDialog(parent)
+                   Display initial = Raw, int byteSize = 0, const FileBrowseScope &scope = {}) : QDialog(parent)
     {
         const bool working = type != Stored;
         const bool file = type == File;
@@ -179,7 +179,7 @@ public:
                 archive->installEventFilter(search);
                 bar->insertWidget(bar->indexOf(find), archive);
                 connect(archive, &QPushButton::clicked, this, [=, this] {
-                    openPrivateArchive(this, {source, origin->text(), guard, id, selection, kept});
+                    openPrivateArchive(this, {source, origin->text(), guard, id, selection, kept, scope});
                 });
                 auto *photo = new QPushButton("Read JPEG photo…");
                 photo->setObjectName("previewPhoto");
@@ -188,7 +188,7 @@ public:
                 photo->installEventFilter(search);
                 bar->insertWidget(bar->indexOf(find), photo);
                 connect(photo, &QPushButton::clicked, this, [=, this, size = snapshot.largeSize ? snapshot.largeSize : snapshot.binarySize] {
-                    openPrivatePhoto(this, {source, origin->text(), guard, id, selection, kept}, size);
+                    openPrivatePhoto(this, {source, origin->text(), guard, id, selection, kept, scope}, size);
                 });
             }
             if (snapshot.largeSize || (mode != "120000" && snapshot.text && !snapshot.text->isEmpty())) {
@@ -203,7 +203,7 @@ public:
                     table->installEventFilter(search);
                     bar->insertWidget(bar->indexOf(find), table);
                     connect(table, &QPushButton::clicked, this, [=, this, text = snapshot.text, size = snapshot.largeSize] {
-                        openPrivateTable(this, {source, origin->text(), guard, id, selection, kept}, separator, text, size);
+                        openPrivateTable(this, {source, origin->text(), guard, id, selection, kept, scope}, separator, text, size);
                     });
                 }
             }
@@ -220,7 +220,7 @@ public:
             const auto text = visibleMessage(*snapshot.text);
             body->setPlainText(text);
             if (kept) kept->offer(this, keep, compare, state, guard, id, selection, source,
-                                  *snapshot.text, snapshot.identity, snapshot.digest);
+                                  *snapshot.text, snapshot.identity, snapshot.digest, scope);
             find->setEnabled(!text.isEmpty());
             if (mode != "120000" && !text.isEmpty()) {
                 format->show();
