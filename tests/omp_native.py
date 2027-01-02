@@ -44,13 +44,27 @@ class NativeHistory(HistoryDesk):
 ''')
         self.model = start_model(self, MODEL)
 
-    def record(self, session, prompt):
+    def record(self, session, prompt, *, desktop=False):
         # No profile, checkout, bus, CLI settings or account inherited from the caller.
-        pane = self.cli('open', '--cwd', self.root, '--', OMP, '--print', '--offline', '--untrusted-project',
-                        '--cwd', self.project, '--session-dir', self.sessions, '--session-id', session,
-                        '--no-tools', '--no-extensions', '--no-skills', '--no-rules', '--no-context-files',
-                        '--no-title', '--no-lsp', '--approval-mode', 'always-ask', '--model', 'private-local/local',
-                        '--system-prompt', 'Give a one-word answer.', '--max-time', '20', prompt)
+        args = ['--print', '--offline', '--untrusted-project', '--cwd', str(self.project),
+                '--session-dir', str(self.sessions), '--session-id', session, '--no-tools', '--no-extensions',
+                '--no-skills', '--no-rules', '--no-context-files', '--no-title', '--no-lsp', '--approval-mode',
+                'always-ask', '--model', 'private-local/local', '--system-prompt', 'Give a one-word answer.',
+                '--max-time', '20', prompt]
+        if desktop:
+            origin = self.cli('open', '--', '/bin/cat')
+            tools = self.root / 'agent tools'
+            tools.mkdir(mode=0o700)
+            program = tools / 'omp'
+            program.symlink_to(OMP)
+            env = dict(self.env, PATH=str(tools), QT_QPA_PLATFORM='offscreen')
+            sp.run([self.bin / 'gentrix-qt-test', '--agent-omp', origin, program, json.dumps(args)],
+                   cwd=self.root, env=env, check=True, timeout=35)
+            pane, = [job['target']['pane'] for job in json.loads(self.cli('list')) if job['target']['pane'] != origin]
+            self.assertEqual(self.cli('capture', origin), 'untouched')
+            self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        else:
+            pane = self.cli('open', '--cwd', self.root, '--', OMP, *args)
         address = json.loads(self.cli('address', pane))
         scope = dict(task=address['task'], target=address['target'])
         result = sp.run([self.bin / 'gentrix', 'wait', pane, '30'], cwd=self.root, env=self.env, capture_output=True,
@@ -69,6 +83,16 @@ class NativeHistory(HistoryDesk):
         answers = [item for item in page['items'] if item['kind'] == 'assistant']
         self.assertTrue(answers and answers[-1]['text'].strip())
         return scope, path, page
+
+    def test_start_agent_reviews_and_opens_one_real_offline_conversation(self):
+        scope, path, page = self.record('019ddfca-7231-7002-9cc1-98541fdd58c3', 'What color is snow?', desktop=True)
+        self.assertEqual(set(self.sessions.glob('*.jsonl')), {path})
+        self.assertIsNone(self.omp('linked', scope)['link'])
+        # OMP may append non-message records after the final answer.
+        answer = next(item['text'] for item in reversed(page['items']) if item['kind'] == 'assistant')
+        terminal = self.cli('capture', scope['target']['pane'])
+        self.assertIn(' '.join(answer.split()), ' '.join(terminal.split()))
+        self.assertEqual(json.loads(self.cli('reminders')), dict(reminders=[]))
 
     def test_two_real_conversations_in_one_folder_keep_separate_ends_offline(self):
         older = self.record('019ddfca-7110-7001-9cc1-98541fdd58c2', 'What color is grass?')

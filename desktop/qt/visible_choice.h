@@ -6,6 +6,29 @@
 #include <QLabel>
 #include <QScrollBar>
 
+// List focus only. Text fields keep digits, and confirmation still needs a
+// fresh gesture. In particular, a held digit cannot follow a new filter.
+template<class Lookup>
+bool previewDigit(QEvent *event, QTreeWidget *rows, ButtonActivation &activation, QLabel *hint, Lookup at)
+{
+    if (event->type() != QEvent::ShortcutOverride && event->type() != QEvent::KeyPress) return false;
+    const auto &key = *static_cast<QKeyEvent *>(event);
+    if ((key.modifiers() & ~Qt::KeypadModifier) || layoutCommit(key) ||
+        key.key() < Qt::Key_1 || key.key() > Qt::Key_9) return false;
+    event->accept();
+    if (event->type() == QEvent::ShortcutOverride || key.isAutoRepeat()) return true;
+    activation.cancel();
+    const int slot = key.key() - Qt::Key_1;
+    auto *target = at(slot);
+    rows->setCurrentItem(target, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+    if (target) rows->scrollToItem(target);
+    else {
+        hint->setText(QString("No choice at %1 · Select a row").arg(slot + 1));
+        announce(hint, hint->text());
+    }
+    return true;
+}
+
 // Keep the scope, verification result and any outstanding receipt visible
 // when revealing a choice. This hint belongs to one reading position only.
 template<class Rows> QLabel *choiceHint(Rows *rows)

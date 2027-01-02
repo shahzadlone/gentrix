@@ -3117,13 +3117,16 @@ private:
         terminals.detail = "Start a new Host shell or review a program and its arguments. No existing input is copied.";
         terminals.choices.append({"Project shell…", "Choose a saved project or review a new root before opening a Host shell.",
                                   "Open Projects…", [this, current] { if (current()) projects->click(); }});
-        terminals.choices.append({"Run program…", "Choose a Host executable. Review the folder and literal arguments before opening one terminal tab.",
-                                  "Choose program…", [this, layout, space, current] {
+        const auto program = [this, layout, space, current](AgentChoices *agents) {
             if (!current()) return;
             chooseProgram(pages->window(), layout, space, [this, current](QString operation, QString review, QByteArray body) {
                 if (current()) allocate({"--program", operation, "--review", review}, {}, body);
-            });
-        }});
+            }, agents);
+        };
+        terminals.choices.append({"Run program…", "Choose a Host executable. Review the folder and literal arguments before opening one terminal tab.",
+                                  "Choose program…", [program] { program(nullptr); }});
+        ToolGroup agents{"Start agent…", "Check local agent commands. Review the program and arguments before opening a terminal. No automatic sign-in or session resume.",
+                         {}, [this, program] { program(&agentChoices); }};
         ToolGroup places{"Places", "Organize the local workspace or inspect checkouts. Nothing starts on selection.", {}};
         places.choices.append({"New space…", "Review a new space on this machine. Enter it or create in the background.",
                                "Review space…", [this, current] {
@@ -3154,7 +3157,8 @@ private:
                                      &ticket, linkedPreview(current), referenceLog());
         }});
         chooseTool(pages->window(), "New tab", "Host · " + QSysInfo::machineHostName() + " / " +
-                   rows.value(space)->data(Qt::UserRole + 1).toString(), {std::move(terminals), std::move(places), std::move(views)},
+                   rows.value(space)->data(Qt::UserRole + 1).toString(),
+                   {std::move(terminals), std::move(places), std::move(agents), std::move(views)},
                    fence.keys->listKeys("palette"));
     }
 
@@ -5944,6 +5948,7 @@ private:
     QPushButton *restoreKeys;
     GuideBar *guide = nullptr;
     QStringList recentCommands;
+    AgentChoices agentChoices;
     QList<Visit> recent;
     bool presenting = false;
     QJsonObject prior;

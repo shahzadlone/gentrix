@@ -17,7 +17,7 @@ namespace {
 class Choice final : public QTreeWidgetItem {
 public:
     Choice(QTreeWidget *rows, const ToolGroup &group, const ToolChoice *tool)
-        : QTreeWidgetItem(rows, {tool ? tool->name : group.name + "  ›"}), group(group), tool(tool),
+        : QTreeWidgetItem(rows, {tool ? tool->name : group.open ? group.name : group.name + "  ›"}), group(group), tool(tool),
           search(group.name + " " + (tool ? tool->name + " " + tool->detail : group.detail))
     {
         setToolTip(0, tool ? tool->detail : group.detail);
@@ -110,8 +110,8 @@ public:
                 announce(section, row->text(0) + " · " + section->text());
                 return;
             }
-            if (!row->tool) return enter(&row->group);
-            const auto run = row->tool->choose;
+            if (!row->tool && !row->group.open) return enter(&row->group);
+            const auto run = row->tool ? row->tool->choose : row->group.open;
             if (acceptLayer(this, stage)) run();
         });
         installListKeys(query, rows, keys);
@@ -129,24 +129,7 @@ private:
         if (object == query && event->type() == QEvent::FocusIn) blurredRange.reset();
         if (activation.filter(object, event)) return true;
         if (object == rows && !activation.composing() &&
-            (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
-            const auto &key = *static_cast<QKeyEvent *>(event);
-            if (!(key.modifiers() & ~Qt::KeypadModifier) && !layoutCommit(key) &&
-                key.key() >= Qt::Key_1 && key.key() <= Qt::Key_9) {
-                event->accept();
-                if (event->type() == QEvent::ShortcutOverride || key.isAutoRepeat()) return true;
-                activation.cancel();
-                const int slot = key.key() - Qt::Key_1;
-                auto *target = numbered[slot];
-                rows->setCurrentItem(target, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
-                if (target) rows->scrollToItem(target);
-                else {
-                    section->setText(QString("No choice at %1 · Select a row").arg(slot + 1));
-                    announce(section, section->text());
-                }
-                return true;
-            }
-        }
+            previewDigit(event, rows, activation, section, [this](int slot) { return numbered[slot]; })) return true;
         if (event->type() == QEvent::KeyPress && activation.composing() &&
             static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) return true;
         return false;

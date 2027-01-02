@@ -12890,6 +12890,140 @@ private slots:
         QTRY_VERIFY(QFileInfo::exists("proof"));
     }
 
+    void agentChoices()
+    {
+        const bool native = panes.first() == "--agent-omp";
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "untouched");
+        QTRY_COMPARE(origin->document()->firstBlock().text(), "untouched");
+        QWidget *dialog = nullptr;
+        QTreeWidget *rows = nullptr;
+        QPushButton *use = nullptr;
+        QPlainTextEdit *details = nullptr;
+        const auto open = [&] {
+            QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+            QVERIFY(modal() && modal()->objectName() == "toolPicker");
+            pickTool("start agent", "Start agent");
+            dialog = modal();
+            QVERIFY(dialog && dialog->windowTitle().contains("Start agent"));
+            rows = dialog->findChild<QTreeWidget *>("programList");
+            use = dialog->findChild<QPushButton *>("useProgram");
+            details = dialog->findChild<QPlainTextEdit *>("programDetail");
+            QVERIFY(rows && use && !use->isEnabled() && details);
+        };
+        const auto preview = [&](int number) {
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key(Qt::Key_0 + number));
+            QCOMPARE(rows->currentItem(), rows->topLevelItem(number - 1));
+            QCOMPARE(rows->currentItem()->text(3), QString::number(number));
+            QCOMPARE(modal(), dialog);
+        };
+        open();
+        QTRY_VERIFY(rows->isEnabled() && rows->topLevelItemCount() > 1);
+        auto *omp = rows->findItems("OMP", Qt::MatchExactly).value(0);
+        QVERIFY(omp && omp->text(1) == "Executable" && omp->text(2) == "Terminal only");
+        preview(rows->indexOfTopLevelItem(omp) + 1);
+        QVERIFY(details->toPlainText().contains(panes[2]) && details->toPlainText().contains("no adapter inferred"));
+        if (native) {
+            QTest::mouseClick(use, Qt::LeftButton);
+            auto *form = modal();
+            QVERIFY(form && form->objectName() == "programTab");
+            auto *args = form->findChild<QPlainTextEdit *>("programArguments");
+            auto *review = form->findChild<QPushButton *>("programReview");
+            auto *launch = form->findChild<QPushButton *>("programOpen");
+            args->setPlainText(panes[3]);
+            QTest::mouseClick(review, Qt::LeftButton);
+            QTRY_VERIFY2_WITH_TIMEOUT(launch->isEnabled(), qPrintable(form->findChild<QLabel *>("programTabStatus")->text()), 10000);
+            auto *reviewed = form->findChild<QPlainTextEdit *>("programDetails");
+            QVERIFY(reviewed->toPlainText().contains(panes[2]) && reviewed->toPlainText().contains("--offline"));
+            QTest::mouseClick(launch, Qt::LeftButton);
+            QTRY_VERIFY(!modal());
+            QTRY_VERIFY_WITH_TIMEOUT(desk->findChild<QStackedWidget *>()->count() == 2, 10000);
+            QTRY_VERIFY(!holdClient(qApp, "reminders"));
+            return;
+        }
+        QCOMPARE(rows->indexOfTopLevelItem(omp), 0);
+        auto *pi = rows->findItems("Pi", Qt::MatchExactly).value(0);
+        QVERIFY(pi && rows->indexOfTopLevelItem(pi) == 1);
+        QCOMPARE(rows->findItems("Gents", Qt::MatchExactly).first()->text(1), "Not executable");
+        QCOMPARE(rows->findItems("Codex", Qt::MatchExactly).first()->text(1), "Could not check");
+        auto *missing = rows->findItems("OpenCode", Qt::MatchExactly).first();
+        QCOMPARE(missing->text(1), "Not found");
+        preview(rows->indexOfTopLevelItem(missing) + 1);
+        QVERIFY(!use->isEnabled());
+        QTest::keyClick(rows, Qt::Key_9);
+        QVERIFY(!rows->currentItem() && !use->isEnabled());
+        preview(2);
+        QVERIFY(use->isEnabled() && details->toPlainText().contains("Alternatives: 1"));
+        QVERIFY(spokenRow(rows, 1, rows->topLevelItemCount()).contains("Preview with 2"));
+        QTest::mouseClick(use, Qt::LeftButton);
+        QVERIFY(modal() && modal()->objectName() == "programTab");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QCOMPARE(modal(), dialog);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QVERIFY(QFile::remove(panes[3]));
+        open();
+        QCOMPARE(rows->topLevelItemCount(), 1);
+        QVERIFY(!rows->isEnabled() && rows->topLevelItem(0)->text(0) == "Pi · Recent");
+        QCOMPARE(rows->topLevelItem(0)->text(1), "Checking…");
+        QVERIFY(!rows->topLevelItem(0)->data(0, Qt::UserRole).isValid());
+        auto *lost = holdClient(qApp, "programs");
+        QVERIFY(lost);
+        lost->closeReadChannel(QProcess::StandardOutput);
+        QTRY_COMPARE(rows->topLevelItem(0)->text(1), "Could not check");
+        QVERIFY(!use->isEnabled() && details->toPlainText().isEmpty());
+        auto *refresh = dialog->findChild<QPushButton *>("programRefresh");
+        QTest::mouseClick(refresh, Qt::LeftButton);
+        QTRY_VERIFY(rows->isEnabled() && rows->topLevelItemCount() > 1);
+        preview(1);
+        QCOMPARE(rows->currentItem()->text(0), "Pi · Recent");
+        QVERIFY(details->toPlainText().contains(panes[4]) && !details->toPlainText().contains(panes[3]));
+        QTest::mousePress(use, Qt::LeftButton);
+        QVERIFY(QFile::remove(panes[4]));
+        refresh->click();
+        QVERIFY(!rows->isEnabled() && !use->isEnabled());
+        QTRY_VERIFY(rows->isEnabled());
+        preview(1);
+        QTest::mouseRelease(use, Qt::LeftButton);
+        QCOMPARE(modal(), dialog);
+        QCOMPARE(rows->currentItem()->text(0), "Pi · Recent");
+        QCOMPARE(rows->currentItem()->text(1), "Not found");
+        QVERIFY(!use->isEnabled() && !details->toPlainText().contains(panes[4]));
+        preview(2);
+        QCOMPARE(rows->currentItem()->text(0), "OMP");
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".agent-choices.png", "PNG"));
+        auto *command = dialog->findChild<QLineEdit *>("programCommand");
+        command->setFocus();
+        QTest::keyClicks(command, "tool2");
+        QCOMPARE(command->text(), "tool2");
+        QTest::keyClick(command, Qt::Key_Return);
+        QTRY_VERIFY(use->isEnabled() && rows->topLevelItemCount() == 1);
+        QCOMPARE(rows->currentItem()->text(0), "tool2");
+        QTest::mouseClick(use, Qt::LeftButton);
+        QVERIFY(modal() && modal()->objectName() == "programTab");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        open();
+        QVERIFY(rows->topLevelItemCount() == 1 && rows->topLevelItem(0)->text(0) == "Pi · Recent");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QCOMPARE(origin->document()->firstBlock().text(), "untouched");
+    }
+
     void programTab()
     {
         auto desk = makeDesk({}, false);
@@ -41269,12 +41403,12 @@ private slots:
         QTest::keyClick(rows, Qt::Key_2);
         QTest::keyRelease(rows, Qt::Key_Return);
         QVERIFY(rows->currentItem()->text(0).contains("Places") && !back->isVisible());
-        QVERIFY(spokenRow(rows, 1, 3).contains("Preview with 2"));
+        QVERIFY(spokenRow(rows, 1, 4).contains("Preview with 2"));
         QTest::keyClick(rows, Qt::Key_9);
         QVERIFY(!go->isEnabled() && !rows->currentItem());
         QTest::keyClick(rows, Qt::Key_Return);
         QCOMPARE(QApplication::activeModalWidget(), picker);
-        QTest::keyClick(rows, Qt::Key_3);
+        QTest::keyClick(rows, Qt::Key_4);
         QVERIFY(rows->currentItem()->text(0).contains("Task views"));
         query->setText("new space");
         QVERIFY(rows->currentItem() && rows->currentItem()->text(0) == "New space…");
@@ -41411,7 +41545,7 @@ private slots:
         QVERIFY(rows->hasFocus() && rows->accessibleName() == "Task views");
         QTest::keyClick(rows, Qt::Key_Escape);
         QVERIFY(rows->hasFocus() && rows->currentItem() == last && rows->accessibleName() == "All tools");
-        QVERIFY(spokenRow(rows, 2, 3).contains("without creating a tab"));
+        QVERIFY(spokenRow(rows, 3, 4).contains("without creating a tab"));
         pickTool("program exits", "Activity");
         auto *activity = QApplication::activeModalWidget();
         QVERIFY(activity && activity->objectName() == "taskActivity");
@@ -46274,6 +46408,9 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-move")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
+    if ((test.panes.size() == 5 && test.panes.first() == "--agent-choices") ||
+        (test.panes.size() == 4 && test.panes.first() == "--agent-omp"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "agentChoices"});
     if (test.panes.size() == 4 && test.panes.first() == "--program-tab")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programTab"});
     if (test.panes.size() == 5 && (test.panes.first() == "--manage-program-presets" || test.panes.first() == "--run-program-preset"))

@@ -3688,6 +3688,29 @@ read draft'''
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
         self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
 
+    def test_agent_choices_recheck_recent_paths_and_keep_numbers_without_launching(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        first = self.root / 'first tools'
+        other = self.root / 'other tools'
+        for folder in first, other:
+            folder.mkdir(mode=0o700)
+            (folder / 'pi').symlink_to('/bin/cat')
+        # A command name is not agent identity. None of these choices should run.
+        (first / 'omp').symlink_to('/bin/cat')
+        (first / 'tool2').symlink_to('/bin/cat')
+        (first / 'gents').touch(mode=0o600)
+        (first / 'codex').symlink_to('codex')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', PATH=os.pathsep.join(map(str, (first, other))))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        before = json.loads(self.cli('tabs'))['layout']
+        sp.run([self.bin / 'gentrix-qt-test', '--agent-choices', pane, first / 'omp', first / 'pi', other / 'pi'],
+               env=env, cwd=self.root, check=True, timeout=25)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.cli('capture', pane), 'untouched')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(json.loads(self.cli('reminders')), dict(reminders=[]))
+
     def test_run_program_tab_requires_fresh_review_and_preserves_literal_arguments_and_draft(self):
         pane = self.cli('open', '--', '/bin/cat')
         original = self.status(pane)

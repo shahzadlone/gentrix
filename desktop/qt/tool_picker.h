@@ -15,6 +15,7 @@ struct ToolChoice {
 struct ToolGroup {
     QString name, detail;
     QList<ToolChoice> choices;
+    std::function<void()> open = {};
 };
 
 ToolGroup terminalTools(const QString &project, bool hasPane, std::function<void()> plain,

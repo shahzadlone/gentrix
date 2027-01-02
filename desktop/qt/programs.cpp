@@ -140,6 +140,7 @@ using StartProgram = std::function<void(QString, QString, QByteArray)>;
 struct Destination {
     QString space, revision;
     StartProgram start;
+    AgentChoices *agents = nullptr;
 };
 
 class ProgramTab final : public QDialog {
@@ -359,7 +360,11 @@ public:
         : QDialog(parent), instance(owner), destination(std::move(destination))
     {
         setObjectName("availablePrograms");
-        setWindowTitle("Available programs");
+        setWindowTitle(agents() ? "Start agent · Host terminal" : "Available programs");
+        if (agents() && agents()->owner == instance) {
+            order = agents()->recent;
+            recentCount = order.size();
+        }
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         resize(qBound(320, parent->width() - 32, 780), qBound(380, parent->height() - 32, 590));
@@ -369,6 +374,11 @@ public:
                                  "Native session · Requires a separate adapter check. Sign-in, billing and consent are unknown.");
         guide->setWordWrap(true);
         box->addWidget(guide);
+        if (agents()) {
+            auto *hint = new QLabel("Recent choices in this window are checked again. Press 1–9 in the list to preview; Use program opens an editable draft.");
+            hint->setWordWrap(true);
+            box->addWidget(hint);
+        }
 
         command->setObjectName("programCommand");
         command->setAccessibleName("Exact command name or absolute executable path");
@@ -395,6 +405,11 @@ public:
         rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         rows->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
         rows->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+        if (agents()) {
+            rows->setHeaderLabels({"Agent command", "Terminal", "Integration", "Key"});
+            rows->header()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+            rows->setAccessibleName("Agent commands on this device");
+        }
         box->addWidget(rows, 3);
         status->setObjectName("programStatus");
         status->setTextFormat(Qt::PlainText);
@@ -436,7 +451,18 @@ public:
             use->setObjectName("useProgram");
             use->setAutoDefault(false);
             use->installEventFilter(this);
-            choice.bind(use, status, [this] { openTab(selected()["path"].toString(), {}, {}); });
+            choice.bind(use, status, [this] {
+                const auto program = selected();
+                if (agents() && !custom) {
+                    if (agents()->owner != instance) *agents() = {instance, {}};
+                    const AgentChoices::Item item{program["command"].toString(), program["name"].toString()};
+                    auto &recent = agents()->recent;
+                    recent.removeOne(item);
+                    recent.prepend(item);
+                    if (recent.size() > 3) recent.removeLast();
+                }
+                openTab(program["path"].toString(), {}, {});
+            });
             bottom->addWidget(use);
         }
         box->addLayout(bottom);
@@ -481,6 +507,8 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         if (object == rows) {
+            if (agents() && !activation.composing() && previewDigit(event, rows, activation, status,
+                [this](int slot) { return rows->topLevelItem(slot); })) return true;
             if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent *>(event)->matches(QKeySequence::Copy)) {
                 if (!static_cast<QKeyEvent *>(event)->isAutoRepeat()) copy->click();
                 return true;
@@ -504,6 +532,68 @@ private:
         connect(tab, &QDialog::finished, this, [this] { tab = nullptr; });
     }
 
+    AgentChoices *agents() const { return destination.agents; }
+
+    void previewKey(QTreeWidgetItem *row, int index) const
+    {
+        if (!agents() || index >= 9) return;
+        const auto key = QString::number(index + 1);
+        row->setText(3, key);
+        const bool recent = !custom && index < recentCount;
+        row->setData(0, Qt::AccessibleDescriptionRole, "Preview with " + key +
+                     (recent ? " · Recent choice, not proof of launch" : QString()));
+        if (recent) row->setText(0, row->text(0) + " · Recent");
+    }
+
+    // The list retains only the built-in identity for a slot. A failed or
+    // superseded lookup must leave no addressable file from an earlier check.
+    void pendingRows(const QString &state)
+    {
+        if (!agents() || custom) return;
+        const QSignalBlocker block(rows);
+        rows->clear();
+        for (int i = 0; i < order.size(); ++i) {
+            auto *row = new QTreeWidgetItem(rows, {visibleMessage(order[i].name), state});
+            previewKey(row, i);
+            integration(row, "Not checked");
+        }
+        rows->setEnabled(false);
+        rows->publishOrder();
+    }
+
+    bool arrange(QJsonArray &programs)
+    {
+        if (!agents() || custom) return true;
+        // Fill recent slots first, then executables before other results.
+        // A refresh after that may change status or path, never the numbers.
+        QList<AgentChoices::Item> next = order;
+        QHash<QString, QJsonObject> byCommand;
+        for (const auto &value : std::as_const(programs)) {
+            const auto program = value.toObject();
+            const auto command = program["command"].toString();
+            if (availability(program).isEmpty() || command.contains('/') || byCommand.contains(command)) return false;
+            byCommand.insert(command, program);
+        }
+        for (bool ready : {true, false}) {
+            for (const auto &value : std::as_const(programs)) {
+                const auto program = value.toObject();
+                if (program["path"].isString() != ready) continue;
+                const AgentChoices::Item item{program["command"].toString(), program["name"].toString()};
+                if (!next.contains(item)) next.append(item);
+            }
+        }
+        if (next.size() != programs.size()) return false;
+        QJsonArray sorted;
+        for (const auto &item : std::as_const(next)) {
+            const auto row = byCommand.value(item.command);
+            if (row["name"] != item.name) return false;
+            sorted.append(row);
+        }
+        order = std::move(next);
+        programs = std::move(sorted);
+        return true;
+    }
+
     void reset()
     {
         activation.cancel();
@@ -513,6 +603,7 @@ private:
         request = nullptr;
         const QSignalBlocker block(rows);
         rows->clear();
+        rows->setEnabled(true);
         detail->clear();
         copy->setEnabled(false);
         adapter->setEnabled(false);
@@ -535,24 +626,33 @@ private:
             input = QJsonDocument(QJsonObject{{"command", name}}).toJson(QJsonDocument::Compact);
         }
         status->setText("Checking local files without running programs…");
+        pendingRows("Checking…");
         request = new QObject(this);
         fetch(request, args, [this, name](const QJsonObject &data) {
             request->deleteLater();
             request = nullptr;
-            const auto programs = data["programs"].toArray();
+            auto programs = data["programs"].toArray();
             const auto skipped = data["skipped"].toInt(-1);
             if (data["source"] != "client" || !data["pathAvailable"].isBool() || skipped < 0 || programs.isEmpty() ||
-                (custom && programs.size() != 1))
+                (custom && programs.size() != 1) || !arrange(programs)) {
+                pendingRows("Could not check");
                 return report("Could not check local programs. Check the desktop client and try again.");
+            }
             const QSignalBlocker block(rows);
-            for (const auto &value : programs) {
+            rows->clear();
+            rows->setEnabled(true);
+            for (const auto &value : std::as_const(programs)) {
                 const auto program = value.toObject();
                 const auto state = availability(program);
                 if (state.isEmpty() || (custom && (program["command"] != name || program["name"] != name))) {
                     rows->clear();
                     return report("Could not verify the program results. Check again.");
                 }
-                auto *item = new QTreeWidgetItem(rows, {visibleMessage(program["name"].toString()), state});
+                auto label = state;
+                if (agents() && state == "Missing") label = "Not found";
+                if (agents() && state == "Unavailable") label = "Could not check";
+                auto *item = new QTreeWidgetItem(rows, {visibleMessage(program["name"].toString()), label});
+                previewKey(item, rows->topLevelItemCount() - 1);
                 item->setData(0, Qt::UserRole, program);
                 integration(item, gents(program) ? "Adapter not checked" : "Terminal only");
             }
@@ -651,6 +751,8 @@ private:
 
     const QJsonObject instance;
     const Destination destination;
+    QList<AgentChoices::Item> order;
+    qsizetype recentCount = 0;
     QObject *request = nullptr;
     bool custom = false;
     QString summary;
@@ -674,7 +776,7 @@ void showPrograms(QWidget *parent, const QJsonObject &instance)
 }
 
 void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space,
-                   std::function<void(QString, QString, QByteArray)> start)
+                   std::function<void(QString, QString, QByteArray)> start, AgentChoices *agents)
 {
-    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), std::move(start)});
+    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), std::move(start), agents});
 }

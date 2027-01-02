@@ -296,6 +296,10 @@ Right-click a space → **Copy space ID**, or press **Ctrl+C** on the focused ro
 
 Search by name or description across all tools or inside one group. Down moves from search into the results; Up from the first choice returns to search. In the list, press **1–9** to preview a numbered choice, including in the split picker. A missing number clears the selection. Digits in the search field are ordinary text. Release Enter to choose. Escape clears the current search first. In a group, Escape with an empty search or **All tools** returns to your previous filter, group, reading position and keyboard focus. Outside a group, Escape with an empty search closes the chooser. In a narrow window the choices get focus first.
 
+**New tab → Start agent…** checks agent commands on the Host. It shows up to three recent built-in choices from this window on the same keeper while checking their paths again. **Recent** means you opened a draft, not that you ran it. Checked executables come first after those choices. Refresh keeps the numbers in place. **Not found** means no match in the checked folders; **Could not check** means availability is unknown. Neither can start a program. Custom paths, arguments and saved presets aren’t added to the recent list.
+
+Press **1–9** in the agent list to preview. **Use program…** opens a draft. Check the exact path, folder and arguments before opening a terminal tab. Finding an executable doesn’t verify an agent, sign in, select a model, link a conversation or authorize its tools.
+
 **Available programs** in Task views or the command palette checks common agent commands on this device. Check another name or absolute path to inspect a custom tool. Spaces and punctuation are literal. Copying a path is not shell quoting: never paste an untrusted path as a command.
 
 - **Terminal**: the client found an executable file. This does not check an interpreter, start a program, verify a wrapper or confirm an account.
@@ -1087,7 +1091,7 @@ If the original layout is gone, run `gentrix-qt --settings` and choose **Device 
 
 Supported input: [OMP v3 session records](https://github.com/can1357/oh-my-pi/blob/745aa29ba5db65fc6d744c539f344581a7f47d78/packages/coding-agent/src/session/session-entries.ts#L582-L627) in a local, user-owned regular file with no links or other writers. Use the physical path. Limit: 64 MiB, 100,000 entries and 512 branch choices. The reader rejects ambiguous ancestry rather than guessing an earlier or newer branch.
 
-For an optional Linux interoperability check, run `python3 -B tests/omp_native.py` in a private network namespace with **only loopback** up. Set `GENTRIX_TEST_OMP` to the absolute OMP 19.9.0 executable, `GENTRIX_TEST_GENTS_MODEL` to the directory containing `ll/llama-server` and `q.gguf`, and `GENTRIX_TEST_KEYRING` as for the encrypted-storage checks. The test checks all three binary/model hashes, starts two tool-free local conversations in a disposable workspace, then reads both exact branches after shutting down inference and both Gentrix services. This checks history compatibility, not provider sign-in or safe automatic resume.
+For an optional Linux interoperability check, run `python3 -B tests/omp_native.py` in a private network namespace with **only loopback** up. Set `GENTRIX_TEST_OMP` to the absolute OMP 19.9.0 executable, `GENTRIX_TEST_GENTS_MODEL` to the directory containing `ll/llama-server` and `q.gguf`, and `GENTRIX_TEST_KEYRING` as for the encrypted-storage checks. The tests check all three binary/model hashes, launch an offline conversation through **Start agent…**, then separately start two tool-free local conversations in one folder and read both exact branches after shutting down inference and both Gentrix services. This checks terminal launch and history compatibility, not provider sign-in or safe automatic resume.
 
 ### Inspect an existing Gents session
 
