@@ -291,6 +291,11 @@ public:
 
     enum class MatchBy { Text, Names, Purpose, Viewer };
 
+    bool inProject(const QString &id) const
+    {
+        return id.isEmpty() || (id == unboundProject ? record["project"].isNull() : record["project"] == id);
+    }
+
     void filter(const SearchFilter &scope, MatchBy by, const QStringList &words, const std::optional<DestinationAddress> &address)
     {
         constexpr int missing = 6;
@@ -306,10 +311,10 @@ public:
             setText(5, windowName());
         }
         grouping = scope.kind == SearchFilter::Tabs;
+        reportRank = scope.kind == SearchFilter::Tasks && inclusion.isObject() ? 0 : 1;
         const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
-            (!scope.switchProject.isEmpty() && (scope.switchProject == unboundProject ? !record["project"].isNull() :
-                                               record["project"] != scope.switchProject)) ||
+            !inProject(scope.switchProject) ||
             (scope.kind == SearchFilter::Branches && !inclusion.isString()) ||
             (!scope.state.isEmpty() && placement != scope.state) ||
             (scope.kind == SearchFilter::Empty && !task.isEmpty()) ||
@@ -386,7 +391,7 @@ public:
         if (grouping)
             return std::tie(score, fields[1], fields[2], recency, ordinal) <
                    std::tie(other.score, other.fields[1], other.fields[2], other.recency, other.ordinal);
-        return std::tie(score, recency, ordinal) < std::tie(other.score, other.recency, other.ordinal);
+        return std::tie(score, reportRank, recency, ordinal) < std::tie(other.score, other.reportRank, other.recency, other.ordinal);
     }
 
     bool inPlacement(const QString &space, const QString &state, const QString &tab) const
@@ -438,7 +443,7 @@ private:
 
     QStringList ids, fields;
     QString placement;
-    int ordinal, recency = 0, score = 0;
+    int ordinal, recency = 0, score = 0, reportRank = 1;
     bool grouping = false, visited = false;
 };
 
@@ -931,7 +936,7 @@ public:
         });
         connect(space, &QComboBox::currentIndexChanged, this, [this] {
             if (tabSample()) listTabs();
-            if (needsSample()) discardSample();
+            if (needsSample() || switching) discardSample();
         });
         connect(state, &QComboBox::currentIndexChanged, this, [this] {
             if (tabSample()) {
@@ -953,7 +958,10 @@ public:
             project->addItem(filter.switchProject.isEmpty() ? QString("All projects") : "Project " + filter.switchProject.left(10),
                              filter.switchProject);
             filters->addWidget(project, 1);
-            connect(project, &QComboBox::currentIndexChanged, this, &Search::filterRows);
+            connect(project, &QComboBox::currentIndexChanged, this, [this] {
+                discardSample();
+                filterRows();
+            });
         }
         sample->setObjectName("searchSample");
         sample->setAutoDefault(false);
@@ -1457,9 +1465,10 @@ private:
                 "Empty spaces have no task branches. Choose Open, Parked, Ended or All states.");
             return;
         }
-        sample->setEnabled(loaded && checkingBlocks() && space->currentIndex() > 0);
+        sample->setEnabled(loaded && (switching || (checkingBlocks() && space->currentIndex() > 0)));
         sample->setText("Check reports");
-        sampleCoverage->setText("Choose a space and check for programs reporting blocked elsewhere. Counts only · No report text or approvals.");
+        sampleCoverage->setText(switching ? "Check open tasks in scope for reported blocks. Counts only · Text filters after the check." :
+            "Choose a space and check for programs reporting blocked elsewhere. Counts only · No report text or approvals.");
     }
 
     bool applyBranches(const QJsonObject &data)
@@ -1512,21 +1521,28 @@ private:
         const int eligible = data["eligible"].toInt(-1), scanned = data["scanned"].toInt(-1);
         const int lost = data["evicted"].toInt(-1), unavailable = data["unavailable"].toInt(-1);
         const bool limited = data["limited"].toBool();
-        if (data["instance"] != owner || data["revision"] != revision || data["space"] != here || !data["results"].isArray() ||
+        const auto binding = project ? project->currentData().toString() : QString();
+        if (switching && (data["state"] != "open" || (binding.isEmpty() ? !data["project"].isUndefined() : data["project"] != binding)))
+            return false;
+        if (data["instance"] != owner || data["revision"] != revision || !data["results"].isArray() ||
+            (here.isEmpty() ? !data["space"].isNull() : data["space"] != here) ||
             !data["limited"].isBool() || eligible < 0 || eligible > tasks.size() || scanned < 0 || scanned > eligible ||
             lost < 0 || lost > scanned || unavailable < 0 || unavailable > eligible - scanned ||
             limited != (unavailable < eligible - scanned)) return false;
         // Check the entire union against the inventory before exposing any
         // row. No fall-through to a neighbouring split, name or task ID.
         QHash<Destination *, QJsonValue> matches;
-        int local = 0, outside = 0, evictions = 0;
+        const auto inScope = [&](const Destination *entry) {
+            return !switching || ((here.isEmpty() || entry->record["space"] == here) && entry->inProject(binding));
+        };
+        int local = 0, reported = 0, evictions = 0;
         for (const auto &value : data["results"].toArray()) {
             const auto result = value.toObject();
             auto *entry = tasks.value(result["task"].toString());
-            if (!entry || matches.contains(entry) || entry->record["target"] != result["target"] ||
+            if (!entry || !inScope(entry) || matches.contains(entry) || entry->record["target"] != result["target"] ||
                 entry->record["tab"] != result["tab"] || entry->record["space"] != result["space"]) return false;
             const auto claim = result["blocked"];
-            if (result["space"] == here) {
+            if (!switching && result["space"] == here) {
                 if (!claim.isNull()) return false;
                 ++local;
             } else {
@@ -1534,22 +1550,23 @@ private:
                 const int count = block["count"].toInt();
                 if (entry->record["ended"].toBool() || count < 1 || count > 64 || block["newestAgeMs"].toInteger(-1) < 0 ||
                     !block["evicted"].isBool() || block["frame"].toString().isEmpty()) return false;
-                ++outside;
+                ++reported;
                 if (block["evicted"].toBool()) ++evictions;
             }
             matches.insert(entry, claim);
         }
         int expected = 0;
         for (const auto *entry : std::as_const(tasks)) {
-            if (entry->record["space"] == here) --local;
-            else if (!entry->record["ended"].toBool()) ++expected;
+            if (!switching && entry->record["space"] == here) --local;
+            else if (inScope(entry) && !entry->record["ended"].toBool()) ++expected;
         }
-        if (local || expected != eligible || outside > scanned || evictions > lost) return false;
+        if (local || expected != eligible || reported > scanned || evictions > lost) return false;
         for (auto it = matches.cbegin(); it != matches.cend(); ++it) {
             it.key()->inclusion = it.value();
             it.key()->setText(7, it.value().isNull() ? "In space" : "Reported block");
         }
-        QString coverage = QString("Elsewhere before filters: %1 reporting blocked · %2/%3 checked").arg(outside).arg(scanned).arg(eligible);
+        QString coverage = (switching ? QString("Open in scope: ") : QString("Elsewhere before filters: ")) +
+            QString("%1 reporting blocked · %2/%3 checked").arg(reported).arg(scanned).arg(eligible);
         if (unavailable) coverage += QString(" · %1 unavailable").arg(unavailable);
         if (lost) coverage += QString(" · %1 with lost records").arg(lost);
         if (limited) coverage += " · Scan limit reached";
@@ -1638,7 +1655,7 @@ private:
 
     void readSample()
     {
-        if (sampled) returning = position();
+        if (sampled || switching) returning = position();
         discardSample();
         sample->setEnabled(false);
         const auto here = space->currentData().toString();
@@ -1651,8 +1668,16 @@ private:
             if (!sampleTab->pin.id.isEmpty()) request << "--tab" << sampleTab->pin.id;
             if (state->currentIndex()) request << "--state" << state->currentData().toString().toLower();
         } else {
-            sampleCoverage->setText("Checking program report counts outside the selected space…");
-            request << "search-blocked" << here;
+            if (switching) {
+                sampleCoverage->setText("Checking open tasks for reported blocks in scope…");
+                request << "search-blocked" << "--open";
+                const auto binding = project->currentData().toString();
+                if (!binding.isEmpty()) request << "--project" << binding;
+                if (!here.isEmpty()) request << "--space" << here;
+            } else {
+                sampleCoverage->setText("Checking program report counts outside the selected space…");
+                request << "search-blocked" << here;
+            }
         }
         request << "--layout" << revision << "--instance" << owner["boot"].toString() << owner["keeper"].toString();
         projectRows();
@@ -1661,7 +1686,7 @@ private:
             sampleLookup->deleteLater();
             sampleLookup = nullptr;
             sample->setEnabled(true);
-            const bool ok = checkingBlocks() ? applyBlocks(data) : data["tab"].toString() == sampleTab->pin.id &&
+            const bool ok = (switching || checkingBlocks()) ? applyBlocks(data) : data["tab"].toString() == sampleTab->pin.id &&
                 (checkingFolders() ? applyFolders(data) : checkingProcesses() ? applyProcesses(data) : applyBranches(data));
             if (!ok) {
                 sampleCoverage->setText(checkingFolders() ? (data["refused"] == "unsupported" ? "This keeper cannot report task folders." :
@@ -1676,6 +1701,9 @@ private:
             if (isActiveWindow() && QApplication::activeModalWidget() == this)
                 announce(sampleCoverage, sampleCoverage->text());
             if (!ok) return;
+            // Unlike an exclusive sample filter, Switch task stays usable
+            // during the check. Preserve the latest choice, even no choice.
+            if (switching) returning = position();
             sampled = true;
             sample->setText(checkingFolders() ? "Refresh folders" : checkingProcesses() ? "Refresh processes" :
                             checkingBranches() ? "Recheck branches" : "Recheck reports");
@@ -1725,8 +1753,9 @@ private:
         rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
         rows->setColumnHidden(5, needsSample() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
-        rows->headerItem()->setText(7, viewing() ? "Viewers" : checkingFolders() ? "Matched folders" : checkingBranches() ? "Branch" : "Included for");
-        rows->setColumnHidden(7, !checkingFolders() && !checkingBranches() && !checkingBlocks() && !viewing());
+        rows->headerItem()->setText(7, switching ? "At check" : viewing() ? "Viewers" : checkingFolders() ? "Matched folders" :
+                                   checkingBranches() ? "Branch" : "Included for");
+        rows->setColumnHidden(7, switching ? !sampled : !checkingFolders() && !checkingBranches() && !checkingBlocks() && !viewing());
         rows->setAccessibleName(viewing() ? "Tasks with read-only viewers in this app" : grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
                                 "Recent tasks in this window" : "Task destinations");
         query->setInputMethodHints(checkingFolders() ? Qt::ImhSensitiveData | Qt::ImhNoPredictiveText : Qt::ImhNone);
@@ -1739,8 +1768,8 @@ private:
                                   checkingFolders() ? "Part of a folder path · case sensitive" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab, title, machine, space, project path or ID");
-        sample->setVisible(needsSample());
-        sampleCoverage->setVisible(needsSample());
+        sample->setVisible(switching || needsSample());
+        sampleCoverage->setVisible(switching || needsSample());
         const bool restore = returning && (!needsSample() || sampled);
         // A space filter, a tab group or a removed pane can hide a second
         // match. Count before filtering, never against the displayed rows.
@@ -2036,7 +2065,7 @@ private:
             text += entry->processPreview;
         if (checkingBranches())
             text += "\nProject HEAD at check: " + entry->text(7) + " · Jump focuses the task, not a checkout.";
-        if (checkingBlocks()) {
+        if (checkingBlocks() || (switching && entry->inclusion.isObject())) {
             const auto claim = entry->inclusion.toObject();
             text += entry->inclusion.isNull() ? "\nIn selected space · Reports not checked." :
                 QString("\nUnverified · Blocked reports: %1 · Newest %2 ms old at check · Frame %3%4")

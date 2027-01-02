@@ -1942,6 +1942,51 @@ raise SystemExit(13)
         self.assertEqual((final['exit'], final['eof']), (13, True))
         self.assertEqual([(r['state'], r['id']) for r in final['osc7501']], [('done', 'other')])
 
+    def test_open_block_scan_limits_reads_before_counting_coverage(self):
+        group = self.cli('space-new', 'Private workspace')
+        home = json.loads(self.cli('tabs'))['layout']['space']
+        def add(name):
+            root = self.root / name / 'private-root'
+            root.mkdir(parents=True)
+            return self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        first, second = add('one'), add('two')
+        here = self.cli('project-open', first, home)
+        target = self.cli('project-open', first, group)
+        other = self.cli('project-open', second, group)
+        raw = self.cli('open', '--space', group, '--purpose', 'private-name', '--', '/bin/sh', '-i')
+        for pane in (target, other, raw):
+            self.cli('send', pane, data=br"printf '\033]7501;state=blocked:id=private-app\007rea%s\n' dy" + b'\n')
+            self.cli('wait-output', pane, '3', '--screen', 'ready')
+        addresses = {p: json.loads(self.cli('address', p)) for p in (here, target, other, raw)}
+        revision = json.loads(self.cli('tabs'))['layout']['revision']
+        owner = addresses[here]['target']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        def scan(*args):
+            text = self.cli('search-blocked', '--open', *args, *guard)
+            self.assertNotIn('private', text.lower())
+            report = json.loads(text)
+            self.assertEqual(report['state'], 'open')
+            self.assertEqual(report['instance'], owner)
+            self.assertEqual(report['scanned'], report['eligible'])
+            return report, [r['target']['pane'] for r in report['results']]
+        report, all_hits = scan('--layout', revision)
+        self.assertIsNone(report['space'])
+        self.assertNotIn('project', report)
+        self.assertEqual((report['scanned'], all_hits), (4, [target, other, raw]))
+        report, hits = scan('--project', first, '--space', group, '--layout', revision)
+        self.assertEqual((report['project'], report['space'], report['eligible'], hits), (first, group, 1, [target]))
+        report, hits = scan('--project', 'unbound')
+        self.assertEqual((report['project'], report['eligible'], hits), ('unbound', 1, [raw]))
+        for args in (('--open', '--project'), ('--open', '--state', 'open'), (group, '--space', home),
+                     ('--open', '--space', home, '--space', group), (group, '--project', first)):
+            self.cli('search-blocked', *args, failure='Gentrix')
+        self.cli('search-blocked', '--open', '--space', 'f' * 32, failure='Missing')
+        self.cli('park', addresses[target]['tab'], '1', 'unlimited')
+        self.cli('search-blocked', '--open', '--layout', revision, failure='Stale')
+        report, hits = scan('--project', first)
+        self.assertEqual((report['eligible'], hits), (1, []))
+        self.assertEqual(scan('--space', group)[1], [other, raw])
+
     def test_search_includes_this_space_or_blocked_elsewhere_without_report_text(self):
         group = self.cli('space-new', 'Private workspace')
         here = self.cli('open', '--space', group, '--purpose', 'private-purpose', '--', '/bin/cat')

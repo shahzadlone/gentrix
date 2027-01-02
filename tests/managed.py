@@ -585,6 +585,8 @@ time.sleep(15)
         self.assertIn('ownerLoss', lost['activity']['program'])
         missing = json.loads(self.cli('search-blocked', group))
         self.assertEqual((missing['scanned'], missing['unavailable'], missing['results']), (1, 1, []))
+        opened = json.loads(self.cli('search-blocked', '--open', '--project', 'unbound'))
+        self.assertEqual((opened['eligible'], opened['scanned'], opened['unavailable'], opened['results']), (2, 1, 1, []))
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_warm_mark_distinguishes_lost_owner_from_healthy_split_and_parked_tab(self):

@@ -19,11 +19,23 @@ struct Claim {
     evicted: bool,
 }
 
+#[derive(Clone, Copy, Serialize)]
+enum Project {
+    #[serde(rename = "unbound")]
+    Unbound,
+    #[serde(untagged)]
+    Bound(ProjectId),
+}
+
 #[derive(Serialize)]
 struct Coverage {
     instance: Instance,
     revision: Revision,
-    space: SpaceId,
+    space: Option<SpaceId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    state: Option<content::State>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    project: Option<Project>,
     eligible: usize,
     scanned: usize,
     evicted: usize,
@@ -32,24 +44,50 @@ struct Coverage {
     results: Vec<Destination>,
 }
 
-pub(crate) fn blocked(client: &mut Client, space: &str, args: &[String]) -> io::Result<()> {
-    let space = space.parse().map_err(io::Error::other)?;
-    let revision = spaces::layout_pin(args)?;
+pub(crate) fn blocked(client: &mut Client, selector: &str, args: &[String]) -> io::Result<()> {
+    // A positional space is a union, not a scan filter: include every pane
+    // there without inspection, plus reported blocks from elsewhere.
+    let include = if selector == "--open" {
+        None
+    } else {
+        Some(selector.parse().map_err(io::Error::other)?)
+    };
+    let (project, args) = match args {
+        [flag, value, rest @ ..] if include.is_none() && flag == "--project" => {
+            let filter = if value == "unbound" {
+                Project::Unbound
+            } else {
+                Project::Bound(value.parse().map_err(io::Error::other)?)
+            };
+            (Some(filter), rest)
+        }
+        _ => (None, args),
+    };
+    let mut scope = content::Scope::placement(args)?;
+    if scope.tab.is_some() || scope.state.is_some() || (include.is_some() && scope.space.is_some())
+    {
+        return Err(invalid());
+    }
+    if include.is_none() {
+        scope.state = Some(content::State::Open);
+    }
     if !client.supports("program.blocked") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
     let (layout, _) = tabs::tabs(client)?;
-    if revision.is_some_and(|r| r != layout.revision) {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
+    if let Err(reason) = scope.validate(&layout) {
+        return print_outcome(Outcome::Refused(reason));
     }
-    if !gentrix_core::layout::has_space(&layout, space) {
+    if include.is_some_and(|id| !gentrix_core::layout::has_space(&layout, id)) {
         return print_outcome(Outcome::Refused(Refusal::Missing));
     }
-    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
+    let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut report = Coverage {
         instance: layout.instance,
         revision: layout.revision,
-        space,
+        space: include.or(scope.space),
+        state: scope.state,
+        project,
         eligible: 0,
         scanned: 0,
         evicted: 0,
@@ -60,13 +98,20 @@ pub(crate) fn blocked(client: &mut Client, space: &str, args: &[String]) -> io::
     // Keep every local match even when the budget expires mid-walk. Only
     // outside, non-ended tasks participate in the coverage denominator.
     let deadline = Instant::now() + Duration::from_secs(3);
-    for tab in &layout.tabs {
-        let location = tab.space.unwrap_or(layout.space);
-        if location != space && tab.end.is_some() {
+    for (tab, location, state) in scope.tabs(&layout) {
+        let local = include == Some(location);
+        if !local && state == content::State::Ended {
             continue;
         }
         for target in tab.targets() {
-            let blocked = if location == space {
+            let binding = tasks.get(&target.run).ok_or_else(invalid)?;
+            if project.is_some_and(|filter| match filter {
+                Project::Unbound => binding.project.is_some(),
+                Project::Bound(id) => binding.project != Some(id),
+            }) {
+                continue;
+            }
+            let blocked = if local {
                 None
             } else {
                 report.eligible += 1;
@@ -101,7 +146,7 @@ pub(crate) fn blocked(client: &mut Client, space: &str, args: &[String]) -> io::
                 })
             };
             report.results.push(Destination {
-                task: *tasks.get(&target.run).ok_or_else(invalid)?,
+                task: binding.task,
                 space: location,
                 tab: tab.id,
                 target,

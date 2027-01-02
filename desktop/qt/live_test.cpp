@@ -25047,6 +25047,11 @@ private slots:
         QVERIFY(picker && picker->isVisible() && !back->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".switch-scope.png", "PNG"));
+        auto *sample = picker->findChild<QPushButton *>("searchSample");
+        auto *coverage = picker->findChild<QLabel *>("sampleCoverage");
+        sample->click();
+        QTRY_VERIFY(sample->isEnabled() && coverage->text().contains("1/1 checked"));
+        QVERIFY(preview->toPlainText().contains(panes[2]));
         project->setCurrentText("No project");
         QCOMPARE(visible(), 1);
         QVERIFY(preview->toPlainText().contains(panes[4]));
@@ -25059,6 +25064,9 @@ private slots:
         client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", panes[7], "1", "unlimited"});
         QVERIFY(client.waitForFinished(3000));
         QCOMPARE(client.exitCode(), 0);
+        sample->click();
+        QTRY_VERIFY(coverage->text().contains("No verified sample"));
+        QVERIFY(rows->isColumnHidden(7));
         QTest::keyClick(query, Qt::Key_F5);
         QVERIFY(!project->isEnabled() && !jump->isEnabled());
         QTRY_VERIFY(project->isEnabled());
@@ -31691,9 +31699,12 @@ private slots:
         QTreeWidget *rows = nullptr;
         QLabel *coverage = nullptr;
         QPlainTextEdit *preview = nullptr;
-        auto show = [&] {
+        auto show = [&](QWidget *from = nullptr) {
             QTRY_VERIFY(search->isEnabled());
-            search->click();
+            if (from) {
+                QTest::keyClick(from, Qt::Key_Space, Qt::ControlModifier);
+                QTest::keyClick(from, Qt::Key_T, Qt::ShiftModifier);
+            } else search->click();
             dialog = QApplication::activeModalWidget();
             QVERIFY(dialog && dialog->objectName() == "taskSearch");
             query = dialog->findChild<QLineEdit *>("searchQuery");
@@ -31715,6 +31726,50 @@ private slots:
             }
             return result;
         };
+        show(origin);
+        QVERIFY(check->isVisible() && rows->isColumnHidden(7));
+        QCOMPARE(visible().size(), 3); // The parked report isn't scanned.
+        query->setText("Twin");
+        QVERIFY(preview->toPlainText().contains(panes[1]));
+        check->click();
+        QVERIFY(!check->isEnabled());
+        rows->setCurrentItem(rows->topLevelItem(1));
+        QVERIFY(preview->toPlainText().contains(panes[3]));
+        QTest::keyPress(query, Qt::Key_Return);
+        QTRY_VERIFY(check->isEnabled() && coverage->text().contains("1 reporting blocked · 3/3 checked"));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && preview->toPlainText().contains(panes[3]));
+        QVERIFY(!preview->toPlainText().contains("Blocked reports"));
+        auto *first = rows->topLevelItem(0);
+        QCOMPARE(first->text(3), "Right · " + panes[2].left(10));
+        QVERIFY(!rows->isColumnHidden(7) && first->data(0, Qt::AccessibleDescriptionRole).toString().contains("Reported block · Unverified"));
+        rows->setCurrentItem(first);
+        QVERIFY(preview->toPlainText().contains("Unverified · Blocked reports: 1"));
+        QVERIFY(!preview->toPlainText().contains("private"));
+        const auto rankedCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!rankedCapture.isEmpty()) QVERIFY(dialog->grab().save(rankedCapture + ".switch-reports.png", "PNG"));
+        check->click();
+        space->setCurrentText("Home");
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && coverage->text().contains("0 reporting blocked · 1/1 checked"));
+        QCOMPARE(visible(), QStringList{panes[1].left(10)});
+        space->setCurrentText("Group");
+        QVERIFY(rows->isColumnHidden(7));
+        auto *projectFilter = dialog->findChild<QComboBox *>("switchProject");
+        projectFilter->setCurrentText("No project");
+        query->setText("pane:" + panes[3]);
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && coverage->text().contains("1 reporting blocked · 2/2 checked"));
+        QCOMPARE(visible(), QStringList{"Left · " + panes[3].left(10)});
+        query->clear();
+        QCOMPARE(visible().first(), "Right · " + panes[2].left(10));
+        projectFilter->setCurrentIndex(0);
+        QVERIFY(rows->isColumnHidden(7));
+        QCOMPARE(visible().first(), "Left · " + panes[3].left(10));
+        QTest::keyClick(query, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
         show();
         QVERIFY(!check->isVisible());
         kind->setCurrentText("Space or blocked elsewhere");
@@ -31763,6 +31818,18 @@ private slots:
         auto *observer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
         QTRY_VERIFY(observer->isVisible() && observer->hasFocus());
         QVERIFY(!observer->testAttribute(Qt::WA_InputMethodEnabled));
+        show(observer);
+        QTRY_VERIFY(preview->toPlainText().contains(panes[1]));
+        check->click();
+        QTRY_VERIFY(check->isEnabled() && coverage->text().contains("3/3 checked"));
+        QCOMPARE(visible().first(), "Right · " + panes[2].left(10)); // Current and waiting stays eligible.
+        QVERIFY(preview->toPlainText().contains(panes[1])); // Previous visit stays selected.
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(check->isEnabled() && rows->isColumnHidden(7));
+        QTest::keyClick(query, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(observer->hasFocus());
         show();
         QCOMPARE(kind->currentText(), "Space or blocked elsewhere");
         QCOMPARE(space->currentText(), "Home");
