@@ -215,6 +215,7 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         (self.root / 'alias').symlink_to('two/same')
         workspace = self.root / 'pair.code-workspace'
         folders = [{'path': name, 'name': 'Twin', 'ignored': 'not-for-review'} for name in ('one/same', 'two/same', 'alias')]
+        folders.append({'name': 'not-for-review', 'path': 'https://not-for-review/folder'})
         workspace.write_text(json.dumps({'folders': folders, 'tasks': {'command': 'touch setup-ran'}}))
         pane = self.cli('open', '--', '/bin/cat')
         before = self.cli('projects')
@@ -1277,9 +1278,14 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, [keys.get(c, c) for c in path] + ['Return'])
         query = find('Filter workspace folders by name, state or path')
         def count(n):
-            return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 3')
-        wait_for(lambda: count(3), 'both roots and alias loaded')
-        type_keys(screen, ['Control_L+f'])
+            return prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(f'{n} of 4')
+        wait_for(lambda: count(4), 'both roots, alias and skipped folder loaded')
+        type_keys(screen, ['Control_L+f', *'linux'])
+        wait_for(lambda: count(1), 'filter by skipped folder reason')
+        skipped = focused_cell(screen, bus, events, 'Down', '4')
+        reason = prop(skipped.obj, 'Accessible', 'Description')
+        assert 'State: unsupported · Not a local Linux path' in reason and 'not-for-review' not in reason, reason
+        type_keys(screen, ['Up'])
         for name, row, state in [('alias', '3', 'duplicate'), ('one/same', '1', 'new'), ('alias', '3', 'duplicate')]:
             wait_for(lambda: read_node(bus, query).focused, 'workspace filter')
             type_keys(screen, ['Control_L+a', *(keys.get(c, c) for c in name)])
@@ -1297,13 +1303,13 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         # the old cell addresses; the new one must receive focus itself.
         events.drain()
         type_keys(screen, ['Return'])
-        wait_for(lambda: count(3) and prop(tree, 'Table', 'NSelectedRows') == 1, 'unfiltered selection')
+        wait_for(lambda: count(4) and prop(tree, 'Table', 'NSelectedRows') == 1, 'unfiltered selection')
         selected = tuple(dbus.Interface(tree, AT + 'Table').GetAccessibleAt(1, 0, timeout=1))
         first = read_node(bus, selected)
         assert first.focused and first.selected and first.showing and first.name == '2', first
         wait_for(lambda: (selected, 'focused') in events.drain(), ('original cell focus', selected))
         detail = prop(first.obj, 'Accessible', 'Description')
-        assert count(3) and detail.startswith('Result 2 of 3') and 'Original path: two/same' in detail, detail
+        assert count(4) and detail.startswith('Result 2 of 4') and 'Original path: two/same' in detail, detail
         type_keys(screen, ['Return'])
         preview = find('Project review')
         wait_for(lambda: str(Path.cwd() / 'two/same') in read_node(bus, preview).text, 'review only the second root')

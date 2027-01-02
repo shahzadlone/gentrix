@@ -79,6 +79,8 @@ struct Row {
     external: bool,
     ignored: usize,
     state: &'static str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    reason: Option<&'static str>,
     root: Option<String>,
     existing: Option<ProjectId>,
     duplicate: Option<usize>,
@@ -94,6 +96,7 @@ impl Row {
             external: false,
             ignored: 0,
             state: "unsupported",
+            reason: Some("not_folder"),
             root: None,
             existing: None,
             duplicate: None,
@@ -102,30 +105,36 @@ impl Row {
         let Json::Object(fields) = folder else {
             return entry;
         };
+        let mut alias = None;
+        let mut path = None;
+        entry.reason = Some("no_path");
         for (key, value) in fields {
             match key.as_ref() {
                 "name" => {
-                    entry.alias = value
+                    alias = value
                         .text()
-                        .filter(|name| name.len() <= 512 && !name.chars().any(display_control))
-                        .map(str::to_owned);
-                    entry.ignored += usize::from(entry.alias.is_none());
+                        .filter(|name| name.len() <= 512 && !name.chars().any(display_control));
+                    entry.ignored += usize::from(alias.is_none());
                 }
                 "path" => {
-                    entry.path = value
-                        .text()
-                        .filter(|path| {
-                            !path.is_empty()
-                                && path.len() < 4096
-                                && !path.chars().any(display_control)
-                        })
-                        .map(str::to_owned)
+                    path = value.text();
+                    entry.reason = Some("invalid_path");
                 }
                 "uri" => {
-                    entry.path = None;
+                    // Even with a local-looking path, a URI row is never a
+                    // local candidate. Don't echo its fields in either order.
+                    entry.reason = Some("uri");
+                    entry.ignored = fields.len() - 1;
                     return entry;
                 }
                 _ => entry.ignored += 1,
+            }
+        }
+        if let Some(value) = path {
+            entry.reason = unsupported_path(value);
+            if entry.reason.is_none() {
+                entry.path = Some(value.to_owned());
+                entry.alias = alias.map(str::to_owned);
             }
         }
         entry
@@ -151,15 +160,22 @@ struct Selection<'a> {
     locate: Option<&'a str>,
 }
 
-fn path_at(base: &str, value: &str) -> Result<String, Refusal> {
-    if value.starts_with(['~', '$'])
-        || value.contains("${")
-        || value.starts_with("//")
+fn unsupported_path(value: &str) -> Option<&'static str> {
+    if value.is_empty() || value.len() >= 4096 || value.chars().any(display_control) {
+        Some("invalid_path")
+    } else if value.starts_with(['~', '$']) || value.contains("${") {
+        Some("expansion")
+    } else if value.starts_with("//")
         || value.contains('\\')
         || value.split('/').next().unwrap().contains(':')
     {
-        return Err(Refusal::Unsupported);
+        Some("non_local")
+    } else {
+        None
     }
+}
+
+fn path_at(base: &str, value: &str) -> Result<String, Refusal> {
     std::path::absolute(Path::new(base).join(value))
         .map_err(|_| Refusal::Invalid)?
         .into_os_string()
@@ -276,7 +292,11 @@ fn inspect<'a>(
                     row.state = "missing";
                     row.pin = Some(hash((&stamp, row.row, "missing"))?);
                 }
-                Err(Refusal::Unsupported | Refusal::Invalid) => (),
+                Err(Refusal::Unsupported | Refusal::Invalid) => {
+                    row.reason = Some("unsupported_folder");
+                    row.alias = None;
+                    row.path = None;
+                }
                 Err(_) => row.state = "unavailable",
             }
         }
@@ -290,6 +310,9 @@ fn inspect<'a>(
                     || location.chars().any(display_control)
                 {
                     return Err(Refusal::Invalid);
+                }
+                if unsupported_path(location).is_some() {
+                    return Err(Refusal::Unsupported);
                 }
                 let (review, identity) = project::review(path_at("/", location)?)?;
                 if catalog

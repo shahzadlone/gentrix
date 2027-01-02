@@ -449,9 +449,11 @@ public:
                     (ignored.isEmpty() ? QString() : "\nIgnored fields: " + ignored.join(", ")));
                 for (const auto &v : data["folders"].toArray()) {
                     const auto row = v.toObject();
+                    auto state = row["state"].toString();
+                    if (state == "unsupported") state += " · " + skippedReason(row);
+                    if (row["external"].toBool()) state += " · external";
                     auto *item = new RootRow(rows, {QString::number(row["row"].toInt()), visibleMessage(row["alias"].toString()),
-                        row["state"].toString() + (row["external"].toBool() ? " · external" : ""),
-                        visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
+                        state, visibleMessage(row["path"].toString()), visibleMessage(row["root"].toString())});
                     item->setData(0, Qt::UserRole, row);
                 }
                 loaded();
@@ -543,6 +545,18 @@ private:
         status->setText("Choose Preview file to check this workspace. Nothing saved.");
     }
 
+    static QString skippedReason(const QJsonObject &row)
+    {
+        const auto reason = row["reason"].toString();
+        if (reason == "uri") return "URI entry";
+        if (reason == "non_local") return "Not a local Linux path";
+        if (reason == "expansion") return "Variable or home expansion";
+        if (reason == "not_folder") return "Not a folder entry";
+        if (reason == "no_path") return "No path field";
+        if (reason == "invalid_path") return "Invalid path";
+        return "Folder identity unsupported";
+    }
+
     void describe()
     {
         const auto row = selected();
@@ -555,7 +569,10 @@ private:
         const auto root = row["root"].toString();
         QString text;
         if (!root.isEmpty()) text = "Project: " + visibleMessage(root == "/" ? root : root.section('/', -1)) + " · " + visibleMessage(root);
-        if (row["ignored"].toInt()) text += QString(" · %1 folder fields ignored").arg(row["ignored"].toInt());
+        if (const int ignored = row["ignored"].toInt()) {
+            if (!text.isEmpty()) text += " · ";
+            text += QString("%1 folder %2 ignored").arg(ignored).arg(ignored == 1 ? "field" : "fields");
+        }
         detail->setText(text);
         if (row.isEmpty()) status->setText("Select a folder to review.");
         else if (state == "new") status->setText("Review this folder before saving. No setup will run.");
@@ -567,7 +584,8 @@ private:
         }
         else if (state == "saved") status->setText("Already saved · " + row["existing"].toString());
         else if (state == "conflict") status->setText("Saved identity or path in conflict. Check Projects.");
-        else status->setText("Not a supported, available local directory. No folder selected for import.");
+        else if (state == "unsupported") status->setText(skippedReason(row) + ". Entry skipped. Only local folder paths can be reviewed.");
+        else status->setText("Local directory unavailable. Check access and preview the file again.");
     }
 
     const QStringList guard;

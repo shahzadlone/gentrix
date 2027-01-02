@@ -1847,6 +1847,34 @@ done
         self.assertEqual(self.layout(), original)
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_skipped_workspace_rows_hide_names_and_paths_and_cannot_offer_local_review(self):
+        doc = self.root / 'private.code-workspace'
+        mixed = dict(uri='ssh://private-marker', path='.', name='private-marker')
+        folders = [mixed, dict(reversed(mixed.items())), {'path': 'https://private-marker/git'},
+                   {'path': '//private-marker/share'}, {'path': 'C:\\private-marker'},
+                   {'path': '${private-marker}'}, {'path': '~private-marker'},
+                   {'path': 'private-marker\u202e'}, {'path': ''}, {'path': None},
+                   {'name': 'private-marker'}, 'private-marker', {'path': '.'}, {'path': 'gone'}]
+        doc.write_text(json.dumps({'folders': folders}))
+        raw = self.cli('project-import', doc)
+        self.assertNotIn('private-marker', raw)
+        rows = json.loads(raw)['folders']
+        self.assertEqual([r['reason'] for r in rows[:-2]], ['uri'] * 2 + ['non_local'] * 3 +
+                         ['expansion'] * 2 + ['invalid_path'] * 3 + ['no_path', 'not_folder'])
+        self.assertEqual(dict(rows[0], row=2), rows[1])
+        for row in rows[:-2]:
+            self.assertEqual(row['state'], 'unsupported')
+            for field in ('alias', 'path', 'root', 'existing', 'duplicate', 'pin'):
+                self.assertIsNone(row[field])
+        new, missing = rows[-2:]
+        self.assertEqual((new['state'], missing['state']), ('new', 'missing'))
+        self.assertNotIn('reason', new)
+        self.cli('project-import', doc, '--review', '2', new['pin'], failure='Stale')
+        self.cli('project-import', doc, '--review', '1', missing['pin'], '--locate', self.root, failure='Stale')
+        for value in ('//host/share', '/${workspaceFolder}', '/bad\\path'):
+            self.cli('project-import', doc, '--review', '14', missing['pin'], '--locate', value, failure='Unsupported')
+        self.assertEqual(self.projects(), [])
+
     def test_workspace_review_binds_row_file_keeper_missing_state_and_physical_folder(self):
         doc = self.root / 'pair.code-workspace'
         one, two, absent = [self.root / d for d in ['a', 'b', 'gone']]
@@ -1926,7 +1954,8 @@ done
         self.add(root / 'saved')
         doc = root / 'team.code-workspace'
         doc.write_text(json.dumps({'folders': [{'path':'saved'}, {'path':'local','name':'API'},
-            {'path':'./local'}, {'path':'missing'}, {'uri':'private-remote'}, {'path':'../renamed'}],
+            {'path':'./local'}, {'path':'missing'}, {'name':'not-for-preview','path':'local','uri':'private-remote'},
+            {'path':'../renamed'}],
             'settings': {'password':'not-for-preview'}, 'tasks': {'command':'touch setup-ran'}}))
         before = doc.read_bytes()
         origin = self.cli('open', '--', '/bin/cat')

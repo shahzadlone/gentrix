@@ -33167,6 +33167,15 @@ private slots:
                 QVERIFY(choose->isEnabled() && modal() == picker);
                 filter->setText("not-for-preview");
                 QCOMPARE(count->text(), "0 of 6");
+                filter->setText("URI entry");
+                QCOMPARE(count->text(), "1 of 6");
+                QTest::keyClick(filter, Qt::Key_Down);
+                QCOMPARE(rows->currentItem(), rows->topLevelItem(4));
+                QVERIFY(!choose->isEnabled() && !locate->isVisible() && state->text().contains("URI entry"));
+                QTest::keyClick(rows, Qt::Key_Return);
+                QVERIFY(!holdClient(qApp, "project-import") && modal() == picker && !save->isEnabled());
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(picker->grab().save(capture + ".workspace-skipped.png", "PNG"));
                 filter->setText("api");
                 QCOMPARE(count->text(), "1 of 6");
                 QVERIFY(!choose->isEnabled() && !rows->currentItem());
