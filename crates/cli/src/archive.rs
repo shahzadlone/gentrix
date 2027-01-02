@@ -269,26 +269,53 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
             )?;
             Ok(json!({"id":id,"savedUnixMs":saved_unix_ms}))
         }
-        [verb, args @ ..] if verb == "list" => {
+        [verb, args @ ..] if matches!(verb.as_str(), "list" | "search") => {
             let selection = match args {
                 [] => None,
                 [task, flag, exact] if flag == "--target" => Some(scope(task, exact)?),
                 _ => return Err(Refusal::Invalid),
             };
+            // Never wait on stdin with the private collection locked.
+            let query = (verb == "search")
+                .then(output::read_literal)
+                .transpose()
+                .map_err(|_| Refusal::Invalid)?;
             let archive = Archive::load()?;
             let mut entries = Vec::new();
+            let (mut scanned, mut partial) = (0, 0);
             for slot in archive.slots.iter().flatten() {
-                if let Some(saved) = &slot.saved {
-                    let cut = &saved.text.cut;
-                    if selection.is_none_or(|pair| pair == (cut.task, cut.target)) {
-                        entries.push(saved.entry(slot.revision));
-                    }
+                let Some(saved) = &slot.saved else { continue };
+                let cut = &saved.text.cut;
+                if selection.is_some_and(|pair| pair != (cut.task, cut.target)) {
+                    continue;
+                }
+                if let Some(query) = &query {
+                    scanned += 1;
+                    partial += usize::from(cut.history_gap || cut.omitted_rows != 0);
+                    // Only history records soft wraps, including into screen row 0.
+                    // The saved screen has physical breaks, not a cell map.
+                    let screen = saved.text.screen.split('\n').map(|row| (row, false));
+                    let Some((start, end)) =
+                        search::first_literal(&saved.text.history, screen, query)
+                    else {
+                        continue;
+                    };
+                    let mut entry = saved.entry(slot.revision);
+                    entry["start"] = json!(start);
+                    entry["end"] = json!(end);
+                    entries.push(entry);
+                } else {
+                    entries.push(saved.entry(slot.revision));
                 }
             }
             // An unreadable slot cannot be attributed to any particular run.
             let unavailable = archive.slots.iter().filter(|s| s.is_none()).count();
             let mut reply =
                 json!({"entries":entries,"unavailable":unavailable,"limit":SLOTS.len()});
+            if query.is_some() {
+                reply["scanned"] = json!(scanned);
+                reply["partialHistory"] = json!(partial);
+            }
             if let Some((task, target)) = selection {
                 reply["scope"] = json!({"task":task,"target":target});
             }

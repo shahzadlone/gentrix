@@ -2,6 +2,7 @@
 #include "confirm_choice.h"
 #include "fetch.h"
 #include "find.h"
+#include "local_field.h"
 #include "visible_choice.h"
 #include "private_copy.h"
 #include "preview_find.h"
@@ -22,6 +23,8 @@
 #include <QTabWidget>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <algorithm>
+#include <utility>
 
 namespace {
 QString when(const QJsonObject &entry, const QString &field = "savedUnixMs")
@@ -82,7 +85,7 @@ QLabel *note(const QString &name)
 // No live terminal, command handling, automatic copying or restore actions.
 class Snapshot final : public QDialog {
 public:
-    enum Mode { Save, Manage, ReadOnly, Salvage, Copy };
+    enum Mode { Save, Manage, ReadOnly, Salvage, Copy, Match };
     Snapshot(QWidget *parent, const QJsonObject &selection, Mode mode, const OutputAnchor &anchor = {}, const QString &file = {})
         : QDialog(parent), entry(selection), id(entry["id"].toString()), saving(mode == Save)
     {
@@ -208,18 +211,22 @@ public:
                 }
                 screen->setPlainText(FindBar::displayText(visibleMessage(prior)));
                 const int base = -rows.size();
-                position = restoreOutputAnchor(screen, adjusted, base);
+                const auto reveal = [screen = screen, adjusted, base, mode] {
+                    const auto result = restoreOutputAnchor(screen, adjusted, base);
+                    return mode == Match && screen->textCursor().hasSelection() ? QString("First match · Physical rows") : result;
+                };
+                position = reveal();
                 // Reuse the verified document and display offsets, not the
                 // current cursor, which can move during Find or selection.
                 if (adjusted.rectangle ? adjusted.firstRow() - base < screen->blockCount() : adjusted.start.x() >= 0) {
-                    auto *saved = new QPushButton("Saved position");
+                    auto *saved = new QPushButton(mode == Match ? "Return to match" : "Saved position");
                     saved->setObjectName("snapshotPosition");
                     saved->setAutoDefault(false);
                     saved->installEventFilter(search);
                     actions->insertWidget(1, saved);
-                    activation.bind(saved, [this, search, adjusted, base] {
+                    activation.bind(saved, [this, search, reveal] {
                         search->reset();
-                        status->setText(restoreOutputAnchor(screen, adjusted, base));
+                        status->setText(reveal());
                     });
                 }
             } else {
@@ -335,6 +342,14 @@ struct SavedScope {
     bool matches(const QJsonObject &cut) const
     {
         return task.isEmpty() || (cut["task"] == task && cut["target"] == target);
+    }
+
+    QStringList command(const QString &verb) const
+    {
+        QStringList args{"archive", verb};
+        if (!task.isEmpty())
+            args << "task:" + task << "--target" << QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact));
+        return args;
     }
 
     QString frame(const QJsonObject &cut) const
@@ -522,6 +537,155 @@ private:
     bool writing = false, attempted = false;
 };
 
+// A scan returns locations, not the snapshot text. Open a separate, inert
+// reader only after an explicit choice and a fresh check of the saved cut.
+class SavedSearch final : public QDialog {
+public:
+    SavedSearch(QWidget *parent, const SavedScope &selection) : QDialog(parent), scope(selection)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("savedSearch");
+        setWindowTitle("Find in saved text · Read only");
+        resize(810, 430);
+        auto *box = new QVBoxLayout(this);
+        auto *about = note("savedSearchScope");
+        about->setText((scope.task.isEmpty() ? QString("All saved snapshots on this device.") : "Original run of task:" + scope.task) +
+                       "\nScan checks private text locally. Soft wraps join in history, not within the saved screen. "
+                       "Reading a match opens the whole snapshot, which may include secrets.");
+        box->addWidget(about);
+        auto *bar = new QHBoxLayout;
+        query->setObjectName("savedSearchQuery");
+        query->setAccessibleName("Case-sensitive saved text");
+        query->setPlaceholderText("Exact text · case sensitive · spaces count");
+        query->setInputMethodHints(Qt::ImhSensitiveData | Qt::ImhNoPredictiveText);
+        scan->setObjectName("savedSearchScan");
+        scan->setAutoDefault(false);
+        bar->addWidget(query, 1);
+        bar->addWidget(scan);
+        box->addLayout(bar);
+        box->addWidget(status);
+        rows->setObjectName("savedSearchRows");
+        rows->setAccessibleName("Matching snapshots without text");
+        rows->setRootIsDecorated(false);
+        rows->setHeaderLabels({"Saved (UTC)", "First row", "Frame", "Task", "Snapshot ID"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        box->addWidget(rows, 1);
+        details->setMinimumHeight(2 * details->fontMetrics().lineSpacing());
+        box->addWidget(details);
+        auto *hint = choiceHint(rows);
+        auto *actions = new QHBoxLayout;
+        actions->addWidget(hint, 1);
+        read->setObjectName("readSavedMatch");
+        auto *close = new QPushButton("Back to Saved text");
+        for (auto *button : {read, close}) {
+            button->setAutoDefault(false);
+            actions->addWidget(button);
+        }
+        box->addLayout(actions);
+        installListKeys(query, rows, {}, ListEntry::FirstIfEmpty);
+        query->installEventFilter(this);
+        rows->installEventFilter(this);
+        connect(query, &QLineEdit::textChanged, this, &SavedSearch::invalidate);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &SavedSearch::select);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &SavedSearch::select);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(scan, [this] { start(); });
+        choice.bind(read, hint, [this] {
+            const auto entry = rows->currentItem()->data(0, Qt::UserRole).toJsonObject();
+            const auto point = [](const QJsonObject &p) { return QPoint(p["column"].toInt(), p["row"].toInt()); };
+            const auto start = point(entry["start"].toObject());
+            new Snapshot(this, entry, Snapshot::Match,
+                         {entry["cut"].toObject()["frame"].toString(), start, point(entry["end"].toObject()), start.y() - 3});
+        });
+        invalidate();
+        open();
+        query->setFocus();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        return activation.filter(object, event, object == query ? scan : nullptr);
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (pending && (event->type() == QEvent::WindowBlocked || event->type() == QEvent::Hide)) invalidate();
+        return QDialog::event(event);
+    }
+
+    void select()
+    {
+        activation.cancel();
+        auto *row = rows->currentItem();
+        read->setEnabled(row && row->isSelected());
+        details->setText(read->isEnabled() ? row->data(0, Qt::AccessibleDescriptionRole).toString() : QString());
+    }
+
+    void invalidate()
+    {
+        delete std::exchange(pending, nullptr);
+        rows->clear();
+        select();
+        scan->setEnabled(!query->text().isEmpty());
+        status->setText("Choose Scan or release Enter to search. No automatic reads.");
+    }
+
+    void start()
+    {
+        invalidate();
+        const auto literal = query->text();
+        const auto input = literal.toUtf8();
+        if (input.size() > 4096 || std::any_of(literal.cbegin(), literal.cend(), [](QChar c) { return c.category() == QChar::Other_Control; })) {
+            status->setText("Use up to 4096 UTF-8 bytes without control characters.");
+            return;
+        }
+        scan->setEnabled(false);
+        status->setText("Checking encrypted snapshots…");
+        pending = new QObject(this);
+        fetch(pending, scope.command("search"), [this](const QJsonObject &data) {
+            std::exchange(pending, nullptr)->deleteLater();
+            scan->setEnabled(true);
+            if (!scope.matches(data["scope"].toObject()) || !data["entries"].isArray() || !data["scanned"].isDouble()) {
+                status->setText(failure(data));
+            } else {
+                const auto entries = data["entries"].toArray();
+                for (const auto &value : entries) {
+                    const auto entry = value.toObject(), cut = entry["cut"].toObject();
+                    if (!scope.matches(cut)) {
+                        rows->clear();
+                        status->setText("Different task or run. Search again.");
+                        return;
+                    }
+                    const int first = entry["start"].toObject()["row"].toInt();
+                    const auto position = first < 0 ? QString("History %1").arg(first) : QString("Screen %1").arg(first + 1);
+                    auto *row = new QTreeWidgetItem(rows, {when(entry), position, cut["frame"].toString(),
+                                                          cut["task"].toString(), entry["id"].toString()});
+                    row->setData(0, Qt::UserRole, entry);
+                    row->setData(0, Qt::AccessibleDescriptionRole,
+                        QString("Match %1 of %2 · %3 · Frame %4 · Snapshot %5").arg(rows->topLevelItemCount()).arg(entries.size())
+                        .arg(position, row->text(2), row->text(4)) + "\ntask:" + row->text(3) + " · Run: " + cut["target"].toObject()["run"].toString());
+                }
+                const auto summary = QString("%1 matching · %2 scanned · %3 with missing or omitted history · %4 unavailable in collection")
+                    .arg(entries.size()).arg(data["scanned"].toInt()).arg(data["partialHistory"].toInt()).arg(data["unavailable"].toInt());
+                status->setText(summary + (entries.isEmpty() ? "" : " · Down to choose"));
+            }
+            if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(status, status->text());
+        }, input);
+    }
+
+    const SavedScope scope;
+    QObject *pending = nullptr;
+    LocalField *query = new LocalField;
+    QLabel *status = note("savedSearchCoverage"), *details = note("savedSearchDetails");
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *scan = new QPushButton("Scan"), *read = new QPushButton("Read match…");
+    ListActivation activation{this, rows, read};
+    VisibleChoice choice{rows, activation};
+};
+
 class Collection final : public QDialog {
 public:
     explicit Collection(QWidget *parent, SavedScope selection = {}, SavedTextReport report = {})
@@ -556,6 +720,14 @@ public:
         refresh->setObjectName("refreshOutput");
         refresh->setAutoDefault(false);
         actions->addWidget(refresh);
+        auto *find = new QPushButton("Find in saved text…");
+        find->setObjectName("findSavedText");
+        find->setAutoDefault(false);
+        find->setToolTip("Search encrypted snapshots in this list’s scope · Ctrl+F");
+        actions->addWidget(find);
+        activation.bind(find, [this] { new SavedSearch(this, scope); });
+        auto *search = new QShortcut(QKeySequence::Find, this, find, &QPushButton::click);
+        search->setAutoRepeat(false);
         auto *check = new QPushButton("Check encrypted copy…");
         check->setObjectName("checkOutputCopy");
         check->setAutoDefault(false);
@@ -644,10 +816,7 @@ private:
         rows->clear();
         describe();
         status->setText("Checking this device’s saved text. The keyring may ask you to unlock it…");
-        QStringList args{"archive", "list"};
-        if (!scope.task.isEmpty())
-            args << "task:" + scope.task << "--target" << QString::fromUtf8(QJsonDocument(scope.target).toJson(QJsonDocument::Compact));
-        fetch(this, args, [this, initial, previous, issued](const QJsonObject &data) {
+        fetch(this, scope.command("list"), [this, initial, previous, issued](const QJsonObject &data) {
             if (issued != generation) return;
             refresh->setEnabled(true);
             if (!scope.matches(data["scope"].toObject()) || !data["entries"].isArray() || !data["unavailable"].isDouble()) {

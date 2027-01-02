@@ -1,7 +1,6 @@
 //! An explicit, client-local scan, not an index. Neither the request to the
 //! keeper nor the response to the desktop contains the search string.
 use super::*;
-use gentrix_client::Grid;
 
 pub(crate) mod folders;
 pub(crate) mod prompts;
@@ -135,7 +134,7 @@ impl Scope {
 }
 
 #[derive(Serialize)]
-struct Point {
+pub(crate) struct Point {
     row: i32,
     column: usize,
 }
@@ -209,20 +208,20 @@ struct Report {
 
 // Keep physical row boundaries until after the literal search. A start at a
 // soft wrap belongs to the next row, an exclusive end to the preceding row.
-fn first(grid: &Grid, history: &[HistoryRow], needle: &str) -> Option<(Point, Point)> {
+pub(crate) fn first_literal<'a>(
+    history: &'a [HistoryRow],
+    screen: impl Iterator<Item = (&'a str, bool)>,
+    needle: &str,
+) -> Option<(Point, Point)> {
     let mut joined = String::new();
     let mut starts = Vec::new();
-    let rows = history
+    let mut rows = history
         .iter()
         .map(|r| (r.text.as_str(), r.wrapped))
-        // Screen evidence trims cursor padding and painted trailing spaces.
-        .chain(
-            grid.rows
-                .iter()
-                .map(|r| (r.text.trim_end_matches(' '), r.wrapped)),
-        );
-    let last = history.len() + grid.rows.len() - 1;
-    for (index, (text, wrapped)) in rows.enumerate() {
+        .chain(screen)
+        .enumerate()
+        .peekable();
+    while let Some((index, (text, wrapped))) = rows.next() {
         let row = index as i32 - history.len() as i32;
         if starts.is_empty() && !wrapped {
             if let Some(at) = text.find(needle) {
@@ -239,7 +238,7 @@ fn first(grid: &Grid, history: &[HistoryRow], needle: &str) -> Option<(Point, Po
         }
         starts.push(joined.len());
         joined.push_str(text);
-        if wrapped && index != last {
+        if wrapped && rows.peek().is_some() {
             continue;
         }
         if let Some(at) = joined.find(needle) {
@@ -397,7 +396,12 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                     };
                     *history_gaps += usize::from(gap == Some(true));
                     *alternate_screens += usize::from(grid.modes.alternate);
-                    first(&grid, &history, query).map(|(start, end)| {
+                    // Screen evidence trims cursor padding and painted trailing spaces.
+                    let screen = grid
+                        .rows
+                        .iter()
+                        .map(|r| (r.text.trim_end_matches(' '), r.wrapped));
+                    first_literal(&history, screen, query).map(|(start, end)| {
                         (
                             grid.frame,
                             Position::Output {

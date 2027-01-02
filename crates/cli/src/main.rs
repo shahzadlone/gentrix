@@ -89,6 +89,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-focus position task:ID --target JSON  (offline; exact reading position or null)\n\
   gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
   gentrix archive list [task:ID --target JSON] | archive read|discard-review|discard ID  (offline)\n\
+  gentrix archive search [task:ID --target JSON]  (offline; literal on stdin, first location per snapshot, no snippets)\n\
   gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\
   gentrix archive check-copy|read-copy FILE  (offline; read-copy takes review on stdin)\n\
   gentrix archive restore review|save FILE  (stdin: check-copy review, then restore review; new encrypted slot only)\n\

@@ -15,6 +15,7 @@
 #include "recovery.h"
 #include "rectangle.h"
 #include "resource_overview.h"
+#include "saved_output.h"
 #include "search.h"
 #include "tab_button.h"
 #include "terminal.h"
@@ -38446,10 +38447,121 @@ private slots:
         QTest::keyClick(dialog, Qt::Key_Escape);
     }
 
+    static void savedSearch(const QJsonObject &target, const QString &task, const QString &capture)
+    {
+        QWidget host;
+        host.show();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QApplication::clipboard()->setText("untouched");
+        for (const bool scoped : {false, true}) {
+            if (scoped) inspectSavedOutput(&host, task, target);
+            else manageSavedOutput(&host);
+            auto *collection = modal();
+            QVERIFY(collection && collection->objectName() == "savedOutput");
+            auto *list = collection->findChild<QTreeWidget *>("outputRows");
+            QTRY_COMPARE(list->topLevelItemCount(), scoped ? 2 : 3);
+            const auto selected = list->currentItem()->text(4);
+            QTRY_VERIFY(list->hasFocus());
+            QTest::keyClick(list, Qt::Key_F, Qt::ControlModifier);
+            auto *search = modal();
+            QVERIFY(search && search->objectName() == "savedSearch");
+            auto *query = search->findChild<QLineEdit *>("savedSearchQuery");
+            auto *rows = search->findChild<QTreeWidget *>("savedSearchRows");
+            auto *status = search->findChild<QLabel *>("savedSearchCoverage");
+            auto *read = search->findChild<QPushButton *>("readSavedMatch");
+            auto *scan = search->findChild<QPushButton *>("savedSearchScan");
+            QTRY_VERIFY(query->hasFocus() && query->text().isEmpty());
+            QVERIFY(!read->isEnabled() && !scan->isEnabled());
+            query->setText("private-history");
+            QTest::keyPress(query, Qt::Key_Return);
+            query->setText("private-screen");
+            QTest::keyRelease(query, Qt::Key_Return);
+            QVERIFY(scan->isEnabled() && !holdClient(qApp, "archive"));
+            QTest::keyClick(query, Qt::Key_Return);
+            auto *pending = holdClient(qApp, "archive");
+            QVERIFY(pending && !pending->arguments().join(' ').contains(query->text()));
+            QVERIFY(pending->waitForReadyRead(4000));
+            query->setText("private-history");
+            QTRY_VERIFY(!holdClient(qApp, "archive"));
+            QVERIFY(rows->topLevelItemCount() == 0 && !read->isEnabled());
+            QTest::keyClick(query, Qt::Key_Return);
+            QTRY_VERIFY(scan->isEnabled());
+            QCOMPARE(rows->topLevelItemCount(), scoped ? 0 : 1);
+            QVERIFY(status->text().contains(scoped ? "2 scanned · 0 with missing" : "3 scanned · 1 with missing"));
+            QVERIFY(!status->text().contains("private-history") && status->text().contains("1 unavailable"));
+            query->setText("ABcd");
+            QTest::keyClick(query, Qt::Key_Return);
+            {
+                QDialog cover(search);
+                cover.open();
+                cover.reject();
+            }
+            QTRY_VERIFY(!holdClient(qApp, "archive"));
+            QVERIFY(scan->isEnabled() && !rows->topLevelItemCount());
+            search->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(search));
+            query->setFocus();
+            QTest::keyClick(query, Qt::Key_Return);
+            QTRY_COMPARE(rows->topLevelItemCount(), 2);
+            QVERIFY(!read->isEnabled() && !search->findChild<QPlainTextEdit *>());
+            QTest::keyClick(query, Qt::Key_Down);
+            QTRY_VERIFY(rows->hasFocus() && read->isEnabled());
+            const auto spoken = spokenRow(rows, 0, 2);
+            QVERIFY(spoken.contains("Match 1 of 2 · History -1") && spoken.contains(task) && !spoken.contains("ABcd"));
+            auto *details = search->findChild<QLabel *>("savedSearchDetails");
+            QVERIFY(details->text().contains(target["run"].toString()));
+            QTRY_VERIFY(details->height() >= details->heightForWidth(details->width()));
+            const auto id = rows->currentItem()->text(4);
+            QTest::keyPress(rows, Qt::Key_Return);
+            QTest::keyClick(rows, Qt::Key_Down);
+            QTest::keyClick(rows, Qt::Key_Up);
+            QTest::keyRelease(rows, Qt::Key_Return);
+            QCOMPARE(modal(), search);
+            QCOMPARE(rows->currentItem()->text(4), id);
+            if (!capture.isEmpty() && scoped) QVERIFY(search->grab().save(capture + ".saved-search.png", "PNG"));
+            oneVisibleRow(rows);
+            revealSelectedRow(rows, {read});
+            rows->setFocus();
+            QTest::keyClick(rows, Qt::Key_Return);
+            auto *reader = modal();
+            QVERIFY(reader && reader->objectName() == "outputSnapshot");
+            auto *screen = reader->findChild<QPlainTextEdit *>("snapshotScreen");
+            QTRY_VERIFY(screen->textCursor().hasSelection());
+            QCOMPARE(screen->textCursor().selectedText(), QString("AB\u2029cd"));
+            QVERIFY(reader->findChild<QLabel *>("snapshotScope")->text().contains(id));
+            QVERIFY(!reader->findChild<QPushButton *>("snapshotApply")->isVisible());
+            QVERIFY(!reader->findChild<QPushButton *>("snapshotCopy")->isVisible());
+            screen->moveCursor(QTextCursor::End);
+            reader->findChild<QPushButton *>("snapshotPosition")->click();
+            QCOMPARE(screen->textCursor().selectedText(), QString("AB\u2029cd"));
+            if (!capture.isEmpty() && scoped) QVERIFY(reader->grab().save(capture + ".saved-match.png", "PNG"));
+            QTest::keyClick(reader, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), search);
+            QCOMPARE(query->text(), "ABcd");
+            const auto slot = qEnvironmentVariable("XDG_STATE_HOME") + "/gentrix-output/text-2";
+            QVERIFY(QFile::rename(slot, slot + ".aside"));
+            read->click();
+            auto *stale = modal();
+            QVERIFY(stale && stale->objectName() == "outputSnapshot");
+            QTRY_VERIFY(stale->findChild<QLabel *>("snapshotStatus")->text().contains("blocked"));
+            QVERIFY(stale->findChild<QPlainTextEdit *>("snapshotScreen")->toPlainText().isEmpty());
+            QVERIFY(QFile::rename(slot + ".aside", slot));
+            QTest::keyClick(stale, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), search);
+            QTest::keyClick(search, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), collection);
+            QCOMPARE(list->currentItem()->text(4), selected);
+            QCOMPARE(QApplication::clipboard()->text(), "untouched");
+            QTest::keyClick(collection, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+        }
+    }
+
     void savedOutput()
     {
         const auto mode = panes[1], pane = panes[2], task = panes[3];
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (mode == "scan") return savedSearch(QJsonDocument::fromJson(pane.toUtf8()).object(), task, capture);
         if (mode == "offline") {
             auto window = startSettings();
             QVERIFY(QTest::qWaitForWindowActive(window));

@@ -417,6 +417,70 @@ os.write(1, b'\r\nnew-cut')
         self.assertIsNotNone(self.keeper.poll())
         self.assertIsNotNone(self.node.poll())
 
+    def saved_search_fixture(self):
+        hidden = self.save()
+        pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, 'old\r\n0123456789ABcd 𝄞xy\r\nhard\r\nbreak'.encode())
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'break')
+        address = json.loads(self.cli('address', pane))
+        self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        first, second = self.save(), self.save()
+        stop(self.node)
+        stop(self.keeper)
+        (self.area / 'text-4').write_bytes(b'torn')
+        return hidden, first, second
+
+    def test_offline_search_keeps_run_scope_gaps_and_physical_unicode_coordinates(self):
+        hidden, first, second = self.saved_search_fixture()
+        before = self.files()
+        def scan(query, scope=None):
+            result = self.archive('search', *(self.scope if scope is None else scope), review=query)
+            self.assertEqual(result['unavailable'], 1)
+            for secret in ('private-history', 'private-screen', '0123456789', 'ABcd', '𝄞', 'break'):
+                self.assertNotIn(secret, str(result))
+            return result
+        global_hits = scan('private-history', ())
+        self.assertEqual((global_hits['scanned'], global_hits['partialHistory']), (3, 1))
+        one, = global_hits['entries']
+        self.assertEqual(one['id'], hidden)
+        self.assertLess(one['start']['row'], 0)
+        hits = scan('ABcd')
+        self.assertEqual((hits['scanned'], hits['partialHistory']), (2, 0))
+        self.assertEqual(hits['scope'], dict(task=self.scope[0][5:], target=json.loads(self.scope[2])))
+        self.assertEqual([e['id'] for e in hits['entries']], [first, second])
+        for e in hits['entries']:
+            self.assertEqual(e['start'], dict(row=-1, column=10))
+            self.assertEqual(e['end'], dict(row=0, column=2))
+        self.assertEqual(scan('xy')['entries'][0]['start'], dict(row=0, column=5))
+        self.assertEqual(scan(' 𝄞')['entries'][0]['end'], dict(row=0, column=5))
+        self.assertEqual(scan('AB')['entries'][0]['end'], dict(row=-1, column=12))
+        for miss in ('abcd', 'hardbreak', 'old0123', 'private-history', 'z' * 4096):
+            self.assertEqual(scan(miss)['entries'], [])
+        wrong = dict(json.loads(self.scope[2]), run='f' * 32)
+        self.assertEqual(scan('ABcd', (*self.scope[:2], json.dumps(wrong)))['scanned'], 0)
+        for bad in ('', '\n', 'x\0', 'x' * 4097):
+            self.archive('search', review=bad, failure='Invalid')
+        self.archive('search', 'ABcd', failure='Invalid')
+        self.assertEqual(json.loads(self.cli('archive', 'search', data=b'\xff', failure='Invalid')), {'refused': 'invalid'})
+        self.assertEqual(self.files(), before)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_offline_snapshot_search_opens_only_the_selected_cut_and_cancels_obsolete_reads(self):
+        self.saved_search_fixture()
+        before = self.files()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'scan', self.scope[2], self.scope[0][5:]],
+               env=env, cwd=self.root, timeout=20, check=True)
+        self.assertEqual(self.files(), before)
+        self.assertIsNotNone(self.keeper.poll())
+        self.assertIsNotNone(self.node.poll())
+
     def test_scoped_list_never_substitutes_a_different_task_run_or_keeper(self):
         first = self.save()
         original = self.scope
