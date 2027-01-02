@@ -778,9 +778,11 @@ If a terminal owner cannot supply a process list, `unavailable` lists those task
 
 **Find in output…** opens a separate blank query. Check space and state, optionally include up to 64 preceding physical rows, then choose **Scan** or release Enter in the query. No automatic scans. The first case-sensitive literal match in each task appears without surrounding text. Screen readers announce coverage, not the query or matches. Press Down to hear a result’s position, exact destination and source. **Read match…** or Enter on a selected row opens a read-only snapshot, highlighting only on the original frame. **Jump** opens the current task without carrying the output query into navigation. Neither action resumes a parked or ended task. Escape closes one layer at a time.
 
-Choose a single tab under **All tabs in scope** before scanning to read only that tab’s panes. The list shows each tab ID, state, pane count and first pane’s purpose. Search terms from the previous window do not limit this scan. Select **All tabs in scope** again to change space or state. Changing the tab discards the results without starting another scan.
+In **Processes**, **Folders**, **Branches** or **Find in output…**, choose a tab under **All tabs in scope** to check only that tab’s panes. The list shows each tab ID, state, pane count and first pane’s purpose. Changing the tab discards results without reading again. Choose **All tabs in scope** to change space or state. **Find in output…** takes the selected tab from Processes, never its query.
 
-The CLI accepts `--tab ID` on `search-output`, `search-folders` and `gents search-linked`. Other tabs don’t count toward the scan limits. A missing tab or one outside the requested space or state refuses the scan. Use `--layout REV` to require the same membership you reviewed.
+Refreshing Search or returning after a jump keeps the chosen tab but not the sample. If the tab changed, moved out of scope or disappeared, select a scope again before reading. Processes excludes ended tabs.
+
+The CLI accepts `--tab ID` on `processes`, `search-branches`, `search-output`, `search-folders` and `gents search-linked`. Other tabs don’t count toward the scan limits. A missing tab or one outside the requested space or state refuses the scan. Use `--layout REV` to require the same membership you reviewed.
 
 For output, marked commands and linked prompts, if the selected match is offscreen, **Read match…**, Enter on the list or **Jump** first brings the row back without opening it. Check the task and repeat the action. Scrolling the results or changing the query, scope or selection cancels a held action.
 

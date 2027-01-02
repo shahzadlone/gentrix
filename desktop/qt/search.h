@@ -68,6 +68,7 @@ struct SearchFilter {
     QString query, space, state;
     Kind kind = All;
     std::optional<Position> position;
+    struct TabScope { QString id, space, revision; } tab;
 };
 
 // Read-only sample. No lookup, process scan, jump or clipboard actions.

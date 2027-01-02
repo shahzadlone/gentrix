@@ -1362,11 +1362,21 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, ['Down', 'Down', 'Down'])
         find('Read processes')
         assert announcements() == []
+        for _ in range(6):
+            type_keys(screen, ['Tab'])
+            if any(n.focused and n.role == 'combo-box' and n.name == 'All tabs in scope' for n in scan(bus)[0].values()):
+                break
+        else:
+            raise AssertionError('Tab scope not reachable from search type')
+        type_keys(screen, ['Down'])
+        wait_for(lambda: any(n.focused and n.role == 'combo-box' and 'PrivateWorker' in n.name
+                             for n in scan(bus)[0].values()), 'one tab selected without reading')
+        assert announcements() == []
         focus(query)
         type_keys(screen, [*worker_pid])
         assert detail(read_node(bus, query)) == 'No destination selected'
         press('Read processes')
-        expect(['Tasks checked: 2/2 · Processes observed: 2 · Jump opens the task, not the sampled PID.'])
+        expect(['Tasks checked: 1/1 · Processes observed: 1 · Jump opens the task, not the sampled PID.'])
         focus(query)
         wait_for(lambda: 'Result 1 of 1' in detail(read_node(bus, query)), 'sampled PID')
         worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')
@@ -1381,8 +1391,8 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, ['Control_L+a', *'privatepath'])
         assert detail(read_node(bus, query)) == 'No destination selected'
         press('Read folders')
-        expect(['Tasks checked: 2/2 · Processes observed: 2 · Jump opens the task, not the sampled PID.',
-                'Tasks checked: 2/2 · Jump opens the task, not the folder.'])
+        expect(['Tasks checked: 1/1 · Processes observed: 1 · Jump opens the task, not the sampled PID.',
+                'Tasks checked: 1/1 · Jump opens the task, not the folder.'])
         focus(query)
         wait_for(lambda: 'Result 1 of 1' in detail(read_node(bus, query)), 'sampled folder')
         worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')

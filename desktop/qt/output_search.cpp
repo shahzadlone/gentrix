@@ -7,7 +7,7 @@
 #include "palette.h"
 #include "recovery.h"
 #include "visible_choice.h"
-#include "visible_message.h"
+#include "scan_tabs.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -19,7 +19,6 @@
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QPushButton>
-#include <QSignalBlocker>
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
@@ -155,21 +154,14 @@ public:
         const auto layout = snapshot["layout"].toObject();
         instance = layout["instance"].toObject();
         revision = layout["revision"].toString();
-        QHash<QString, QString> names;
         for (const auto &v : snapshot["results"].toArray()) {
             const auto entry = v.toObject();
             tasks.insert(entry["task"].toString(), entry);
-            const auto id = entry["tab"].toString();
-            if (!names.contains(id)) names.insert(id, visibleMessage(entry["purpose"].toString("Terminal")));
         }
         for (const auto &v : layout["tabs"].toArray()) {
             const auto tab = v.toObject();
             const auto id = tab["id"].toString();
             revisions.insert(id, tab["revision"].toString());
-            const int n = 1 + tab["splits"].toArray().size();
-            const QString mode = tab.contains("end") ? "Ended" : tab["hold"].isObject() ? "Parked" : "Open";
-            tabs.append({id, tab["space"].toString(layout["space"].toString()), mode,
-                         "Tab " + id + " · " + mode + " · " + QString::number(n) + (n == 1 ? " pane · " : " panes · ") + names.value(id)});
         }
         auto *box = new QVBoxLayout(this);
         source->setObjectName("outputSource");
@@ -203,11 +195,12 @@ public:
         scopeBar->addWidget(recent);
         box->addLayout(scopeBar);
         tabFilter->setObjectName("outputTab");
-        tabFilter->setAccessibleName("Tab to scan, including all its panes");
-        tabFilter->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        tabFilter->setToolTip("Choose one tab by ID and first pane purpose. Select All tabs in scope to change space or state.");
         box->addWidget(tabFilter);
-        listTabs();
+        tabFilter->pin = scope.tab;
+        tabFilter->load(snapshot);
+        tabFilter->list(scope.space, scope.state);
+        space->setEnabled(tabFilter->currentIndex() == 0);
+        state->setEnabled(tabFilter->currentIndex() == 0);
         auto *bar = new QHBoxLayout;
         query->setObjectName("outputQuery");
         query->setAccessibleName("Case-sensitive terminal text");
@@ -255,13 +248,14 @@ public:
         connect(rows, &QTreeWidget::itemSelectionChanged, this, &OutputSearch::select);
         connect(query, &QLineEdit::textChanged, this, &OutputSearch::invalidate);
         const auto scopeChanged = [this] {
-            listTabs();
+            tabFilter->list(space->currentData().toString(), state->currentIndex() ? state->currentText() : QString());
             invalidate();
         };
         connect(space, &QComboBox::currentIndexChanged, this, scopeChanged);
         connect(state, &QComboBox::currentIndexChanged, this, scopeChanged);
         connect(tabFilter, &QComboBox::currentIndexChanged, this, [this](int index) {
             // Changing a broader filter must not silently drop a tab pin.
+            tabFilter->choose();
             space->setEnabled(index == 0);
             state->setEnabled(index == 0);
             invalidate();
@@ -288,18 +282,6 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         return activation.filter(object, event, object == query ? scan : nullptr);
-    }
-
-    void listTabs()
-    {
-        const QSignalBlocker block(tabFilter);
-        tabFilter->clear();
-        tabFilter->addItem("All tabs in scope");
-        const auto place = space->currentData().toString();
-        for (const auto &tab : std::as_const(tabs)) {
-            if ((!place.isEmpty() && tab.space != place) || (state->currentIndex() && tab.state != state->currentText())) continue;
-            tabFilter->addItem(tab.label, tab.id);
-        }
     }
 
     Match *current() const
@@ -354,8 +336,9 @@ private:
         if (rows->hasFocus() || details->hasFocus() || scan->hasFocus()) query->setFocus();
         rows->clear();
         select();
-        scan->setEnabled(!query->text().isEmpty());
-        status->setText("Choose Scan or release Enter in the query. No automatic searches.");
+        scan->setEnabled(tabFilter->currentIndex() >= 0 && !query->text().isEmpty());
+        status->setText(tabFilter->currentIndex() < 0 ? "Tab changed or unavailable. Choose a scope before scanning." :
+                        "Choose Scan or release Enter in the query. No automatic searches.");
     }
 
     void reportScan(const QString &message)
@@ -452,9 +435,7 @@ private:
     QString revision;
     QHash<QString, QJsonObject> tasks;
     QHash<QString, QString> revisions;
-    struct TabChoice { QString id, space, state, label; };
-    QList<TabChoice> tabs;
-    QComboBox *tabFilter = new QComboBox;
+    ScanTabs *tabFilter = new ScanTabs;
     QComboBox *source = new QComboBox, *space = new QComboBox, *state = new QComboBox;
     QLabel *privacy = new QLabel;
     QCheckBox *recent = new QCheckBox("Include 64 recent rows");
