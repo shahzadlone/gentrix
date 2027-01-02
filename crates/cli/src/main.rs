@@ -171,7 +171,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search [QUERY] [--instance BOOT KEEPER]\n\
       search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
       task:PREFIX | pane:PREFIX | run:PREFIX | tab:PREFIX | space:PREFIX | project:PREFIX\n\
-  gentrix processes [QUERY] [--space ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix processes [QUERY] [--space ID] [--tab ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]\n\

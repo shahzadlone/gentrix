@@ -411,14 +411,17 @@ exit 23
         self.cli('park', place['tab'], '1', 'unlimited')
         layout = json.loads(self.cli('tabs'))['layout']
         before = [self.status(p)['grants'] for p in (home, first, second, held)]
-        def sample(query, where, state, expected, matched):
+        def sample(query, where, state, expected, matched, tab=None):
             args = ['processes', query]
             if where:
                 args += ['--space', where]
+            if tab:
+                args += ['--tab', tab]
             if state:
                 args += ['--state', state]
             report = json.loads(self.cli(*args, '--layout', layout['revision']))
             self.assertEqual((report['space'], report['state']), (where, state))
+            self.assertEqual(report.get('tab'), tab)
             self.assertEqual((report['eligible'], report['scanned'], report['observed']), (expected,) * 3)
             self.assertFalse(report['limited'] or report['incomplete'])
             self.assertEqual([r['target']['pane'] for r in report['results']], matched)
@@ -428,14 +431,41 @@ exit 23
         sample(str(self.status(home)['pid']), space, None, 3, [])
         sample(str(self.status(second)['pid']), None, 'open', 3, [second])
         sample('cat', empty, None, 0, [])
+        tab = json.loads(self.cli('address', first))['tab']
+        sample('cat', None, None, 2, [first, second], tab)
+        sample(str(self.status(held)['pid']), space, 'open', 2, [], tab)
+        sample('cat', space, 'parked', 1, [held], place['tab'])
+        for flags in [('--space', layout['space'], '--tab', tab), ('--tab', tab, '--state', 'parked'),
+                      ('--tab', place['tab'], '--state', 'open')]:
+            self.assertEqual(json.loads(self.cli('processes', *flags, failure='Stale')), {'refused': 'stale'})
+        self.cli('processes', '--tab', 'f' * 32, failure='Missing')
         self.assertFalse(json.loads(self.cli('processes', '--', '--state', '--space', space))['results'])
         for bad in [('--space',), ('--state', 'ended'), ('--state', 'open', '--state', 'parked'),
-                    ('--space', space, '--space', empty), ('--layout', '01'), ('--spaces',)]:
+                    ('--space', space, '--space', empty), ('--layout', '01'), ('--spaces',),
+                    ('--tab', tab, '--tab', tab), ('--tab',), ('--recent', '1'), ('--output',), ('--command',)]:
             self.cli('processes', *bad, failure='Gentrix · local runtime')
         self.cli('processes', '--space', 'a' * 32, failure='Missing')
         self.assertEqual([self.status(p)['grants'] for p in (home, first, second, held)], before)
         self.cli('recover', place['tab'], '2', next(t['hold']['operation'] for t in layout['tabs'] if t['id'] == place['tab']))
         self.cli('processes', '--space', space, '--state', 'parked', '--layout', layout['revision'], failure='Stale')
+
+    def test_ended_tab_is_not_an_empty_process_sample_or_a_wider_read(self):
+        from layout import Layout
+        pane = self.cli('open', '--', '/bin/true')
+        self.cli('wait', pane, '3')
+        address = json.loads(self.cli('address', pane))
+        tab = address['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        held, = Layout.tabs(self)
+        fd, proc, _ = Layout.review(self, held, held['hold']['operation'])
+        os.write(fd, f'end {tab}\n'.encode())
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        other = self.cli('open', '--', '/bin/cat')
+        self.assertEqual(json.loads(self.cli('processes', '--tab', tab, failure='Stale')), {'refused': 'stale'})
+        report = json.loads(self.cli('processes'))
+        self.assertEqual(report['eligible'], 1)
+        self.assertEqual(report['results'][0]['target']['pane'], other)
 
     def test_pressure_is_shared_even_without_viewers_and_never_rebinds_a_dead_leader(self):
         from events import Events

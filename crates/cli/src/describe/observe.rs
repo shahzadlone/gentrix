@@ -50,7 +50,13 @@ pub(crate) struct Request<'a> {
     version: u16,
     capability: &'a str,
     scope: Pin,
-    // Null must not widen a filtered sample to both open and parked tabs.
+    // Null must not widen a filtered sample to other tabs or states.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    tab: Option<TabId>,
     #[serde(
         default,
         borrow,
@@ -115,6 +121,7 @@ pub(crate) fn continuation(
         version: VERSION,
         capability: EVENTS.0,
         scope: tab.map_or(Pin::Host(instance), |id| Pin::Tab { instance, id }),
+        tab: None,
         state: None,
         page: Some(Page {
             after,
@@ -254,7 +261,7 @@ const SPACE: &[Route] = &[
         PROCESSES,
         "processes",
         "--space",
-        "Only this space at this layout revision. Samples open and parked tasks, including private program names and PIDs. Check coverage; missing results do not prove exit.",
+        "Only this space at this layout revision. Samples open and parked tasks, including private program names and PIDs. Add tab or state to the JSON to narrow the read. Missing results do not prove exit.",
     ),
 ];
 const FOLDER: Route = Route(
@@ -364,7 +371,7 @@ impl Pin {
         routes.iter().find(|route| route.0 == method)
     }
 
-    fn args(self, route: &Route, state: Option<&str>) -> Vec<String> {
+    fn args(self, route: &Route, tab: Option<TabId>, state: Option<&str>) -> Vec<String> {
         let mut args = vec![route.1.to_owned()];
         if let Self::Operation { id, .. } = self {
             args.push(id.to_string());
@@ -391,6 +398,9 @@ impl Pin {
             } = self
             {
                 args.push(id.to_string());
+                if let Some(tab) = tab {
+                    args.extend(["--tab".into(), tab.to_string()]);
+                }
                 if let Some(state) = state {
                     args.extend(["--state".into(), state.into()]);
                 }
@@ -428,6 +438,7 @@ fn read_request(scope: Pin, route: &Route) -> Request<'static> {
         version: VERSION,
         capability: route.0,
         scope,
+        tab: None,
         state: None,
         page: None,
         wait: None,
@@ -525,7 +536,7 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
         });
     };
     Some(Example {
-        command: command(scope, scope.args(route, None)),
+        command: command(scope, scope.args(route, None, None)),
         boundary: route.3,
         request: Some(read_request(scope, route)),
     })
@@ -605,10 +616,10 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         return Err(Refusal::Invalid);
     }
     let instance = req.scope.instance();
-    if let Some(state) = req.state
+    if (req.tab.is_some() || req.state.is_some())
         && (!matches!(req.scope, Pin::Space { .. })
             || req.capability != PROCESSES
-            || !matches!(state, "open" | "parked")
+            || !matches!(req.state, None | Some("open" | "parked"))
             || req.preview.is_some()
             || req.page.is_some()
             || req.wait.is_some())
@@ -661,7 +672,7 @@ pub(crate) fn read(options: &[String]) -> Result<Observation, Refusal> {
         args.push("--explain".into());
         args
     } else {
-        req.scope.args(route, req.state)
+        req.scope.args(route, req.tab, req.state)
     };
     Ok(Observation {
         args,
@@ -722,7 +733,10 @@ pub(super) fn schema(info: &Description) -> Value {
                 request["properties"]["state"] = json!({
                     "enum":["open","parked"],"description":"Only for run.processes. Omit to sample both states."
                 });
-                request["if"] = json!({"required":["state"]});
+                request["properties"]["tab"] = json!({
+                    "$ref":"#/$defs/id","description":"Only for run.processes. Check one open or parked tab in this space, including its splits."
+                });
+                request["if"] = json!({"anyOf":[{"required":["tab"]},{"required":["state"]}]});
                 request["then"] = json!({"properties":{"capability":{"const":PROCESSES}}});
             }
             if methods.contains(&EVENTS.0) {

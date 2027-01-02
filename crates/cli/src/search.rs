@@ -373,11 +373,13 @@ struct ProcessMatch {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct ProcessSearch<'a> {
+struct ProcessSearch {
     instance: Instance,
     revision: Revision,
     space: Option<SpaceId>,
-    state: Option<&'a str>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<TabId>,
+    state: Option<content::State>,
     eligible: usize,
     scanned: usize,
     observed: usize,
@@ -424,26 +426,13 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
         [value, rest @ ..] if !value.starts_with("--") => (value.as_str(), rest),
         _ => ("", args),
     };
-    let (space, args) = match args {
-        [flag, value, rest @ ..] if flag == "--space" => {
-            (Some(value.parse().map_err(io::Error::other)?), rest)
-        }
-        _ => (None, args),
-    };
-    let (state, args) = match args {
-        [flag, value, rest @ ..] if flag == "--state" => match value.as_str() {
-            "open" | "parked" => (Some(value.as_str()), rest),
-            _ => return Err(invalid()),
-        },
-        _ => (None, args),
-    };
-    let revision = spaces::layout_pin(args)?;
-    let (layout, _) = tabs::tabs(client)?;
-    if revision.is_some_and(|r| r != layout.revision) {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
+    let scope = content::Scope::placement(args)?;
+    if scope.state == Some(content::State::Ended) {
+        return Err(invalid());
     }
-    if space.is_some_and(|id| !gentrix_core::layout::has_space(&layout, id)) {
-        return print_outcome(Outcome::Refused(Refusal::Missing));
+    let (layout, _) = tabs::tabs(client)?;
+    if let Err(reason) = scope.validate(&layout) {
+        return print_outcome(Outcome::Refused(reason));
     }
     let tasks: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b.task)).collect();
     let query = query.trim().to_lowercase();
@@ -451,8 +440,9 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
     let mut report = ProcessSearch {
         instance: layout.instance,
         revision: layout.revision,
-        space,
-        state,
+        space: scope.space,
+        tab: scope.tab,
+        state: scope.state,
         eligible: 0,
         scanned: 0,
         observed: 0,
@@ -462,12 +452,11 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
         results: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
-    for tab in &layout.tabs {
-        let place = tab.space.unwrap_or(layout.space);
-        if tab.end.is_some()
-            || space.is_some_and(|id| id != place)
-            || state.is_some_and(|s| (s == "parked") != tab.hold.is_some())
-        {
+    for (tab, place, state) in scope.tabs(&layout) {
+        if state == content::State::Ended {
+            if scope.tab.is_some() {
+                return print_outcome(Outcome::Refused(Refusal::Stale));
+            }
             continue;
         }
         // Keep counting eligible tasks even after the observation budget

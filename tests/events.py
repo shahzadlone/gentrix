@@ -801,6 +801,43 @@ os.write(1, b'\r\nclosed')
         for request in [host, local, hit['next'], change]:
             self.assertEqual(observe(request, 'Stale'), {'refused': 'stale'})
 
+    def test_tab_process_filter_never_widens_a_pinned_space_observation(self):
+        first = self.cli('open', '--', '/bin/cat')
+        split = self.cli('split', first, 'right', '1', '--', '/bin/cat')
+        peer = self.cli('open', '--', '/bin/cat')
+        other = self.cli('open', '--space', self.cli('space-new', 'Other'), '--', '/bin/cat')
+        place = json.loads(self.cli('address', first))
+        tab = place['tab']
+        before = self.cli('journal'), self.cli('list')
+        def requests():
+            return json.loads(self.cli('describe', '--examples', 'space:' + place['space']))['examples']
+        def read(req, failure=None):
+            return json.loads(self.cli('observe', data=json.dumps(req).encode(), failure=failure))
+        examples = requests()
+        req = dict(examples['run.processes']['request'], tab=tab)
+        result = read(req)
+        self.assertEqual((result['tab'], result['eligible'], result['scanned']), (tab, 2, 2))
+        self.assertEqual([r['target']['pane'] for r in result['results']], [first, split])
+        self.assertNotIn(peer, json.dumps(result))
+        self.assertNotIn(other, json.dumps(result))
+        self.assertEqual(read(dict(req, state='open'))['eligible'], 2)
+        read(dict(req, state='parked'), 'Stale')
+        read(dict(req, tab=json.loads(self.cli('address', other))['tab']), 'Stale')
+        read(dict(req, tab='f' * 32), 'Missing')
+        for value in (None, False, '', '0' * 32, 'tab:' + tab, {'id': tab}):
+            read(dict(req, tab=value), 'Invalid')
+        task = json.loads(self.cli('describe', '--examples', 'task:' + place['task'], '--target', json.dumps(place['target'])))
+        for selection, method in [(examples, 'space.list'), (task['examples'], 'run.processes'),
+                                  (task['examples'], 'events.subscribe'), (task['examples'], 'pane.split')]:
+            read(dict(selection[method]['request'], tab=tab), 'Invalid')
+        self.assertEqual((self.cli('journal'), self.cli('list')), before)
+        self.cli('park', tab, '2', 'unlimited')
+        read(req, 'Stale')
+        fresh = dict(requests()['run.processes']['request'], tab=tab, state='parked')
+        parked = read(fresh)
+        self.assertEqual([r['target']['pane'] for r in parked['results']], [first, split])
+        self.assertTrue(all(r['parked'] for r in parked['results']))
+
     def test_space_examples_observe_only_open_tabs_without_selecting_a_member(self):
         other = self.cli('open', '--', '/bin/cat')
         home = json.loads(self.cli('address', other))['space']
