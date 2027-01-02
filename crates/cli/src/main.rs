@@ -174,7 +174,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix processes [QUERY] [--space ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--tab ID] [--state open|parked|ended] [--recent 1..64|--command|--output] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix command-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked command)\n\
   gentrix output-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked output)\n\

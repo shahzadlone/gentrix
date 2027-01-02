@@ -7,10 +7,10 @@ pub(crate) mod folders;
 pub(crate) mod prompts;
 
 #[derive(Default)]
-struct Scope {
-    space: Option<SpaceId>,
-    tab: Option<TabId>,
-    state: Option<State>,
+pub(super) struct Scope {
+    pub(super) space: Option<SpaceId>,
+    pub(super) tab: Option<TabId>,
+    pub(super) state: Option<State>,
     revision: Option<Revision>,
     recent: u32,
     marked: Option<MarkedScope>,
@@ -18,13 +18,21 @@ struct Scope {
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
-enum State {
+pub(super) enum State {
     Open,
     Parked,
     Ended,
 }
 
 impl Scope {
+    pub(super) fn placement(args: &[String]) -> io::Result<Self> {
+        let scope = Self::parse(args)?;
+        if scope.marked.is_some() || scope.recent != 0 {
+            return Err(invalid());
+        }
+        Ok(scope)
+    }
+
     fn parse(mut args: &[String]) -> io::Result<Self> {
         let mut scope = Self::default();
         while !args.is_empty() {
@@ -78,7 +86,7 @@ impl Scope {
         Ok(scope)
     }
 
-    fn validate(&self, layout: &Layout) -> Result<(), Refusal> {
+    pub(super) fn validate(&self, layout: &Layout) -> Result<(), Refusal> {
         if self.revision.is_some_and(|r| r != layout.revision) {
             return Err(Refusal::Stale);
         }
@@ -102,7 +110,10 @@ impl Scope {
         Ok(())
     }
 
-    fn tabs<'a>(&self, layout: &'a Layout) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
+    pub(super) fn tabs<'a>(
+        &self,
+        layout: &'a Layout,
+    ) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
         layout.tabs.iter().filter_map(move |tab| {
             if self.tab.is_some_and(|id| id != tab.id) {
                 return None;

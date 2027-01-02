@@ -80,10 +80,7 @@ struct Found {
 }
 
 pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
-    let scope = Scope::parse(args)?;
-    if scope.marked.is_some() || scope.recent != 0 {
-        return Err(invalid());
-    }
+    let scope = Scope::placement(args)?;
     if !supported(client) || !client.supports("tab.inspect") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }

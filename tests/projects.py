@@ -641,6 +641,14 @@ class Projects(LocalDesk):
         self.assertEqual((exact['tab'], exact['eligible'], exact['plain'], exact['detached']), (tab, 1, 0, 0))
         self.assertEqual(exact['results'], [dict(row, tasks=[members[first], members[split]])])
         self.assertEqual(scan('--tab', address['tab'])['results'], [dict(row, tasks=[members[twin]])])
+        self.assertIsNone(report['state'])
+        opened = scan('--state', 'open')
+        self.assertEqual((opened['state'], opened['eligible']), ('open', 3))
+        self.assertEqual(opened['results'], exact['results'])
+        parked = scan('--space', group, '--state', 'parked')
+        self.assertEqual((parked['state'], parked['eligible']), ('parked', 1))
+        self.assertEqual(parked['results'], [dict(row, tasks=[members[twin]])])
+        self.assertEqual(scan('--state', 'ended')['eligible'], 0)
         self.assertFalse(trace.exists())
         self.cli('search-branches', '--space', group, '--tab', tab, *guard, failure='Stale')
         self.cli('search-branches', '--tab', 'f' * 32, *guard, failure='Missing')
@@ -663,6 +671,55 @@ class Projects(LocalDesk):
         row, = scan('--branch', 'slash', '--space', group)['results']
         self.assertEqual({m['target']['pane'] for m in row['tasks']}, {first, split, twin})
         self.assertTrue(all(m['space'] == group for m in row['tasks']))
+
+    def test_branch_state_excludes_unselected_head_reads_and_fences_tab_transitions(self):
+        from layout import Layout
+        folder = self.root / 'private-root'
+        folder.mkdir()
+        self.git(folder, 'init', '-q', '-b', 'private/branch')
+        pane = self.cli('project-open', self.add(folder), self.layout()['space'])
+        self.cli('send', pane, data=b'exit\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        address = json.loads(self.cli('address', pane))
+        tab = address['tab']
+        self.cli('park', tab, '1', 'unlimited')
+        held, = self.layout()['tabs']
+        libc = ctypes.CDLL(None)
+        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        self.assertGreaterEqual(watch, 0)
+        self.addCleanup(os.close, watch)
+        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(folder / '.git/HEAD'), 0x21), 0)
+
+        def excluded(state):
+            report = json.loads(self.cli('search-branches', '--state', state))
+            self.assertEqual((report['eligible'], report['results']), (0, []))
+            failed = self.cli('search-branches', '--tab', tab, '--state', state, failure='Stale')
+            self.assertEqual(json.loads(failed), {'refused': 'stale'})
+            with self.assertRaises(BlockingIOError):
+                os.read(watch, 4096)
+
+        def included(state):
+            report = json.loads(self.cli('search-branches', '--branch', 'PRIVATE', '--tab', tab, '--state', state))
+            self.assertTrue(os.read(watch, 4096))
+            self.assertEqual((report['eligible'], report['named'], report['state']), (1, 1, state))
+            row, = report['results']
+            member, = row['tasks']
+            self.assertEqual((row['branch'], member['target'], member['ended']),
+                             ('private/branch', address['target'], state == 'ended'))
+
+        for flags in [('--state', 'removed'), ('--state', 'parked', '--state', 'open'),
+                      ('--recent', '2'), ('--output',), ('--command',)]:
+            self.assertEqual(self.cli('search-branches', *flags, failure='Gentrix'), '')
+        excluded('open')
+        excluded('ended')
+        included('parked')
+        fd, proc, _ = Layout.review(self, held, held['hold']['operation'])
+        os.write(fd, f'end {tab}\n'.encode())
+        proc.communicate(timeout=5)
+        self.assertEqual(proc.returncode, 0)
+        excluded('parked')
+        excluded('open')
+        included('ended')
 
     def test_branch_search_omits_unsafe_unreadable_or_changed_roots(self):
         base = self.root / 'base'
@@ -749,6 +806,11 @@ class Projects(LocalDesk):
             folder.mkdir(parents=True)
             self.git(folder, 'init', '-q', '-b', 'topic/twin')
             panes.append(self.cli('project-open', self.add(folder), group))
+        held = self.root / 'parked'
+        held.mkdir()
+        self.git(held, 'init', '-q', '-b', 'private/parked')
+        parked = self.cli('project-open', self.add(held), group)
+        self.cli('park', json.loads(self.cli('address', parked))['tab'], '1', 'unlimited')
         before = self.layout()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

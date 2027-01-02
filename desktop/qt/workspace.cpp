@@ -4075,7 +4075,7 @@ private:
         {
             const auto unavailable = QStringLiteral("Branch unavailable");
             if (reply["instance"] != owner || reply["revision"] != cut || reply["space"] != space || reply["tab"] != tab ||
-                reply["eligible"].toInt() != 1 || reply["limited"].toBool(true)) return unavailable;
+                reply["state"] != "open" || reply["eligible"].toInt() != 1 || reply["limited"].toBool(true)) return unavailable;
             const auto matches = reply["results"].toArray();
             if (matches.isEmpty()) {
                 if (reply["detached"].toInt() == 1) return "Last: detached HEAD";
@@ -4139,7 +4139,7 @@ private:
             branchRead = new QObject(this);
             branchHints[preview.space] = "Checking branch…";
             updateRail();
-            fetch(branchRead, {"search-branches", "--space", preview.space, "--tab", preview.tab, "--layout", preview.cut,
+            fetch(branchRead, {"search-branches", "--space", preview.space, "--tab", preview.tab, "--state", "open", "--layout", preview.cut,
                                "--instance", preview.owner["boot"].toString(), preview.owner["keeper"].toString()},
                   [this, preview](const QJsonObject &reply) {
                 std::exchange(branchRead, nullptr)->deleteLater();

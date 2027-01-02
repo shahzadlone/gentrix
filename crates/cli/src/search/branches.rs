@@ -26,6 +26,7 @@ struct Report<'a> {
     space: Option<SpaceId>,
     #[serde(skip_serializing_if = "Option::is_none")]
     tab: Option<TabId>,
+    state: Option<content::State>,
     eligible: usize,
     named: usize,
     detached: usize,
@@ -40,51 +41,20 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
         [flag, value, rest @ ..] if flag == "--branch" => (value.to_lowercase(), rest),
         _ => (String::new(), args),
     };
-    let (space, args) = match args {
-        [flag, value, rest @ ..] if flag == "--space" => {
-            (Some(value.parse().map_err(io::Error::other)?), rest)
-        }
-        _ => (None, args),
-    };
-    let (selected, args) = match args {
-        [flag, value, rest @ ..] if flag == "--tab" => (
-            Some(value.parse::<TabId>().map_err(io::Error::other)?),
-            rest,
-        ),
-        _ => (None, args),
-    };
-    let revision = spaces::layout_pin(args)?;
+    let scope = content::Scope::placement(args)?;
     if !client.supports("project.inspect") || !client.supports("tab.inspect") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
     let (layout, _) = tabs::tabs(client)?;
-    if revision.is_some_and(|r| r != layout.revision) {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
-    }
-    if space.is_some_and(|id| !gentrix_core::layout::has_space(&layout, id)) {
-        return print_outcome(Outcome::Refused(Refusal::Missing));
+    if let Err(reason) = scope.validate(&layout) {
+        return print_outcome(Outcome::Refused(reason));
     }
     // A project can own many splits and appear in several spaces. Read it
     // once, in first-visible-task order, without inspecting unrelated roots.
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut grouped = HashMap::<ProjectId, Vec<Member>>::new();
     let mut order = Vec::new();
-    let tabs = if let Some(id) = selected {
-        let Some(tab) = layout.tabs.iter().find(|tab| tab.id == id) else {
-            return print_outcome(Outcome::Refused(Refusal::Missing));
-        };
-        if space.is_some_and(|s| s != tab.space.unwrap_or(layout.space)) {
-            return print_outcome(Outcome::Refused(Refusal::Stale));
-        }
-        std::slice::from_ref(tab)
-    } else {
-        layout.tabs.as_slice()
-    };
-    for tab in tabs {
-        let place = tab.space.unwrap_or(layout.space);
-        if space.is_some_and(|s| s != place) {
-            continue;
-        }
+    for (tab, place, _) in scope.tabs(&layout) {
         for target in tab.targets() {
             let binding = bindings.get(&target.run).ok_or_else(invalid)?;
             let Some(id) = binding.project else { continue };
@@ -106,8 +76,9 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
-        space,
-        tab: selected,
+        space: scope.space,
+        tab: scope.tab,
+        state: scope.state,
         eligible: order.len(),
         named: 0,
         detached: 0,

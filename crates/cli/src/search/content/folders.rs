@@ -31,10 +31,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         [flag, rest @ ..] if flag == "--stdin" => (true, rest),
         _ => (false, args),
     };
-    let scope = Scope::parse(args)?;
-    if scope.marked.is_some() || scope.recent != 0 {
-        return Err(invalid());
-    }
+    let scope = Scope::placement(args)?;
     if !client.supports("run.folders") || !client.supports("tab.inspect") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }

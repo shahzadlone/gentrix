@@ -380,6 +380,11 @@ public:
         return std::tie(score, recency, ordinal) < std::tie(other.score, other.recency, other.ordinal);
     }
 
+    bool inPlacement(const QString &space, const QString &state) const
+    {
+        return (space.isEmpty() || record["space"] == space) && (state.isEmpty() || placement == state);
+    }
+
     const QJsonObject record;
     const QString route;
     QString fixed, reported, alias, processPreview;
@@ -917,7 +922,7 @@ public:
             if (needsSample()) discardSample();
         });
         connect(state, &QComboBox::currentIndexChanged, this, [this] {
-            if (checkingProcesses() || checkingFolders()) discardSample();
+            if (checkingProcesses() || checkingFolders() || checkingBranches()) discardSample();
         });
         for (auto *choice : {kind, space, state}) {
             filters->addWidget(choice, 1);
@@ -1347,27 +1352,34 @@ private:
                 "Ended tabs and empty spaces have no process list. Choose Open, Parked or All states.");
             return;
         }
-        sample->setEnabled(loaded && (checkingBranches() || (checkingBlocks() && space->currentIndex() > 0)));
-        sample->setText(checkingBranches() ? "Check branches" : "Check reports");
-        sampleCoverage->setText(checkingBranches() ?
-            "Check saved projects in the chosen spaces, across all tab states. Reads local HEAD and worktree metadata without running Git." :
-            "Choose a space and check for programs reporting blocked elsewhere. Counts only · No report text or approvals.");
+        if (checkingBranches()) {
+            const bool eligible = state->currentData() != "Empty";
+            sample->setEnabled(loaded && eligible);
+            sample->setText("Check branches");
+            sampleCoverage->setText(eligible ? "Check local HEAD and worktree metadata in the selected spaces and tab states without running Git." :
+                "Empty spaces have no task branches. Choose Open, Parked, Ended or All states.");
+            return;
+        }
+        sample->setEnabled(loaded && checkingBlocks() && space->currentIndex() > 0);
+        sample->setText("Check reports");
+        sampleCoverage->setText("Choose a space and check for programs reporting blocked elsewhere. Counts only · No report text or approvals.");
     }
 
     bool applyBranches(const QJsonObject &data)
     {
-        const auto here = space->currentData().toString();
+        const auto here = space->currentData().toString(), filter = state->currentData().toString();
         const int eligible = data["eligible"].toInt(-1), named = data["named"].toInt(-1);
         const int detached = data["detached"].toInt(-1), plain = data["plain"].toInt(-1), unavailable = data["unavailable"].toInt(-1);
         const auto checked = qint64(named) + detached + plain + unavailable;
         if (data["instance"] != owner || data["revision"] != revision || !data["results"].isArray() || !data["limited"].isBool()
+            || (filter.isEmpty() ? !data["state"].isNull() : data["state"] != filter.toLower())
             || (here.isEmpty() ? !data["space"].isNull() : data["space"] != here) || named < 0 || detached < 0 || plain < 0
             || unavailable < 0 || checked > eligible || data["limited"].toBool() != (checked < eligible)
             || named != data["results"].toArray().size()) return false;
         QHash<QString, int> expected;
         for (const auto *entry : std::as_const(tasks)) {
             const auto &row = entry->record;
-            if (row["project"].isString() && (here.isEmpty() || row["space"] == here)) ++expected[row["project"].toString()];
+            if (row["project"].isString() && entry->inPlacement(here, filter)) ++expected[row["project"].toString()];
         }
         if (eligible != expected.size()) return false;
         QHash<Destination *, QString> matches;
@@ -1380,7 +1392,7 @@ private:
                 const auto row = member.toObject();
                 auto *entry = tasks.value(row["task"].toString());
                 if (!entry || matches.contains(entry) || entry->record["project"] != id || entry->record["root"] != project["root"] ||
-                    (!here.isEmpty() && row["space"] != here)) return false;
+                    !entry->inPlacement(here, filter)) return false;
                 for (const auto *key : {"target", "space", "tab", "parked", "ended"})
                     if (entry->record[key] != row[key]) return false;
                 matches.insert(entry, branch);
@@ -1450,21 +1462,18 @@ private:
 
     bool applyFolders(const QJsonObject &data)
     {
-        const auto here = space->currentData().toString(), filter = state->currentData().toString().toLower();
+        const auto here = space->currentData().toString(), filter = state->currentData().toString();
         const int eligible = data["eligible"].toInt(-1), scanned = data["scanned"].toInt(-1);
         const int unavailable = data["unavailable"].toInt(-1);
         const auto results = data["results"].toArray();
         if (data["instance"] != owner || data["revision"] != revision || !data["results"].isArray() ||
             (here.isEmpty() ? !data["space"].isNull() : data["space"] != here) ||
-            (filter.isEmpty() ? !data["state"].isNull() : data["state"] != filter) ||
+            (filter.isEmpty() ? !data["state"].isNull() : data["state"] != filter.toLower()) ||
             !data["limited"].isBool() || data["limited"].toBool() != (scanned < eligible) || scanned > eligible ||
             scanned != results.size() || unavailable < 0 || unavailable > scanned) return false;
         QSet<Destination *> expected;
-        for (auto *entry : std::as_const(tasks)) {
-            const auto &row = entry->record;
-            const auto placement = row["ended"].toBool() ? "ended" : row["parked"].toBool() ? "parked" : "open";
-            if ((here.isEmpty() || row["space"] == here) && (filter.isEmpty() || filter == placement)) expected.insert(entry);
-        }
+        for (auto *entry : std::as_const(tasks))
+            if (entry->inPlacement(here, filter)) expected.insert(entry);
         if (expected.size() != eligible) return false;
         for (const auto &value : results) {
             const auto group = value.toObject();
@@ -1535,15 +1544,12 @@ private:
         sample->setEnabled(false);
         const auto here = space->currentData().toString();
         QStringList request;
-        if (checkingProcesses() || checkingFolders()) {
-            sampleCoverage->setText(checkingFolders() ? "Reading private folders in scope…" : "Reading local process names and PIDs in scope…");
-            request << (checkingFolders() ? "search-folders" : "processes");
+        if (checkingProcesses() || checkingFolders() || checkingBranches()) {
+            sampleCoverage->setText(checkingFolders() ? "Reading private folders in scope…" :
+                                    checkingBranches() ? "Checking local branch names…" : "Reading local process names and PIDs in scope…");
+            request << (checkingFolders() ? "search-folders" : checkingBranches() ? "search-branches" : "processes");
             if (!here.isEmpty()) request << "--space" << here;
             if (state->currentIndex()) request << "--state" << state->currentData().toString().toLower();
-        } else if (checkingBranches()) {
-            sampleCoverage->setText("Checking local branch names…");
-            request << "search-branches";
-            if (!here.isEmpty()) request << "--space" << here;
         } else {
             sampleCoverage->setText("Checking program report counts outside the selected space…");
             request << "search-blocked" << here;
