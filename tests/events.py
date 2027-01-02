@@ -1255,6 +1255,9 @@ os.read(0, 1)
         screen = '01234567890 \nend\nlast\nready'
         self.assertEqual(self.cli('capture', pane), screen)
         self.assertEqual(json.loads(self.cli('evidence', task))['text'], screen)
+        mapped = json.loads(self.cli('evidence', task, '--cells'))
+        self.assertEqual(mapped['text'], screen)
+        self.assertEqual(mapped['cells'], dict(columns=12, screen=[[]] * 4))
         def search(text):
             return json.loads(self.cli('search-output', data=text.encode()))['results']
         for missing in ('90end', '90  end', 'endlast', 'last ', 'end '):

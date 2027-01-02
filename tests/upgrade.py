@@ -243,6 +243,14 @@ class Upgrade(runtime.LocalDesk):
         self.cli('cache', failure='Unsupported')
         self.cli('link', pane, initial['frame'], '0', '0', failure='Unsupported')
         task = json.loads(self.cli('address', pane))['task']
+        pin = ('task:' + task, '--target', json.dumps(initial['target']))
+        plain = json.loads(self.cli('evidence', *pin))
+        optional = json.loads(self.cli('evidence', *pin, '--cells'))
+        self.assertIn('echo preserved', optional['text'])
+        if 'viewport.cells' not in names:
+            self.assertNotIn('cells', optional)
+        optional.pop('cells', None)
+        self.assertEqual(optional, plain)
         examples = json.loads(self.cli('describe', '--examples', 'task:' + task, '--target', json.dumps(initial['target'])))
         self.assertEqual(examples['description'], description)
         self.assertIn('run.processes', examples['examples'])

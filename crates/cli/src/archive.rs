@@ -244,11 +244,10 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
         [verb, task, flag, exact, options @ ..]
             if matches!(verb.as_str(), "review" | "save") && flag == "--target" =>
         {
-            let cells = match options {
-                [] => false,
-                [option] if option == "--cells" => true,
-                _ => return Err(Refusal::Invalid),
-            };
+            let (rest, cells) = output::cell_option(options);
+            if !rest.is_empty() {
+                return Err(Refusal::Invalid);
+            }
             let (task, target) = scope(task, exact)?;
             let approval = (verb == "save").then(approval).transpose()?;
             let mut archive = Archive::load()?;

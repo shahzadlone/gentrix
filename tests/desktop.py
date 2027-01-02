@@ -4393,26 +4393,33 @@ os.write(1, b'\r\nnewer frame')
                 self.assertEqual([self.status(p)['grants'] for p in (origin, other)], before)
 
     def test_parked_return_highlights_only_verified_held_positions(self):
-        for mode in ('mixed', 'screen', 'large', 'rectangle', 'changed'):
+        for mode in ('mixed', 'screen', 'large', 'rectangle', 'rectangle-screen', 'rectangle-history',
+                     'rectangle-limit', 'rectangle-lost', 'changed'):
             with self.subTest(mode=mode):
                 pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, sys, time
-rows = [f'before {i}' for i in range(175)] + ['q'*78+'界EdgeMatch'] + [f'visible {i}' for i in range(23)]
+rows = [f'before {i}' for i in range(174)]
+rows.extend(['e\u0301xhistory', '界'+'q'*76+'界EdgeMatch', 'a界screen'])
+rows.extend(f'visible {i}' for i in range(1, 23))
 os.write(1, '\n'.join(rows).encode())
-if sys.argv[1] == 'changed':
+if sys.argv[1] in ('changed', 'rectangle-lost'):
     while not os.path.exists('advance'):
         time.sleep(.01)
     os.write(1, b'\r\nnew-cut')
 ''', mode)
-                if mode == 'changed':
+                if mode in ('changed', 'rectangle-lost'):
                     self.cli('wait-output', pane, '3', '--screen', 'visible 22')
                 else:
                     self.cli('wait', pane, '3')
                 dest = self.cli('open', '--', '/bin/cat')
                 origin = json.loads(self.cli('address', pane))['tab']
                 before = [self.status(p)['grants'] for p in (pane, dest)]
+                env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+                if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+                    env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
                 sp.run([self.bin / 'gentrix-qt-test', '--held-return', mode, pane, dest, origin],
-                       cwd=self.root, env=dict(self.env, QT_QPA_PLATFORM='offscreen'), check=True, timeout=30)
+                       cwd=self.root, env=env, check=True, timeout=30)
+                (self.root / 'advance').unlink(missing_ok=True)
                 self.assertEqual([self.status(p)['grants'] for p in (pane, dest)], before)
                 self.cli('park', json.loads(self.cli('address', dest))['tab'], '1', 'unlimited')
 

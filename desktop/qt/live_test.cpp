@@ -23038,15 +23038,21 @@ private slots:
         const auto selection = screen->textCursor().selectedText();
         QVERIFY(!selection.isEmpty());
         QApplication::clipboard()->setText("not shared");
-        if (mode == "rectangle") {
-            auto cursor = screen->document()->find("EdgeMatch");
+        const bool rectangle = mode.startsWith("rectangle");
+        const bool overPage = mode == "rectangle-limit";
+        const bool onScreen = mode == "rectangle-screen";
+        const bool inHistory = mode == "rectangle-history";
+        const QString expected = onScreen ? "Ed\na界" : inHistory ? "éx\n界" : "界\nEd";
+        if (rectangle) {
+            auto cursor = screen->document()->find(inHistory ? "éxhistory" : "EdgeMatch");
             QVERIFY(!cursor.isNull());
             cursor.setPosition(cursor.selectionStart());
             screen->setTextCursor(cursor);
             QTest::keyClick(screen, Qt::Key_R, Qt::AltModifier);
-            QTest::keyClick(screen, Qt::Key_Up);
+            for (int i = 0; i < (overPage ? 65 : 1); ++i)
+                QTest::keyClick(screen, onScreen || inHistory ? Qt::Key_Down : Qt::Key_Up);
             QTest::keyClick(screen, Qt::Key_Right);
-            QCOMPARE(screen->extraSelections().size(), 2);
+            QCOMPARE(screen->extraSelections().size(), overPage ? 66 : 2);
         }
         desk->findChild<QPushButton *>("searchTasks")->click();
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -23089,8 +23095,13 @@ private slots:
             if (mode == "changed") {
                 QTRY_VERIFY(status->text().contains("Saved position expired"));
                 QVERIFY(!body->textCursor().hasSelection());
-            } else if (mode == "rectangle" || mode == "large") {
-                QTRY_VERIFY(label->text().contains(mode == "rectangle" ? "Saved row only" : "Saved start only"));
+            } else if (overPage || mode == "large") {
+                QTRY_VERIFY(label->text().contains(overPage ? "Saved row only" : "Saved start only"));
+            } else if (rectangle) {
+                QTRY_VERIFY(label->text().contains("Saved rectangle"));
+                QCOMPARE(body->extraSelections().size(), 2);
+                QCOMPARE(body->extraSelections().first().cursor.selectedText(), expected.section('\n', 0, 0));
+                QCOMPARE(body->extraSelections().last().cursor.selectedText(), expected.section('\n', 1, 1));
             } else {
                 QTRY_COMPARE(body->textCursor().selectedText(), selection);
             }
@@ -23165,11 +23176,56 @@ private slots:
                 QTRY_COMPARE(modal(), dialog);
                 QVERIFY(!text->textCursor().hasSelection());
             }
-        } else if (mode == "rectangle") {
-            QTRY_VERIFY(position->text().contains("Saved row only"));
-            QVERIFY(saved->isVisible() && position->text().contains("+ screen"));
-            QCOMPARE(text->textCursor().block().text(), QString(78, 'q') + "界");
-            QVERIFY(!text->textCursor().hasSelection() && text->extraSelections().isEmpty());
+        } else if (overPage) {
+            QTRY_VERIFY(position->text().contains("Rectangle extends beyond this view"));
+            QVERIFY(saved->isVisible() && text->extraSelections().isEmpty());
+            QVERIFY(!dialog->findChild<QPushButton *>("copyRectangle")->isVisible());
+            QCOMPARE(text->textCursor().block().text(), "before 111");
+        } else if (rectangle) {
+            QTRY_VERIFY(position->text().contains("Saved rectangle"));
+            QCOMPARE(position->text().contains("+ screen"), !inHistory && !onScreen);
+            auto *copy = dialog->findChild<QPushButton *>("copyRectangle");
+            QVERIFY(copy && copy->isEnabled() && copy->isVisible() && saved->isVisible());
+            QCOMPARE(QApplication::clipboard()->text(), "not shared");
+            QTest::keyClick(text, Qt::Key_C, Qt::ControlModifier);
+            QCOMPARE(QApplication::clipboard()->text(), expected);
+            QApplication::clipboard()->setText("not shared");
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty() && mode == "rectangle")
+                QVERIFY(dialog->grab().save(capture + ".retained-rectangle.png", "PNG"));
+            dialog->findChild<QPushButton *>("evidenceFind")->click();
+            auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+            query->setText(inHistory ? "history" : "EdgeMatch");
+            QTRY_VERIFY(text->textCursor().hasSelection());
+            QVERIFY(!copy->isEnabled() && text->extraSelections().isEmpty());
+            QTest::keyClick(query, Qt::Key_Escape);
+            saved->click();
+            QTRY_VERIFY(copy->isEnabled());
+            QTest::mousePress(copy, Qt::LeftButton);
+            dialog->findChild<QPushButton *>(onScreen ? "evidenceEarlier" : "evidenceScreen")->click();
+            QTest::mouseRelease(copy, Qt::LeftButton);
+            QTRY_VERIFY(saved->isEnabled());
+            QVERIFY(!copy->isVisible() && text->extraSelections().isEmpty());
+            if (mode == "rectangle-lost") {
+                QFile advance("advance");
+                QVERIFY(advance.open(QIODevice::WriteOnly));
+                advance.close();
+                client.setArguments({"wait-output", panes[2], "3", "--screen", "new-cut"});
+                client.start();
+                QTRY_COMPARE(client.state(), QProcess::NotRunning);
+                QCOMPARE(client.exitCode(), 0);
+                saved->click();
+                QTRY_VERIFY(details->text().contains("History changed"));
+                QVERIFY(!saved->isVisible() && !copy->isVisible() && text->extraSelections().isEmpty());
+                QVERIFY(!text->toPlainText().contains("new-cut"));
+            } else {
+                saved->click();
+                QTRY_VERIFY(copy->isEnabled());
+                QCOMPARE(QApplication::clipboard()->text(), "not shared");
+                copy->click();
+                QCOMPARE(QApplication::clipboard()->text(), expected);
+                QApplication::clipboard()->setText("not shared");
+            }
         } else if (mode == "large") {
             QTRY_VERIFY(position->text().contains("Saved start only"));
             QVERIFY(text->toPlainText().startsWith("before 0\n") && !text->textCursor().hasSelection());
@@ -23181,7 +23237,9 @@ private slots:
             if (mode == "mixed") {
                 QVERIFY(text->toPlainText().contains("界\nEdgeMatch"));
                 dialog->findChild<QPushButton *>("evidenceScreen")->click();
-                QVERIFY(!text->toPlainText().contains("界") && !text->textCursor().hasSelection());
+                QCOMPARE(text->document()->firstBlock().text(), "EdgeMatch");
+                QCOMPARE(text->document()->blockCount(), 24);
+                QVERIFY(!text->textCursor().hasSelection());
                 saved->click();
                 QTRY_COMPARE(text->textCursor().selectedText(), selection);
             }
@@ -39016,7 +39074,7 @@ private slots:
                 auto *screen = snapshot->findChild<QPlainTextEdit *>("snapshotScreen");
                 auto *status = snapshot->findChild<QLabel *>("snapshotStatus");
                 QTRY_VERIFY2(status->text().contains("Saved rectangle"), qPrintable(status->text()));
-                auto *copy = button(snapshot, "copySnapshotRectangle");
+                auto *copy = button(snapshot, "copyRectangle");
                 auto *back = button(snapshot, "snapshotPosition");
                 QVERIFY(screen->isReadOnly() && copy && copy->isEnabled() && back);
                 QVERIFY(screen->toPlainText().contains("a⟨U+00AD⟩RTZ"));
@@ -39062,7 +39120,7 @@ private slots:
                     auto *other = modal();
                     auto *screen = other->findChild<QPlainTextEdit *>("snapshotScreen");
                     QTRY_VERIFY(other->findChild<QLabel *>("snapshotStatus")->text().contains("Different frame"));
-                    QVERIFY(screen->extraSelections().isEmpty() && !button(other, "copySnapshotRectangle"));
+                    QVERIFY(screen->extraSelections().isEmpty() && !button(other, "copyRectangle"));
                     QTest::keyClick(other, Qt::Key_Escape);
                 }
                 QTRY_COMPARE(modal(), check);

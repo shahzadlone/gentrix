@@ -12,6 +12,7 @@
 #include "palette.h"
 #include "pane_paths.h"
 #include "preview_find.h"
+#include "reader_rectangle.h"
 #include "recovery.h"
 #include "saved_output.h"
 #include "scan_tabs.h"
@@ -45,6 +46,7 @@
 #include <QSysInfo>
 #include <QTreeWidget>
 #include <QVBoxLayout>
+#include <optional>
 #include <tuple>
 
 std::optional<DestinationAddress> DestinationAddress::parse(const QString &trimmed)
@@ -2207,7 +2209,8 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
         view->setFocus();
     }
     if (anchor.rectangle)
-        return "Saved row only · Rectangle cell boundaries unavailable";
+        return anchor.lastRow() - base >= view->blockCount() ? "Saved row only · Rectangle extends beyond this view"
+                                                             : "Saved row only · Rectangle cell boundaries unavailable";
     return finish < begin ? "Saved start only · Selection extends beyond this view" :
            finish == begin ? "Saved position" : "Saved selection";
 }
@@ -2251,7 +2254,14 @@ public:
         saved->setObjectName("evidenceSaved");
         saved->setAutoDefault(false);
         saved->hide();
-        box->addWidget(saved, 0, Qt::AlignLeft);
+        auto *returnBar = new QHBoxLayout;
+        returnBar->addWidget(saved);
+        if (anchor.rectangle) {
+            rectangle.emplace(text, position, activation, search);
+            returnBar->addWidget(rectangle->button());
+        }
+        returnBar->addStretch();
+        box->addLayout(returnBar);
         activation.bind(saved, [this] { restore(); });
         text->setObjectName("retainedOutput");
         text->setAccessibleName("Retained terminal rows, read only");
@@ -2310,7 +2320,9 @@ public:
         activation.bind(newer, [this] { page(end, qMin(end + 64, retained)); });
         activation.bind(screen, [this] { showScreen(); });
         open();
-        fetch(this, {"evidence", task, "--target", target}, [this, ticket](const QJsonObject &result) {
+        QStringList args{"evidence", task, "--target", target};
+        if (rectangle) args << "--cells";
+        fetch(this, args, [this, ticket](const QJsonObject &result) {
             if (result["task"] != ticket.task || result["target"] != ticket.target || !result["text"].isString() ||
                 !result["frame"].isString()) {
                 details->setText("Gap · No verified output is available for this occupant. No job was started.");
@@ -2318,6 +2330,7 @@ public:
             }
             frame = result["frame"].toString();
             snapshot = FindBar::displayText(result["text"].toString());
+            if (rectangle && frame == this->anchor.frame) cells = result["cells"].toObject();
             QString facts = "Frame " + frame + (result["finished"].toBool() ? " · Final" : " · Snapshot");
             if (result["exit"].isDouble()) {
                 const int code = result["exit"].toInt();
@@ -2370,11 +2383,20 @@ private:
 
     void highlight(int base)
     {
-        position->setText(position->text() + " · " + restoreOutputAnchor(text, anchor, base));
+        const auto prefix = position->text() + " · ";
+        if (rectangle) {
+            rectangle->prepare(anchor, base, cells, mappedRows);
+            mappedRows = {};
+            position->setText(prefix + rectangle->reveal(anchor, base, prefix));
+        } else {
+            position->setText(prefix + restoreOutputAnchor(text, anchor, base));
+        }
     }
 
     void showScreen()
     {
+        if (rectangle) rectangle->clear();
+        mappedRows = {};
         first = end = retained;
         search->reset();
         text->setPlainText(snapshot);
@@ -2387,6 +2409,8 @@ private:
 
     void page(int start, int stop, bool restoring = false)
     {
+        if (rectangle) rectangle->clear();
+        mappedRows = {};
         restoringPosition = restoring;
         search->reset();
         find->setEnabled(false);
@@ -2402,8 +2426,10 @@ private:
     void read(int start, int stop)
     {
         const int offset = start + pending.size();
-        fetch(this, {"history", task, frame, QString::number(offset), QString::number(stop - offset), "--target", target},
-              [this, start, stop, offset](const QJsonObject &data) {
+        QStringList args{"history", task, frame, QString::number(offset), QString::number(stop - offset), "--target", target};
+        const bool mapped = restoringPosition && !cells.isEmpty();
+        if (mapped) args << "--cells";
+        fetch(this, args, [this, start, stop, offset, mapped](const QJsonObject &data) {
             const auto page = data["history"].toObject();
             const auto rows = page["rows"].toArray();
             if (page["frame"] != frame || page["retained"].toInt(-1) != retained || page["gap"] != gap ||
@@ -2414,6 +2440,7 @@ private:
                 if (!row.isString())
                     return lost();
                 pending.append(row.toString());
+                if (mapped) mappedRows.append(value);
             }
             // A page may reach the keeper byte limit before the row limit.
             if (start + pending.size() < stop)
@@ -2462,6 +2489,9 @@ private:
     ButtonActivation activation{this};
     QPushButton *find = new QPushButton("Find…");
     PreviewFind *search = new PreviewFind(text, find);
+    std::optional<ReaderRectangle> rectangle;
+    QJsonObject cells;
+    QJsonArray mappedRows;
     QPushButton *older = new QPushButton("Earlier rows"), *newer = new QPushButton("Later rows"),
                 *screen = new QPushButton("Screen");
 };

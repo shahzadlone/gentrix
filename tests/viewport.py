@@ -742,6 +742,22 @@ os.read(0, 1)
         self.assertEqual(legacy('history'), dict(text=text, wrapped=False))
         self.assertEqual(mapped('history'), dict(text=text, wrapped=False, spans=[list(s) for s in spans]))
         self.assertEqual(mapped(), (cut, rows))
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        pin = ('--target', json.dumps(final['target']))
+        visible = ('evidence', task)
+        older = ('history', task, cut['frame'], '0', '1')
+        plain = json.loads(self.cli(*visible, *pin))
+        evidence = json.loads(self.cli(*visible, *pin, '--cells'))
+        self.assertEqual(evidence.pop('cells'), dict(columns=80, screen=[[]] * 23 + [[list(s) for s in spans]]))
+        self.assertEqual(evidence, plain)
+        self.assertEqual(evidence['text'], '\n' * 23 + text)
+        self.assertEqual(json.loads(self.cli(*older, *pin))['history']['rows'], [legacy('history')])
+        self.assertEqual(json.loads(self.cli(*older, *pin, '--cells'))['history']['rows'], [mapped('history')])
+        for command in (visible, older):
+            self.assertFalse(self.cli(*command, '--target', json.dumps(dict(final['target'], occupant='9')),
+                                      '--cells', failure='Stale'))
+            self.assertFalse(self.cli(*command, '--cells', '--cells', failure='Gentrix · local runtime'))
+        self.assertEqual(self.status(pane)['grants'], final['grants'])
 
     def test_follow_sleeps_through_no_echo_and_wakes_every_view_on_commit_and_exit(self):
         os.mkfifo(self.root / 'ack')

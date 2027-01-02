@@ -6,7 +6,7 @@
 #include "visible_choice.h"
 #include "private_copy.h"
 #include "preview_find.h"
-#include "rectangle.h"
+#include "reader_rectangle.h"
 #include "visible_message.h"
 
 #include <QClipboard>
@@ -25,6 +25,7 @@
 #include <QTreeWidget>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 namespace {
@@ -84,47 +85,6 @@ QLabel *note(const QString &name)
 }
 
 // No live terminal, command handling, automatic copying or restore actions.
-// Resolve terminal columns before rendering control marks. A printed mark
-// can expand one original UTF-16 unit into many display characters.
-int displayOffset(QStringView line, int units)
-{
-    QString prefix;
-    appendVisible(prefix, line.left(units));
-    return prefix.size();
-}
-
-QList<QTextEdit::ExtraSelection> savedRectangle(QPlainTextEdit *view, const OutputAnchor &anchor,
-                                               const QJsonObject &cells, const QJsonArray &history,
-                                               const QString &physical)
-{
-    const auto screen = cells["screen"].toArray();
-    const int left = qMin(anchor.start.x(), anchor.end.x()), right = qMax(anchor.start.x(), anchor.end.x());
-    if (left < 0 || right >= cells["columns"].toInt() || anchor.firstRow() < -history.size() ||
-        anchor.lastRow() >= screen.size()) return {};
-    const auto lines = QStringView(physical).split('\n');
-    if (lines.size() != history.size() + screen.size() || lines.size() != view->blockCount()) return {};
-    QTextCharFormat format;
-    format.setBackground(view->palette().highlight());
-    format.setForeground(view->palette().highlightedText());
-    QList<QTextEdit::ExtraSelection> result;
-    result.reserve(anchor.lastRow() - anchor.firstRow() + 1);
-    for (int y = anchor.firstRow(); y <= anchor.lastRow(); ++y) {
-        const auto index = y + history.size();
-        const auto spans = y < 0 ? history.at(index).toObject()["spans"] : screen.at(y);
-        const auto map = CellMap::fromJson(spans, false);
-        if (!map.mapped) return {};
-        const auto line = lines.at(index);
-        const auto [begin, end] = map.range(line.size(), left, right);
-        const auto block = view->document()->findBlockByNumber(index);
-        QTextCursor part(block);
-        part.setPosition(block.position() + displayOffset(line, begin));
-        part.setPosition(block.position() + displayOffset(line, end), QTextCursor::KeepAnchor);
-        // Empty intersections still separate rows on copy. Never pad a line.
-        result.append({part, format});
-    }
-    return result;
-}
-
 class Snapshot final : public QDialog {
 public:
     enum Mode { Save, Manage, ReadOnly, Salvage, Copy, Match };
@@ -253,22 +213,13 @@ public:
                 screen->setPlainText(FindBar::displayText(visibleMessage(prior)));
                 const int base = -rows.size();
                 if (anchor.rectangle) {
-                    rectangle = savedRectangle(screen, anchor, text["cells"].toObject(), rows, prior);
-                    if (!rectangle.isEmpty()) {
-                        adjusted.start = adjusted.end = QPoint(rectangle.first().cursor.selectionStart() -
-                            rectangle.first().cursor.block().position(), anchor.firstRow());
-                        adjusted.rectangle = false;
-                        prepareRectangle(actions, search);
-                    }
+                    rectangle.emplace(screen, status, activation, search);
+                    actions->insertWidget(1, rectangle->button());
+                    rectangle->prepare(anchor, base, text["cells"].toObject(), rows, prior);
                 }
                 const auto reveal = [this, adjusted, base, mode] {
+                    if (rectangle) return rectangle->reveal(adjusted, base);
                     const auto result = restoreOutputAnchor(screen, adjusted, base);
-                    if (!rectangle.isEmpty()) {
-                        if (!copyRectangle) return QString("Saved rectangle · No text in these cells");
-                        screen->setExtraSelections(rectangle);
-                        copyRectangle->setEnabled(true);
-                        return QString("Saved rectangle · %1 physical rows · Ctrl+C copies the highlighted text").arg(rectangle.size());
-                    }
                     return mode == Match && screen->textCursor().hasSelection() ? QString("First match · Physical rows") : result;
                 };
                 position = reveal();
@@ -341,49 +292,6 @@ private:
         return QDialog::event(event);
     }
 
-    void prepareRectangle(QHBoxLayout *actions, PreviewFind *search)
-    {
-        if (std::none_of(rectangle.cbegin(), rectangle.cend(), [](const auto &row) { return row.cursor.hasSelection(); }))
-            return;
-        copyRectangle = new QPushButton("Copy rectangle");
-        copyRectangle->setObjectName("copySnapshotRectangle");
-        copyRectangle->setAutoDefault(false);
-        copyRectangle->installEventFilter(search);
-        actions->insertWidget(1, copyRectangle);
-        activation.bind(copyRectangle, [this] {
-            QString text;
-            for (int i = 0; i < rectangle.size(); ++i) {
-                if (i) text += '\n';
-                text += rectangle.at(i).cursor.selectedText();
-            }
-            QApplication::clipboard()->setText(text);
-        });
-        const auto clear = [this] {
-            if (!copyRectangle->isEnabled()) return;
-            activation.cancel();
-            copyRectangle->setEnabled(false);
-            screen->setExtraSelections({});
-            status->setText("Choose Saved position to return to the rectangle.");
-        };
-        connect(screen, &QPlainTextEdit::selectionChanged, this, clear);
-        connect(screen, &QPlainTextEdit::cursorPositionChanged, this, clear);
-        screen->installEventFilter(this);
-    }
-
-    bool eventFilter(QObject *object, QEvent *event) override
-    {
-        if (object == screen && copyRectangle && copyRectangle->isEnabled() &&
-            (event->type() == QEvent::ShortcutOverride || event->type() == QEvent::KeyPress)) {
-            const auto *key = static_cast<QKeyEvent *>(event);
-            if (key->matches(QKeySequence::Copy)) {
-                event->accept();
-                if (event->type() == QEvent::KeyPress && !key->isAutoRepeat()) copyRectangle->click();
-                return true;
-            }
-        }
-        return QDialog::eventFilter(object, event);
-    }
-
     QStringList command(const QString &verb) const
     {
         const auto cut = entry["cut"].toObject();
@@ -445,8 +353,7 @@ private:
     QLabel *scope = note("snapshotScope"), *boundary = note("snapshotRange"), *status = note("snapshotStatus");
     QPlainTextEdit *screen = new QPlainTextEdit, *history = new QPlainTextEdit;
     ButtonActivation activation{this};
-    QList<QTextEdit::ExtraSelection> rectangle;
-    QPushButton *copyRectangle = nullptr;
+    std::optional<ReaderRectangle> rectangle;
     QPushButton *copy = new QPushButton("Save encrypted copy…");
     QPushButton *apply = new QPushButton, *closeButton = new QPushButton("Close");
 };

@@ -898,7 +898,7 @@ Reopen **Search** or **All tabs** after a jump, Back or Forward to see that visi
 
 **Back** and **Forward** remember the local text size for each visit, even on repeated trips to the same pane. A visit without an override follows the current profile. In Review, the window also remembers the viewport and selection coordinates, not a copy of the text. A live pane can restore a rectangle, Find match or text range on the same frame. Returning never resumes input. If the held frame changed, the old selection and its zoom are not applied to new output. An open Find or keyboard copy session keeps its current review.
 
-For a parked, ended or removed pane, **Saved position** returns to the saved row after browsing retained output. A selection larger than the retained page opens at its start without highlighting a partial match. For a rectangle, text-only evidence shows the first row without guessing the terminal columns.
+For a parked, ended or removed pane, **Saved position** returns to the saved row or selection after browsing retained output. On the same frame, **Copy rectangle** or Ctrl+C copies the highlighted cells, one line per row, even across the history and screen boundary. Find and changing pages clear the highlight. A selection larger than the retained page opens at its start without highlighting a partial match. If the keeper cannot verify cell boundaries, the reader shows the first row without guessing the terminal columns.
 
 Use **Find…** or Ctrl+F in **Retained output**, a saved snapshot or an encrypted copy. It matches literal text, ignoring case, on the displayed page only. It does not fetch more history or inspect other tabs or snapshots. Enter or F3 advances; add Shift to go back. Escape closes Find and keeps the selection. Switching pages clears the query and cancels a held save, copy or discard.
 
@@ -909,6 +909,8 @@ In **Retained output**, choose **Saved text…** to check separately saved snaps
 To check before returning, select **Back**, **Forward** or **Last task** in Actions and press **F1**. For an inactive destination, Explain shows the operation that parked or ended the tab or removed the pane. It does not read output or consume the return point. Task-scoped CLI discovery reports the same operation under `scope.inactive`. A removed pane keeps its placement at removal, even if the tab later disappears.
 
 `gentrix search [QUERY]` returns the live layout, ranked task `results` and `emptySpaces` without terminal contents. Ties follow layout order. A space with parked tabs is not empty. `gentrix evidence task:ID` explicitly reads the original terminal’s visible text, frame and target, plus exit, EOF and history counts when verified at that frame. It cannot recover output from a lost keeper. Use `gentrix history task:ID FRAME START COUNT` for earlier rows. Both reads accept `--target JSON` from the original address to reject a changed occupant before reading output.
+
+Append `--cells` to either read to request column boundaries. Evidence can include `cells.columns` and `cells.screen` (one list per physical row); history can include `spans` on each row. Each `[column, width, UTF-16 length]` is an exception to one unit per column. An empty list means no exceptions. An absent map means unknown widths, for example if the frame changed during the read. Neither command takes control or saves a snapshot.
 
 ### Import a Session Map and focus an existing destination
 

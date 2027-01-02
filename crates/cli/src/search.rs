@@ -541,11 +541,30 @@ pub(super) fn processes(client: &mut Client, args: &[String]) -> io::Result<()> 
     print(&report)
 }
 
+// The original capture remains readable on older keepers, under connection
+// pressure or if a frame changes during the optional mapped text lookup.
+fn evidence_cells(target: Target, frame: Revision, text: &str) -> Option<output::Cells> {
+    let mut reader = Client::text_view().ok()?;
+    if reader.instance() != target.instance {
+        return None;
+    }
+    let grid = reader.viewport(target, None).ok()??;
+    if grid.frame != frame
+        || !output::screen_rows(&grid)
+            .map(|(row, _)| row)
+            .eq(text.split('\n'))
+    {
+        return None;
+    }
+    output::Cells::from_screen(grid, text).ok()
+}
+
 pub fn evidence(client: &mut Client, value: &str, args: &[String]) -> io::Result<()> {
     let Selector::Task(task) = selector(value, false)? else {
         return Err(invalid());
     };
     let location = client.resolve(Selector::Task(task))?;
+    let (args, with_cells) = output::cell_option(args);
     if location.task != task || !pinned(location.target, args)?.is_empty() {
         return Err(invalid());
     }
@@ -590,7 +609,14 @@ pub fn evidence(client: &mut Client, value: &str, args: &[String]) -> io::Result
         retained: Option<u32>,
         history_gap: Option<bool>,
         text: String,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        cells: Option<output::Cells>,
     }
+    let cells = if with_cells && same && client.supports("viewport.cells") {
+        evidence_cells(location.target, cut.frame, &cut.text)
+    } else {
+        None
+    };
     print(&Evidence {
         task,
         target: location.target,
@@ -602,5 +628,6 @@ pub fn evidence(client: &mut Client, value: &str, args: &[String]) -> io::Result
         retained: history.map(|(n, _)| n),
         history_gap: history.map(|(_, gap)| gap),
         text: cut.text,
+        cells,
     })
 }

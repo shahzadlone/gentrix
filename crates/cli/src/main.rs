@@ -173,7 +173,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       search and browse: words, label:TEXT (exact purpose), name:TEXT (names and paths), or an ID prefix:\n\
       task:PREFIX | pane:PREFIX | run:PREFIX | tab:PREFIX | space:PREFIX | project:PREFIX\n\
   gentrix processes [QUERY] [--space ID] [--tab ID] [--state open|parked] [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix evidence task:ID [--target JSON]\n\
+  gentrix evidence task:ID [--target JSON] [--cells]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-output [--space ID] [--tab ID] [--state open|parked|ended] [--recent 1..64|--command|--output] [--layout REV] [--instance BOOT KEEPER]\n\
@@ -292,7 +292,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste-status PANE [--target JSON]\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
-  gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
+  gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
   gentrix capture PANE [--command|--output]\n\
@@ -1530,6 +1530,7 @@ fn run() -> io::Result<()> {
                     }
                 }
                 ("history", args) => {
+                    let (args, with_cells) = output::cell_option(args);
                     let (frame, start, count) = match pinned(target, args)? {
                         [] => (None, 0, 64),
                         [frame, start, count] => (
@@ -1550,7 +1551,7 @@ fn run() -> io::Result<()> {
                         },
                     )?;
                     // Keep the text-only CLI contract independent of cell transport.
-                    if let Outcome::History { rows, .. } = &mut page {
+                    if !with_cells && let Outcome::History { rows, .. } = &mut page {
                         for row in rows {
                             row.spans = None;
                         }

@@ -147,6 +147,41 @@ impl Pattern<'_> {
     }
 }
 
+pub(super) fn cell_option(args: &[String]) -> (&[String], bool) {
+    match args {
+        [rest @ .., flag] if flag == "--cells" => (rest, true),
+        _ => (args, false),
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Cells {
+    pub columns: u16,
+    screen: Vec<Vec<CellSpan>>,
+}
+
+impl Cells {
+    pub(super) fn from_screen(grid: Grid, text: &str) -> Result<Self, Refusal> {
+        let columns = grid.size.cols;
+        let mut screen = Vec::with_capacity(grid.rows.len());
+        let mut lines = text.split('\n');
+        for row in grid.rows {
+            let spans = match std::sync::Arc::try_unwrap(row) {
+                Ok(row) => row.spans,
+                Err(row) => row.spans.clone(),
+            }
+            .ok_or(Refusal::Unsupported)?;
+            validate_spans(lines.next().ok_or(Refusal::Gap)?, columns, &spans)?;
+            screen.push(spans);
+        }
+        if lines.next().is_some() {
+            return Err(Refusal::Gap);
+        }
+        Ok(Self { columns, screen })
+    }
+}
+
 // Positions read back through capture/evidence use physical lines. Omit
 // cursor padding and painted blanks only at the end of a logical line.
 pub(super) fn screen_rows(grid: &Grid) -> impl Iterator<Item = (&str, bool)> {

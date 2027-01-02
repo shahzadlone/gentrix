@@ -1,4 +1,5 @@
 use super::*;
+use crate::output::Cells;
 
 const MAX_ROWS: u32 = 256;
 const MAX_BYTES: usize = 128 << 10;
@@ -30,13 +31,6 @@ pub(super) struct Text {
     // widths. History carries the same sparse spans on each HistoryRow.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cells: Option<Cells>,
-}
-
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Cells {
-    columns: u16,
-    screen: Vec<Vec<CellSpan>>,
 }
 
 impl Text {
@@ -82,22 +76,7 @@ fn screen(client: &mut Client, first: &Retention, cells: bool) -> Result<Screen,
             return Err(Refusal::Exhausted);
         }
     }
-    let cells = if cells {
-        let columns = grid.size.cols;
-        let mut screen = Vec::with_capacity(grid.rows.len());
-        for (row, line) in grid.rows.into_iter().zip(text.split('\n')) {
-            let spans = match std::sync::Arc::try_unwrap(row) {
-                Ok(row) => row.spans,
-                Err(row) => row.spans.clone(),
-            }
-            .ok_or(Refusal::Unsupported)?;
-            validate_spans(line, columns, &spans)?;
-            screen.push(spans);
-        }
-        Some(Cells { columns, screen })
-    } else {
-        None
-    };
+    let cells = cells.then(|| Cells::from_screen(grid, &text)).transpose()?;
     Ok(Screen { text, wraps, cells })
 }
 
