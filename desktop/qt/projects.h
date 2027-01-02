@@ -62,6 +62,7 @@ private:
     } active, pinned;
     void bind(bool browse);
     void rememberView();
+    void leavePanel();
     void refresh();
     void describe();
     bool verified(const QString &root);
@@ -79,7 +80,11 @@ private:
     FileDrafts *const drafts;
     bool files = false;
     static constexpr int filesDefault = 340, changesDefault = 390;
-    int filesWidth = filesDefault, changesWidth = changesDefault;
+    struct PanelState {
+        int filesWidth = filesDefault, changesWidth = changesDefault, section = 0;
+    };
+    QCache<QString, PanelState> panels{32};
+    PanelState *panelState = nullptr;
     QHBoxLayout *const body;
     RailWidth *divider;
     QCheckBox *hiddenNames;

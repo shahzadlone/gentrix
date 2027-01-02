@@ -33,14 +33,16 @@ public:
         setValue(initial);
     }
 
-    // Files and Changes share the handle, not their width or a pending drag.
-    int switchWidth(int preferred, int reset)
+    int releaseWidth()
     {
         cancel();
-        const int saved = value();
+        return value();
+    }
+
+    void setPanelWidth(int preferred, int reset)
+    {
         initial = reset;
         setValue(preferred);
-        return saved;
     }
 
 private:

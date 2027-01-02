@@ -31909,7 +31909,10 @@ private slots:
         QVERIFY(!desk->findChild<QPushButton *>("filesOpen")->isEnabled());
         QVERIFY(!desk->findChild<QPushButton *>("filesCopy")->isEnabled());
         auto *fileWidth = desk->findChild<QSlider *>("changesWidth");
-        const int fileSize = fileWidth->value();
+        const int defaultFiles = fileWidth->value();
+        QTest::keyClick(fileWidth, Qt::Key_Left);
+        const int fileSize = defaultFiles + fileWidth->singleStep();
+        QTRY_COMPARE(fileWidth->value(), fileSize);
         tree->setFocus();
         QTest::keyClick(tree, Qt::Key_Space, Qt::ControlModifier);
         QTest::keyClick(tree, Qt::Key_R);
@@ -32487,6 +32490,7 @@ private slots:
             QTRY_VERIFY(destination->hasFocus() && !origin->isVisible());
             QVERIFY(!destination->testAttribute(Qt::WA_InputMethodEnabled));
             QTRY_VERIFY(context->text().contains("different project binding"));
+            QCOMPARE(resizePanel->value(), initialWidth + 12);
             QCOMPARE(selected("workingRows", 3), "selected-A");
             QVERIFY(destination->hasFocus());
             const auto modal = [] { return QApplication::activeModalWidget(); };
@@ -32514,6 +32518,7 @@ private slots:
             QTest::keyClick(files, Qt::Key_Space);
             QTRY_VERIFY(panel->findChild<QTreeWidget *>("filesTree")->findItems("selected-A", Qt::MatchExactly).size() == 1);
             QVERIFY(context->text().contains("Tree A/work") && !context->text().contains("Tree B/work"));
+            QCOMPARE(resizePanel->value(), fileSize);
             if (!screenshot.isEmpty())
                 QVERIFY(desk->grab().save(screenshot + ".pinned-files.png", "PNG"));
             leaveFileDraft(desk.get());
@@ -32522,6 +32527,7 @@ private slots:
             QTRY_VERIFY(!panel->isVisible());
             QTest::keyClick(changes, Qt::Key_Space);
             QVERIFY(panel->isVisible() && pin->isChecked());
+            QCOMPARE(resizePanel->value(), initialWidth + 12);
             QTRY_COMPARE(selected("workingRows", 3), "selected-A");
             QCOMPARE(filter()->text(), "selected-A");
             QDir fixture;
@@ -32536,7 +32542,12 @@ private slots:
             QVERIFY(fixture.rename("Tree A/work", "Tree A/substitute"));
             QVERIFY(fixture.rename("Tree A/missing", "Tree A/work"));
             refresh->click();
+            QTest::mousePress(resizePanel, Qt::LeftButton);
+            QTest::mouseMove(resizePanel, resizePanel->rect().center() - QPoint(35, 0));
+            QTRY_COMPARE(resizePanel->value(), fileSize + 35);
             QTest::keyClick(pin, Qt::Key_Space);
+            QTest::mouseRelease(resizePanel, Qt::LeftButton);
+            QCOMPARE(resizePanel->value(), defaultFiles);
             QTRY_VERIFY(panel->findChild<QTreeWidget *>("filesTree")->findItems("selected-B", Qt::MatchExactly).size() == 1);
             QVERIFY(!pin->isChecked() && context->text().contains("Studio"));
             visitDraftOnAnotherProject(desk.get());
@@ -32548,7 +32559,13 @@ private slots:
             QTRY_COMPARE(selected("workingRows", 3), "selected-B");
             QVERIFY(destination->hasFocus());
             QVERIFY(filter()->text().isEmpty());
+            QCOMPARE(resizePanel->value(), initialWidth);
+            QTest::keyClick(resizePanel, Qt::Key_PageUp);
+            QTest::keyClick(section, Qt::Key_End);
+            QTRY_COMPARE(selected("stagedRows", 1), "selected-B");
             files->click();
+            QCOMPARE(resizePanel->value(), defaultFiles);
+            QTest::keyClick(resizePanel, Qt::Key_PageUp);
             destination->setFocus();
             refresh->click();
             desk->findChild<QPushButton *>("navigateBack")->click();
@@ -32557,6 +32574,24 @@ private slots:
         if (!move) QTRY_VERIFY(origin->hasFocus());
         QVERIFY(changes->isChecked() && !files->isChecked());
         QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+        QCOMPARE(resizePanel->value(), initialWidth + 12);
+        if (!move) {
+            files->click();
+            QCOMPARE(resizePanel->value(), fileSize);
+            changes->click();
+            origin->setFocus();
+            desk->findChild<QPushButton *>("navigateForward")->click();
+            QTRY_VERIFY(files->isChecked() && !origin->isVisible());
+            QCOMPARE(resizePanel->value(), defaultFiles + resizePanel->pageStep());
+            changes->click();
+            QTRY_COMPARE(selected("stagedRows", 1), "selected-B");
+            QCOMPARE(resizePanel->value(), initialWidth + resizePanel->pageStep());
+            if (!screenshot.isEmpty()) QVERIFY(desk->grab().save(screenshot + ".project-panel-b.png", "PNG"));
+            desk->findChild<QPushButton *>("navigateBack")->click();
+            QTRY_VERIFY(origin->hasFocus());
+            QTRY_COMPARE(selected("workingRows", 3), "selected-A");
+            QCOMPARE(resizePanel->value(), initialWidth + 12);
+        }
         section->setFocus();
         if (!move) {
             QCOMPARE(filter()->text(), "selected-A");
@@ -32585,6 +32620,8 @@ private slots:
             observer->show();
             QTRY_VERIFY(observer->findChild<QWidget *>(panes[1]));
             observer->findChild<QPushButton *>("changes")->click();
+            QCOMPARE(observer->findChild<QSlider *>("changesWidth")->value(), initialWidth);
+            QCOMPARE(observer->findChild<QComboBox *>("changesSection")->currentIndex(), 0);
             observer->findChild<QComboBox *>("changesSection")->setCurrentIndex(1);
             auto *other = observer->findChild<QWidget *>("changesPanel");
             QTRY_VERIFY(other->findChild<QTreeWidget *>("stagedRows") && other->findChild<QTreeWidget *>("stagedRows")->currentItem());

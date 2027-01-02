@@ -2232,8 +2232,19 @@ void ProjectInspector::rememberView()
     if (browser) std::exchange(browser, nullptr)->remember();
 }
 
+void ProjectInspector::leavePanel()
+{
+    // Save the committed preference, never a sheet's clamped geometry or
+    // an intermediate drag value. Release the cache entry before insertion.
+    if (auto *previous = std::exchange(panelState, nullptr)) {
+        (files ? previous->filesWidth : previous->changesWidth) = divider->releaseWidth();
+        previous->section = section->currentIndex();
+    }
+}
+
 void ProjectInspector::clear()
 {
+    leavePanel();
     rememberView();
     active = {};
     owner = {};
@@ -2287,9 +2298,18 @@ void ProjectInspector::bind(bool browse)
     const auto &project = target.project;
     describe();
     if (owner == instance && id == project && files == browse && scroll->widget()) return;
+    leavePanel();
+    const auto scope = projectScope(instance, project);
+    panelState = panels.object(scope);
+    if (!panelState) panels.insert(scope, panelState = new PanelState);
+    divider->setPanelWidth(browse ? panelState->filesWidth : panelState->changesWidth,
+                           browse ? filesDefault : changesDefault);
+    {
+        // Installing the section must not dispatch a read against the old root.
+        const QSignalBlocker block(section);
+        section->setCurrentIndex(panelState->section);
+    }
     if (files != browse) {
-        if (browse) changesWidth = divider->switchWidth(filesWidth, filesDefault);
-        else filesWidth = divider->switchWidth(changesWidth, changesDefault);
         files = browse;
         divider->setAccessibleName(files ? "Files panel width" : "Changes panel width");
         section->setVisible(!files);
@@ -2298,7 +2318,7 @@ void ProjectInspector::bind(bool browse)
     }
     if (owner != instance || id != project) {
         destination = {};
-        const auto *position = trees.object(projectScope(instance, project));
+        const auto *position = trees.object(scope);
         const QSignalBlocker block(hiddenNames);
         hiddenNames->setChecked(position && position->hidden);
     }
