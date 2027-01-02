@@ -56,6 +56,18 @@ pub struct GentsAdapter {
     pub observed_unix_ms: Revision,
 }
 
+/// Only this explicit check discloses the runtime directory. A snapshot
+/// authorizes neither a launch nor delivery to the historical requester.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct GentsContinuation {
+    pub adapter: GentsAdapter,
+    pub binary_id: String,
+    pub home: String,
+    pub session: GentsSession,
+    pub readiness: String,
+}
+
 /// Status from the pinned local runtime, independent of the session inventory.
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]

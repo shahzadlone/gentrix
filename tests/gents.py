@@ -86,6 +86,9 @@ class Gents(runtime.LocalDesk):
         self.assertNotEqual(initial['installation'], current['installation'])
         self.assertEqual(initial['sessionId'], current['sessionId'])
         self.cli('gents', 'show', json.dumps(initial), failure='IdentityChanged')
+        self.assertEqual(json.loads(self.cli('gents', 'continuation', '--stdin', '--instance', owner['boot'],
+                                             owner['keeper'], data=json.dumps(initial).encode(), failure='IdentityChanged')),
+                         {'refused': 'identity_changed'})
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
@@ -192,6 +195,151 @@ class Gents(runtime.LocalDesk):
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         self.assertEqual(self.status(other)['grants'], before)
         self.assertEqual(self.cli('capture', other), '')
+
+    def continuation_dialog(self, owner, scope, command):
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--gents-continuation', json.dumps(owner),
+                self.cli('gents', 'show', json.dumps(scope)), command],
+               cwd=self.root, env=env, timeout=30, check=True)
+
+    def test_continuation_refuses_unavailable_agent_bad_pins_and_offline_runtime(self):
+        self.configure(CLI)
+        self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', 'private-original',
+                   '--content', 'private-continuation-message')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        pin = json.dumps(scope).encode()
+        owner = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        args = ['gents', 'continuation', '--stdin']
+        blocked = json.loads(self.cli(*args, *guard, data=pin))
+        self.assertEqual(blocked['session'], session)
+        self.assertEqual(blocked['blocked'], 'agent_not_ready')
+        self.assertIsNone(blocked['review'])
+        self.assertIsNone(blocked['command'])
+        self.assertNotIn('private-continuation-message', str(blocked))
+        self.cli(*args, *guard[:-1], 'f' * 32, data=pin, failure='Stale')
+        for key in ('nodeDid', 'requesterDid', 'agentDid', 'installation', 'createdAt', 'sessionId'):
+            wrong = dict(scope, **{key: '--help' if key == 'sessionId' else scope[key] + 'x'})
+            self.assertEqual(json.loads(self.cli(*args, *guard, data=json.dumps(wrong).encode(),
+                                                 failure='IdentityChanged')), {'refused': 'identity_changed'})
+        self.cli(*args, *guard, data=json.dumps(dict(scope, sessionId='missing')).encode(),
+                 failure='SessionUnavailable')
+        for options, data in [
+            (args, pin), (['gents', 'continuation', pin.decode(), *guard], b''),
+            ([*args, *guard], pin + pin), ([*args, *guard], pin.ljust(8193)),
+            ([*args, *guard], pin[:-1] + b',"sessionId":"private-other"}'),
+            ([*args, *guard], pin[:-1] + b',"requestId":"private-other"}'),
+            ([*args, '--confirm', 'bad-review', *guard], pin),
+        ]:
+            result = sp.run([self.bin / 'gentrix', *options], input=data, capture_output=True, env=self.env,
+                            cwd=self.root, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertNotIn(b'--continue ', result.stdout)
+            self.assertNotIn(b'private-', result.stdout + result.stderr)
+        self.continuation_dialog(owner, scope, '-')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(self.query('sessions', 'show', scope['sessionId'])['request_count'], 1)
+        self.assertEqual(self.query('sessions', 'list', '--output', 'json')['count'], 1)
+        self.configure(self.install)
+        self.cli(*args, *guard, data=pin, failure='UnsupportedBuild')
+        self.configure(CLI)
+        runtime.stop(self.server)
+        self.cli(*args, *guard, data=pin, failure='RuntimeUnavailable')
+        self.runtime.rename(self.root / 'previous-home')
+        self.cli(*args, *guard, data=pin, failure='HomeUnavailable')
+        self.assertFalse(self.runtime.exists())
+        self.runtime.mkdir(mode=0o700)
+        self.cli(*args, *guard, data=pin, failure='IdentityChanged')
+        self.assertEqual(list(self.runtime.iterdir()), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_continuation_copies_only_the_reviewed_original_without_new_work(self):
+        executable = self.root / "operator's private gents"
+        shutil.copyfile(CLI, executable)
+        executable.chmod(0o500)
+        self.configure(executable)
+        self.running_agent()
+        origin = self.cli('open', '--', '/bin/cat')
+        self.cli('send', origin, data=b'manual-draft')
+        self.cli('wait-output', origin, '3', '--screen', 'manual-draft')
+        before = self.status(origin)
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        adapter = json.loads(self.cli('gents', 'adapter', *guard))['adapter']
+        def submit(name):
+            request = self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', name,
+                                 '--content', 'What is the capital of France? Answer with just a word.')
+            self.await_request(request['request_id'], 'completed')
+        submit('private-original')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        pin = json.dumps(scope).encode()
+        def read(*options, data=pin, failure=None):
+            raw = self.cli('gents', 'continuation', '--stdin', *options, *guard, data=data, failure=failure)
+            if failure:
+                self.assertNotIn('--continue ', raw)
+                return
+            return json.loads(raw)
+        review = read()
+        self.assertEqual(set(review), {'instance', 'session', 'readiness', 'executable', 'home', 'build',
+                                       'sha256', 'observedUnixMs', 'blocked', 'review', 'command'})
+        self.assertIsNone(review['blocked'])
+        self.assertIsNone(review['command'])
+        self.assertRegex(review['review'], r'^sha256:[0-9a-f]{64}$')
+        self.assertEqual(review['instance'], owner)
+        self.assertEqual(review['session'], session)
+        self.assertEqual(review['home'], str(self.runtime))
+        self.assertEqual(review['executable'], str(executable))
+        for key in ('sha256', 'build'):
+            self.assertEqual(review[key], adapter[key])
+        self.assertGreater(int(review['observedUnixMs']), 0)
+        self.assertNotIn('capital of France', str(review))
+        confirm = ['--confirm', review['review']]
+        # The newer session appears between inspection and copying, in the same cwd.
+        submit('private-newer')
+        listing = json.loads(self.cli('gents', 'list'))['sessions']
+        other, = [s['scope'] for s in listing if s['scope'] != scope]
+        self.assertEqual(other['sessionId'], 'private-newer')
+        read(*confirm, data=json.dumps(other).encode(), failure='Stale')
+        read('--confirm', 'sha256:' + '0' * 64, failure='Stale')
+        confirmed = read(*confirm)
+        command = confirmed['command']
+        self.assertEqual(shlex.split(command), [str(executable), '--home', str(self.runtime),
+                                                '--continue', 'private-original'])
+        self.assertEqual(confirmed, dict(review, command=command, observedUnixMs=confirmed['observedUnixMs']))
+        self.continuation_dialog(owner, scope, command)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(json.loads(self.cli('list')), [before])
+        self.assertEqual(self.cli('capture', origin), 'manual-draft')
+        self.assertEqual(json.loads(self.cli('gents', 'list'))['sessions'], listing)
+        self.assertEqual(self.query('sessions', 'list', '--output', 'json')['count'], 2)
+        for name in ('private-original', 'private-newer'):
+            self.assertEqual(self.query('sessions', 'show', name)['request_count'], 1)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+        for surface in [('tabs',), ('desk', '--no-launch'), ('saved',), ('pending',), ('journal',), ('describe',)]:
+            public = self.cli(*surface)
+            for private in (scope['sessionId'], scope['requesterDid'], str(self.runtime), str(executable),
+                            review['review'], 'capital of France'):
+                self.assertNotIn(private, public)
+        submit('private-original')
+        read(*confirm, failure='Stale')
+        changed = read()
+        self.assertEqual(changed['session']['requestCount'], '2')
+        self.assertNotEqual(changed['session']['latestRequest'], session['latestRequest'])
+        self.assertNotEqual(changed['review'], review['review'])
+        # Even the same verified bytes need a new review after the build stamp changes.
+        executable.chmod(0o700)
+        read('--confirm', changed['review'], failure='Stale')
+        changed = read()
+        executable.unlink()
+        executable.write_bytes(b'not the published build')
+        executable.chmod(0o500)
+        read('--confirm', changed['review'], failure='UnsupportedBuild')
+        read(failure='UnsupportedBuild')
 
     def test_verified_scope_and_offline_recovery(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')

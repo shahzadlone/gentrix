@@ -93,6 +93,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertIn('gents.adapter', names)
         self.assertEqual(json.loads(self.cli('gents', 'adapter', failure='NotConfigured')), {'refused': 'not_configured'})
         self.assertIn('gents.runtime', names)
+        self.assertIn('gents.continuation', names)
         self.assertEqual(json.loads(self.cli('gents', 'runtime', failure='NotConfigured')), {'refused': 'not_configured'})
         self.assertIn('gents.requests', names)
         self.assertIn('gents.updates', names)

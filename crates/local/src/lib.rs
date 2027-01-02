@@ -417,6 +417,7 @@ fn node_only(name: &str) -> bool {
             | "project.relocate"
             | "gents.adapter"
             | "gents.runtime"
+            | "gents.continuation"
             | "gents.read"
             | "gents.link"
             | "gents.session_links"
@@ -445,6 +446,7 @@ fn method(action: &Action) -> &'static str {
         Action::KeeperCapacity {} => "host.capacity",
         Action::GentsAdapter {} => "gents.adapter",
         Action::GentsRuntime {} => "gents.runtime",
+        Action::GentsContinuation(_) => "gents.continuation",
         Action::GentsList {} | Action::GentsShow(_) => "gents.read",
         Action::GentsLink { .. } | Action::GentsLinked { .. } => "gents.link",
         Action::GentsSessionLinks(_) => "gents.session_links",

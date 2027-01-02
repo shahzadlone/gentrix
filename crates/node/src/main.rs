@@ -1209,6 +1209,7 @@ fn main() -> io::Result<()> {
                 request.action,
                 Action::GentsAdapter {}
                     | Action::GentsRuntime {}
+                    | Action::GentsContinuation(_)
                     | Action::GentsList {}
                     | Action::GentsShow(_)
                     | Action::GentsRequests { .. }

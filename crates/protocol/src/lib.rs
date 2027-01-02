@@ -644,6 +644,7 @@ pub enum Action {
     KeeperCapacity {},
     GentsAdapter {},
     GentsRuntime {},
+    GentsContinuation(Box<GentsScope>),
     GentsList {},
     GentsShow(Box<GentsScope>),
     SaveFolder {
@@ -986,6 +987,7 @@ pub enum Outcome {
     },
     GentsAdapter(Box<GentsAdapter>),
     GentsRuntime(Box<GentsRuntime>),
+    GentsContinuation(Box<GentsContinuation>),
     Gents(Box<GentsView>),
     GentsHistory(Box<GentsHistory>),
     GentsRequestStatus {

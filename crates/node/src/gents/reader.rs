@@ -24,9 +24,19 @@ const CLI_SHA: &str = "edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0
 const ENDPOINT: &str = "http://127.0.0.1:9191/api/v0/graphql";
 const MAX_REPLY: usize = 2 << 20;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, serde::Serialize)]
 pub(super) struct Build(u64, u64, i64, i64);
 impl Build {
+    fn open() -> Result<(File, Self), GentsIssue> {
+        let cli = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(configured("GENTRIX_GENTS_RC8")?)
+            .map_err(|_| UnsupportedBuild)?;
+        let build = Self::read(&cli)?;
+        Ok((cli, build))
+    }
+
     fn read(file: &File) -> Result<Self, GentsIssue> {
         let m = file.metadata().map_err(|_| UnsupportedBuild)?;
         // SAFETY: geteuid takes no arguments and cannot fail.
@@ -62,15 +72,9 @@ fn configured(name: &str) -> Result<PathBuf, GentsIssue> {
 impl<'a> Reader<'a> {
     pub fn open(client: &'a Channel, cache: &mut Option<Build>) -> Result<Self, GentsIssue> {
         let deadline = Instant::now() + Duration::from_secs(6);
-        let path = configured("GENTRIX_GENTS_RC8")?;
+        let (mut cli, build) = Build::open()?;
         let runtime = configured("GENTRIX_GENTS_HOME")?;
         let home = configured("HOME")?;
-        let mut cli = OpenOptions::new()
-            .read(true)
-            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-            .open(path)
-            .map_err(|_| UnsupportedBuild)?;
-        let build = Build::read(&cli)?;
         if cache.as_ref() != Some(&build) {
             let mut hash = Sha256::new();
             io::copy(&mut cli, &mut hash).map_err(|_| UnsupportedBuild)?;
@@ -139,6 +143,52 @@ impl<'a> Reader<'a> {
             execute_access,
             queue_edits_enabled: super::reorder::enabled(),
             observed_unix_ms: super::activity::observed_now()?,
+        })
+    }
+
+    pub(super) fn continuation(
+        self,
+        session: gentrix_protocol::GentsSession,
+        readiness: String,
+    ) -> Result<gentrix_protocol::GentsContinuation, GentsIssue> {
+        use gentrix_local::project::files::{display_control, hash};
+        // Queries run by descriptor. A manual command instead names paths:
+        // both names must still lead to exactly the reviewed objects.
+        let home = fs::canonicalize(&self.runtime).map_err(|_| HomeUnavailable)?;
+        if home != self.runtime {
+            return Err(HomeUnavailable);
+        }
+        let home = home
+            .into_os_string()
+            .into_string()
+            .map_err(|_| HomeUnavailable)?;
+        if home.chars().any(display_control) {
+            return Err(HomeUnavailable);
+        }
+        let binary_id = hash(("gentrix.gents.continuation.binary.v1", self.build))
+            .map_err(|_| InvalidResponse)?;
+        let (current, build) = Build::open()?;
+        if build != self.build {
+            return Err(IdentityChanged);
+        }
+        let adapter = self.adapter()?;
+        let path = adapter.executable.as_deref().ok_or(UnsupportedBuild)?;
+        if adapter.execute_access != Some(true)
+            || path.chars().any(display_control)
+            || fs::canonicalize(path)
+                .map_err(|_| UnsupportedBuild)?
+                .to_str()
+                != Some(path)
+            || Build::read(&current)? != build
+        {
+            return Err(UnsupportedBuild);
+        }
+        Ok(gentrix_protocol::GentsContinuation {
+            adapter,
+            binary_id,
+            home,
+            session,
+            readiness,
         })
     }
 

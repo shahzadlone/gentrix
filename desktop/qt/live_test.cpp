@@ -8504,6 +8504,7 @@ private slots:
                 auto *use = picker->findChild<QPushButton *>("gentsUseForMap");
                 QVERIFY(use && !use->isEnabled() && !rows->topLevelItemCount());
                 QVERIFY(!picker->findChild<QPushButton *>("gentsCopy") && !holdClient(qApp, "gents"));
+                QVERIFY(!picker->findChild<QPushButton *>("gentsContinuation"));
                 press("gentsList");
                 QTRY_COMPARE_WITH_TIMEOUT(rows->topLevelItemCount(), 2, 9000);
                 auto *first = rows->findItems("first", Qt::MatchExactly).value(0);
@@ -11984,6 +11985,124 @@ private slots:
         QTRY_VERIFY(home->toPlainText().contains("draft-kept"));
     }
 
+    void gentsContinuation()
+    {
+        const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto verified = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto session = verified["sessions"].toArray().first().toObject();
+        const auto scope = session["scope"].toObject();
+        const bool blocked = panes[3] == "-";
+        auto *clipboard = QApplication::clipboard();
+        clipboard->setText("unrelated clipboard");
+        QWidget parent;
+        parent.show();
+        showGents(&parent, owner, verified);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsWork");
+        auto *work = modal();
+        auto *start = work->findChild<QPushButton *>("gentsContinuation");
+        QVERIFY(start && start->isEnabled());
+        QWidget *review = nullptr;
+        QPushButton *copy = nullptr, *refresh = nullptr;
+        QLabel *status = nullptr;
+        const auto open = [&] {
+            start->setFocus();
+            QTest::keyClick(start, Qt::Key_Space);
+            review = modal();
+            QVERIFY(review && review->objectName() == "gentsContinuationReview");
+            copy = review->findChild<QPushButton *>("gentsContinuationCopy");
+            refresh = review->findChild<QPushButton *>("gentsContinuationRefresh");
+            status = review->findChild<QLabel *>("gentsContinuationStatus");
+            QVERIFY(copy && refresh && status && !copy->isEnabled() && !refresh->isEnabled());
+            privateGentsArguments(holdClient(qApp, "gents"), "continuation");
+            QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+            QCOMPARE(clipboard->text(), "unrelated clipboard");
+            QVERIFY2(copy->isEnabled() == !blocked, qPrintable(status->text()));
+        };
+        open();
+        if (QTest::currentTestFailed()) return;
+        auto *proof = review->findChild<QPlainTextEdit *>("gentsContinuationProof");
+        QVERIFY(proof && proof->isReadOnly());
+        const auto text = proof->toPlainText();
+        for (const auto *field : {"installation", "nodeDid", "sessionId", "agentDid", "requesterDid", "createdAt"})
+            QVERIFY(text.contains(scope[field].toString()));
+        QVERIFY(text.contains("Home: " + qEnvironmentVariable("GENTRIX_GENTS_HOME")));
+        QVERIFY(text.contains("Executable: " + qEnvironmentVariable("GENTRIX_GENTS_RC8")));
+        QVERIFY(text.contains("Requests: " + session["requestCount"].toString()));
+        QVERIFY(!text.contains("--continue") && !text.contains("capital of France") && !text.contains("private-continuation-message"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(review->grab().save(capture + ".continuation.png", "PNG"));
+        if (blocked) QVERIFY2(status->text().contains("agent is not ready"), qPrintable(status->text()));
+        QTest::keyClick(review, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), work);
+        QCOMPARE(clipboard->text(), "unrelated clipboard");
+        work->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(work));
+        open();
+        if (QTest::currentTestFailed()) return;
+        if (blocked) {
+            QTest::keyClick(refresh, Qt::Key_Space);
+            auto *held = holdClient(qApp, "gents");
+            QVERIFY(held && held->waitForReadyRead(7000));
+            QSignalSpy retired(held, &QProcess::finished);
+            QTest::keyClick(review, Qt::Key_Escape);
+            QTRY_COMPARE(retired.count(), 1);
+            QCOMPARE(modal(), work);
+            QCOMPARE(clipboard->text(), "unrelated clipboard");
+            return;
+        }
+        const auto confirm = [&] {
+            copy->setFocus();
+            QTest::keyClick(copy, Qt::Key_Space);
+            QVERIFY(!copy->isEnabled() && refresh->isEnabled());
+            auto *client = holdClient(qApp, "gents");
+            QVERIFY(client);
+            const auto args = client->arguments();
+            QCOMPARE(args.size(), 8);
+            QCOMPARE(args.mid(0, 4), (QStringList{"gents", "continuation", "--stdin", "--confirm"}));
+            QVERIFY(QRegularExpression("\\Asha256:[0-9a-f]{64}\\z").match(args[4]).hasMatch());
+            QCOMPARE(args.mid(5), (QStringList{"--instance", owner["boot"].toString(), owner["keeper"].toString()}));
+            QVERIFY(client->waitForReadyRead(7000));
+        };
+        // Even returning to the same filtered row cannot complete the
+        // confirmation belonging to an earlier visit.
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        auto *filter = work->findChild<QLineEdit *>("gentsSessionFind");
+        filter->setText(scope["sessionId"].toString());
+        filter->clear();
+        QTRY_COMPARE(modal(), work);
+        QTRY_VERIFY(!holdClient(qApp, "gents"));
+        QCOMPARE(clipboard->text(), "unrelated clipboard");
+        work->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(work));
+        open();
+        if (QTest::currentTestFailed()) return;
+        // Supersede a buffered confirmation before Qt delivers finished.
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        QTest::keyClick(refresh, Qt::Key_Space);
+        QVERIFY(!copy->isEnabled() && !refresh->isEnabled());
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QVERIFY2(copy->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(clipboard->text(), "unrelated clipboard");
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        clipboard->setText("new clipboard owner");
+        QTRY_VERIFY(!holdClient(qApp, "gents"));
+        QCOMPARE(clipboard->text(), "new clipboard owner");
+        QVERIFY(!copy->isEnabled());
+        QTest::keyClick(refresh, Qt::Key_Space);
+        QTRY_VERIFY_WITH_TIMEOUT(copy->isEnabled(), 9000);
+        confirm();
+        if (QTest::currentTestFailed()) return;
+        QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), panes[3], 9000);
+        QVERIFY(!copy->isEnabled() && status->text().contains("not run") && !holdClient(qApp, "gents"));
+        QTest::keyClick(review, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), work);
+        QCOMPARE(clipboard->text(), panes[3]);
+    }
+
     void gentsSource()
     {
         const auto owner = QJsonDocument::fromJson(panes[1].toUtf8()).object();
@@ -12023,7 +12142,7 @@ private slots:
         rows->setCurrentItem(nullptr);
         rows->setCurrentItem(rows->topLevelItem(0));
         QVERIFY(status->text().contains("source changed") && !inspect->isEnabled() && !copy->isEnabled());
-        for (const auto *name : {"gentsHistory", "gentsPending", "gentsOpenQuestions"})
+        for (const auto *name : {"gentsHistory", "gentsPending", "gentsOpenQuestions", "gentsContinuation"})
             QVERIFY(!work->findChild<QPushButton *>(name)->isEnabled());
         QTest::keyClick(rows, Qt::Key_Return);
         QVERIFY(!holdClient(qApp, "gents"));
@@ -12727,7 +12846,8 @@ private slots:
         auto *history = work->findChild<QPushButton *>("gentsHistory");
         auto *pending = work->findChild<QPushButton *>("gentsPending");
         auto *questions = work->findChild<QPushButton *>("gentsOpenQuestions");
-        QVERIFY(!history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
+        auto *continuation = work->findChild<QPushButton *>("gentsContinuation");
+        QVERIFY(continuation && !continuation->isEnabled() && !history->isEnabled() && !pending->isEnabled() && !questions->isEnabled());
         auto *inbox = work->findChild<QPushButton *>("gentsInboxOpen");
         QTest::keyClick(inbox, Qt::Key_Space);
         auto *attention = QApplication::activeModalWidget();
@@ -12852,14 +12972,14 @@ private slots:
             QTRY_VERIFY(search->hasFocus());
             QApplication::clipboard()->setText("private clipboard");
             oneVisibleRow(rows);
-            revealSelectedRow(rows, {inspect, copy, history, pending, questions});
+            revealSelectedRow(rows, {inspect, copy, history, pending, questions, continuation});
             QCOMPARE(QApplication::clipboard()->text(), "private clipboard");
             QVERIFY(copy->isEnabled() && list->isEnabled() && details->toPlainText().contains(scope["requesterDid"].toString()));
             rows->setMinimumHeight(0);
             rows->setMaximumHeight(QWIDGETSIZE_MAX);
             QTRY_COMPARE(rows->verticalScrollBar()->maximum(), 0);
             search->setFocus();
-            for (auto *button : {copy, history, pending, questions}) {
+            for (auto *button : {copy, history, pending, questions, continuation}) {
                 QTest::keyPress(button, Qt::Key_Space);
                 search->setText(scope["requesterDid"].toString());
                 search->clear();
@@ -12871,7 +12991,7 @@ private slots:
             QVERIFY(!original->isHidden() && copy->isEnabled());
             search->setText("private-message-original");
             QCOMPARE(found->text(), "Showing 0 of 2");
-            QVERIFY(!copy->isEnabled() && !inspect->isEnabled() && !history->isEnabled() && details->toPlainText().isEmpty());
+            QVERIFY(!copy->isEnabled() && !inspect->isEnabled() && !history->isEnabled() && !continuation->isEnabled() && details->toPlainText().isEmpty());
             search->setText("ORIGINAL");
             QCOMPARE(found->text(), "Showing 1 of 2");
             const auto spoken = spokenRow(rows, 0, 1);
@@ -44940,6 +45060,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentVisits"});
     if (test.panes.size() == 5 && test.panes.first() == "--agent-pins")
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentPins"});
+    if (test.panes.size() == 4 && test.panes.first() == "--gents-continuation")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "gentsContinuation"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-source")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSource"});
     if (test.panes.size() == 5 && test.panes.first() == "--gents-updates")

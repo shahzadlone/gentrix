@@ -136,9 +136,10 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
             | Action::GentsRuntime {}
             | Action::GentsList {}
             | Action::GentsInbox {} => None,
-            Action::GentsShow(s) | Action::GentsQueue(s) | Action::GentsQuestions(s) => {
-                Some(s.as_ref())
-            }
+            Action::GentsShow(s)
+            | Action::GentsQueue(s)
+            | Action::GentsQuestions(s)
+            | Action::GentsContinuation(s) => Some(s.as_ref()),
             Action::GentsQuestionState(pin) if questions::valid_pin(pin) => Some(&pin.scope),
             Action::GentsQuestion(key)
                 if identifier(&key.document_id) && identifier(&key.updated_at) =>
@@ -180,6 +181,12 @@ pub(super) fn inspect(client: &gentrix_local::Channel, action: Action) -> Outcom
         }
         let mut view = read(&reader, scope)?;
         match action {
+            Action::GentsContinuation(_) => {
+                let session = view.sessions.pop().ok_or(SessionUnavailable)?;
+                Ok(Outcome::GentsContinuation(Box::new(
+                    reader.continuation(session, view.readiness)?,
+                )))
+            }
             Action::GentsInbox {} => {
                 let inbox = questions::inbox(&reader, view)?;
                 Ok(Outcome::GentsInbox(Box::new(inbox)))

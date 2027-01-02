@@ -335,6 +335,7 @@ impl Keeper {
             Action::Describe {}
             | Action::GentsAdapter {}
             | Action::GentsRuntime {}
+            | Action::GentsContinuation(_)
             | Action::GentsList {}
             | Action::GentsShow(_)
             | Action::GentsLink { .. }

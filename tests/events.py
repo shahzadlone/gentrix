@@ -385,7 +385,7 @@ if select.select([gate], [], [], 20)[0]:
             requests[kind] = issued
         self.assertEqual(set(references), advertised['reference'])
         lookup = references['gents.link']
-        for method in ['gents.message', 'gents.inbox', 'gents.link_check', 'gents.request_check', 'gents.session_links',
+        for method in ['gents.message', 'gents.inbox', 'gents.continuation', 'gents.link_check', 'gents.request_check', 'gents.session_links',
                        'task.resolve', 'pane.history']:
             self.cli('observe', data=json.dumps(dict(lookup, capability=method)).encode(), failure='Unsupported')
         for method in references:
@@ -1848,6 +1848,12 @@ assert os.read(0, 1) == b'q'
             self.connect(['run.inspect'])(gents_list={})
         self.assertEqual(self.connect(['gents.read'])(gents_list={}), {'refused': 'denied'})
         scope = dict(installation='local', nodeDid='n', agentDid='a', requesterDid='r', sessionId='id', createdAt='t')
+        continuation = dict(gents_continuation=scope)
+        with self.assertRaises(EOFError):
+            self.connect(['gents.runtime', 'gents.read', 'gents.adapter'])(**continuation)
+        self.assertEqual(self.connect(['gents.continuation'])(**continuation), {'refused': 'denied'})
+        with self.assertRaises(EOFError):
+            self.connect(['gents.continuation'])(gents_list={})
         command = dict(gents_requests=dict(scope=scope, limit=1))
         with self.assertRaises(EOFError):
             self.connect(['gents.read'])(**command)

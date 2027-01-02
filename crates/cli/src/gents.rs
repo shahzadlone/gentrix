@@ -123,6 +123,120 @@ pub(super) fn verify_origin(origin: &GentsOrigin, route: &GentsRoutedQuestion) -
     Ok(())
 }
 
+// An exact native CLI handoff, never an execution grant. Keep private
+// identifiers off the Gentrix command line and do not accept user argv.
+fn continuation(client: &mut Client, args: &[String]) -> io::Result<()> {
+    use gentrix_local::project::files::{display_control, hash};
+    let confirm = match args {
+        [] => None,
+        [flag, token]
+            if flag == "--confirm"
+                && token.strip_prefix("sha256:").is_some_and(|hex| {
+                    hex.len() == 64 && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                }) =>
+        {
+            Some(token.as_str())
+        }
+        _ => return Err(invalid()),
+    };
+    if !client.supports("gents.continuation") {
+        return print_outcome(Outcome::Refused(Refusal::Unsupported));
+    }
+    let scope: GentsScope = input(KEY_LIMIT)?;
+    let result = client.request(Action::GentsContinuation(Box::new(scope.clone())))?;
+    let Outcome::GentsContinuation(snapshot) = result else {
+        return other(result);
+    };
+    let GentsContinuation {
+        adapter,
+        binary_id,
+        home,
+        session,
+        readiness,
+    } = *snapshot;
+    let executable = adapter.executable.ok_or_else(invalid)?;
+    if session.scope != scope
+        || adapter.installation != scope.installation
+        || adapter.execute_access != Some(true)
+        || !home.starts_with('/')
+        || !executable.starts_with('/')
+        || scope.session_id.is_empty()
+        || scope.session_id.starts_with('-')
+        || [&executable, &home, &scope.session_id]
+            .iter()
+            .any(|s| s.chars().any(display_control))
+    {
+        return Err(invalid());
+    }
+    let instance = client.instance();
+    let blocked = if session.state != "open" {
+        Some("session_not_open")
+    } else if session.agent != AgentReadiness::Ready {
+        Some("agent_not_ready")
+    } else {
+        None
+    };
+    let review = if blocked.is_none() {
+        Some(
+            hash((
+                "gentrix.gents.continuation.v1",
+                instance,
+                &binary_id,
+                &adapter.sha256,
+                &executable,
+                &home,
+                &session,
+                &readiness,
+            ))
+            .map_err(|_| invalid())?,
+        )
+    } else {
+        None
+    };
+    let command = if let Some(token) = confirm {
+        if review.as_deref() != Some(token) {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+        let word = |s: &str| format!("'{}'", s.replace('\'', "'\\''"));
+        Some(format!(
+            "{} --home {} --continue {}",
+            word(&executable),
+            word(&home),
+            word(&scope.session_id)
+        ))
+    } else {
+        None
+    };
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    struct Review {
+        instance: Instance,
+        session: GentsSession,
+        readiness: String,
+        executable: String,
+        home: String,
+        build: String,
+        sha256: String,
+        observed_unix_ms: Revision,
+        blocked: Option<&'static str>,
+        review: Option<String>,
+        command: Option<String>,
+    }
+    print_private(&Review {
+        instance,
+        session,
+        readiness,
+        executable,
+        home,
+        build: adapter.build,
+        sha256: adapter.sha256,
+        observed_unix_ms: adapter.observed_unix_ms,
+        blocked,
+        review,
+        command,
+    })
+}
+
 pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Result<()> {
     let Some((verb, args)) = args.split_first() else {
         return Err(invalid());
@@ -142,6 +256,9 @@ pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Re
                 return print_outcome(Outcome::Refused(Refusal::Unsupported));
             }
             Action::GentsRuntime {}
+        }
+        ("continuation", [flag, rest @ ..]) if pinned && flag == "--stdin" => {
+            return continuation(client, rest);
         }
         ("list", []) => Action::GentsList {},
         ("inbox", []) => Action::GentsInbox {},

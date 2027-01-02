@@ -2407,6 +2407,177 @@ private:
     QLabel *status = new QLabel;
 };
 
+// The first read discloses the destination, not a command. Copy is a
+// second read of that exact session with the issuer's review token.
+class Continuation final : public QDialog {
+public:
+    Continuation(QWidget *parent, const QJsonObject &owner, const QJsonObject &original)
+        : QDialog(parent), instance(owner), scope(original)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setWindowTitle("Work · Manual Gents continuation");
+        setObjectName("gentsContinuationReview");
+        resize(810, 590);
+        auto *box = new QVBoxLayout(this);
+        auto *note = new QLabel("Review this session for a local POSIX shell. Copy command rechecks the original and puts "
+                                "the executable path, home and session ID on your clipboard. Gentrix won’t run it or send a message.");
+        note->setWordWrap(true);
+        box->addWidget(note);
+        proof->setObjectName("gentsContinuationProof");
+        proof->setAccessibleName("Original Gents session and verified local installation");
+        proof->setReadOnly(true);
+        proof->setTabChangesFocus(true);
+        box->addWidget(proof, 1);
+        auto *warning = new QLabel("The requester is historical. Runtime readiness does not verify current provider sign-in, "
+                                   "ownership, pricing or who pays.\n\nRunning the command yourself can start or repair the runtime "
+                                   "or ask for setup. If prompted unexpectedly, stop and check the original installation and session. "
+                                   "If anything changes, discard the command and review again.");
+        warning->setWordWrap(true);
+        box->addWidget(warning);
+        status->setObjectName("gentsContinuationStatus");
+        status->setTextFormat(Qt::PlainText);
+        status->setWordWrap(true);
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        refresh->setObjectName("gentsContinuationRefresh");
+        refresh->setToolTip("F5 · Check the same session again without copying");
+        refresh->setAutoDefault(false);
+        bar->addWidget(refresh);
+        bar->addStretch();
+        auto *cancel = new QPushButton("Cancel");
+        cancel->setDefault(true);
+        bar->addWidget(cancel);
+        copy->setObjectName("gentsContinuationCopy");
+        copy->setAutoDefault(false);
+        copy->setEnabled(false);
+        bar->addWidget(copy);
+        box->addLayout(bar);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        activation.bind(refresh, [this] { check(false); });
+        activation.bind(copy, [this] { check(true); });
+        auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
+        reload->setAutoRepeat(false);
+        connect(QApplication::clipboard(), &QClipboard::dataChanged, this, &Continuation::cancelCopy);
+        open();
+        cancel->setFocus();
+        check(false);
+    }
+
+private:
+    void report(const QString &text)
+    {
+        status->setText(text);
+        if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(status, text);
+    }
+
+    void cancelCopy()
+    {
+        activation.cancel();
+        if (!lookup || reviewed.isEmpty()) return;
+        delete std::exchange(lookup, nullptr);
+        reviewed = {};
+        report("Copy interrupted. Nothing copied. Refresh to review again.");
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked || event->type() == QEvent::WindowDeactivate || event->type() == QEvent::Hide)
+            cancelCopy();
+        return QDialog::event(event);
+    }
+
+    void check(bool confirm)
+    {
+        // Refresh also withdraws a pending copy, even if its reply is
+        // already buffered. Destroying the owner disconnects that callback.
+        delete std::exchange(lookup, nullptr);
+        activation.cancel();
+        copy->setEnabled(false);
+        refresh->setEnabled(confirm);
+        QStringList args{"gents", "continuation", "--stdin"};
+        if (confirm) {
+            args << "--confirm" << reviewed["review"].toString();
+            report("Rechecking this session, executable and home before copying…");
+        } else {
+            reviewed = {};
+            proof->setPlainText(visibleMessage(identity(scope)));
+            report("Checking the original session and local installation…");
+        }
+        args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
+        lookup = new QObject(this);
+        fetch(lookup, args, [this, confirm](const QJsonObject &data) {
+            std::exchange(lookup, nullptr)->deleteLater();
+            refresh->setEnabled(true);
+            const auto issue = data["refused"].toString();
+            if (issue == "stale")
+                return report("The review changed. Nothing copied. Check the original source and refresh.");
+            const auto observed = data["observedUnixMs"].toString().toLongLong();
+            if (!issue.isEmpty() || observed <= 0)
+                return report("Nothing copied. " + gentsRepair(issue));
+            if (confirm) return finishCopy(data);
+            present(data, observed);
+        }, QJsonDocument(scope).toJson(QJsonDocument::Compact));
+    }
+
+    void present(const QJsonObject &data, qint64 observed)
+    {
+        const auto session = data["session"].toObject();
+        const auto state = session["state"].toString(), agent = session["agent"].toString();
+        const auto executable = data["executable"].toString(), home = data["home"].toString();
+        const auto count = session["requestCount"].toString(), readiness = data["readiness"].toString();
+        static const QRegularExpression controls("[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}]"), token("\\Asha256:[0-9a-f]{64}\\z");
+        if (data["instance"] != instance || session["scope"] != scope || !data["command"].isNull() ||
+            data["build"] != "Gents 1.0.0-rc8 · Linux x86-64" ||
+            data["sha256"] != "edc72d85f5a1bb1923fc0eca09077a1d9fd92b491e5e42ecb445546c0d882f72" ||
+            !executable.startsWith('/') || !home.startsWith('/') || executable.contains(controls) || home.contains(controls) ||
+            readiness.isEmpty() || state.isEmpty() || agent.isEmpty() || count.isEmpty() ||
+            (!session["latestRequest"].isNull() && !session["latestRequest"].isString()))
+            return report(gentsRepair({}));
+        const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+        proof->setPlainText(visibleMessage(identity(scope) +
+            "\n\nSession state: " + state + " · Requests: " + count +
+            "\nLatest observed request: " + session["latestRequest"].toString("unknown") +
+            "\nRuntime: " + readiness + " · Agent: " + agent + " · Checked: " + when +
+            "\n\n" + data["build"].toString() + "\nExecutable: " + executable + "\nHome: " + home +
+            "\nBinary SHA-256: " + data["sha256"].toString()));
+        if (state != "open" || data["blocked"] == "session_not_open")
+            return report("This session is not open. Check the original session in Gents. No command available.");
+        if (agent != "ready" || data["blocked"] == "agent_not_ready")
+            return report("The original agent is not ready. Check that agent in Gents, then refresh. No command available.");
+        if (!data["blocked"].isNull() || !token.match(data["review"].toString()).hasMatch())
+            return report(gentsRepair({}));
+        reviewed = data;
+        copy->setEnabled(true);
+        report("Session open · Agent ready. Check the paths and identities before copying. No session resumed.");
+    }
+
+    void finishCopy(const QJsonObject &data)
+    {
+        for (const auto *field : {"instance", "session", "readiness", "executable", "home", "build", "sha256", "blocked", "review"})
+            if (data[field] != reviewed[field])
+                return report("The source changed. Nothing copied. Check the original and refresh.");
+        // Accept only the issuer's canonical single-quoted POSIX invocation.
+        const auto quote = [](QString value) { return "'" + value.replace('\'', "'\\''") + "'"; };
+        const auto command = data["command"].toString();
+        if (command != quote(data["executable"].toString()) + " --home " + quote(data["home"].toString()) +
+                       " --continue " + quote(scope["sessionId"].toString()))
+            return report("Cannot verify the command. Nothing copied. Check the original Gents installation.");
+        if (!isVisible() || QApplication::activeModalWidget() != this)
+            return report("Copy interrupted. Nothing copied. Refresh to review again.");
+        QApplication::clipboard()->setText(command);
+        report("POSIX shell command copied, not run. Refresh for a new review before copying again.");
+    }
+
+    const QJsonObject instance, scope;
+    QJsonObject reviewed;
+    QObject *lookup = nullptr;
+    QPlainTextEdit *proof = new QPlainTextEdit;
+    QLabel *status = new QLabel;
+    QPushButton *refresh = new QPushButton("Refresh review");
+    QPushButton *copy = new QPushButton("Copy command");
+    ButtonActivation activation{this};
+};
+
 class Work final : public QDialog {
     enum class Query { Adapter, Runtime, Sessions, Exact };
 public:
@@ -2486,7 +2657,7 @@ public:
                                   : "Unpinned in this window. No session, task or saved link changed.");
         });
         find = new GentsFind(rows, list, hint, "gentsSession", "Find session, node, agent, requester or state");
-        find->changed = [this] { activation.cancel(); };
+        find->changed = [this] { activation.cancel(); cancelContinuation(); };
         rows->installEventFilter(this);
         find->setEnabled(false);
         layout->addWidget(find);
@@ -2538,6 +2709,15 @@ public:
             savedTasks->setAutoDefault(false);
             actions->insertWidget(3, savedTasks);
             choice.bind(savedTasks, hint, [this, preview] { showSessionTasks(this, instance, scope, preview); });
+            continuation = new QPushButton("Manual continuation…");
+            continuation->setObjectName("gentsContinuation");
+            continuation->setToolTip("Review a command for this exact session. No launch, input or terminal attachment.");
+            continuation->setAutoDefault(false);
+            actions->insertWidget(4, continuation);
+            choice.bind(continuation, hint, [this] {
+                review = new Continuation(this, instance, scope);
+                connect(rows->verticalScrollBar(), &QScrollBar::valueChanged, review.data(), &QDialog::reject);
+            });
         }
         actions->insertStretch(actions->count() - 1);
         if (selected) {
@@ -2620,9 +2800,16 @@ private:
 
     QString encoded() const { return QString::fromUtf8(QJsonDocument(scope).toJson(QJsonDocument::Compact)); }
 
+    void cancelContinuation()
+    {
+        if (review && review->isVisible()) review->reject();
+    }
+
     void actionsFor(bool verified)
     {
         activation.cancel();
+        if (!verified) cancelContinuation();
+        if (continuation) continuation->setEnabled(verified);
         inspect->setEnabled(list->isEnabled() && !oldSource && !stale && !scope.isEmpty());
         if (gather) gather->setEnabled(list->isEnabled());
         for (auto *button : {scopeAction, history, queue, questions}) button->setEnabled(verified);
@@ -2830,6 +3017,8 @@ private:
     bool oldSource = false, stale = false;
     AgentRail *rail = nullptr;
     QPushButton *pin = nullptr, *counted = nullptr, *savedTasks = nullptr;
+    QPushButton *continuation = nullptr;
+    QPointer<Continuation> review;
     QPushButton *gather = nullptr;
     FocusDesk *focus = nullptr;
     QPushButton *keep = nullptr;
