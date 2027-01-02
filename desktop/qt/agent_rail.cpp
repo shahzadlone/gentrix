@@ -3,6 +3,7 @@
 #include "focus_desk.h"
 #include "drop_marker.h"
 #include "palette.h"
+#include "rail_divider.h"
 #include "space_list.h"
 #include "visible_message.h"
 
@@ -15,7 +16,6 @@
 #include <QPainter>
 #include <QPointer>
 #include <QTextDocument>
-#include <QSlider>
 #include <QStyledItemDelegate>
 #include <QTouchEvent>
 #include <QToolButton>
@@ -92,111 +92,36 @@ private:
     const bool inbox;
 };
 
-class RailBalance final : public QSlider {
+class RailBalance final : public RailDivider {
 public:
-    RailBalance(RailList *spaces, RailList *agents) : QSlider(Qt::Vertical), spaces(spaces), agents(agents)
+    RailBalance(RailList *spaces, RailList *agents) : RailDivider(Qt::Vertical, 50), spaces(spaces), agents(agents)
     {
         setObjectName("railBalance");
         setAccessibleName("Spaces share of navigation, percent");
         setAccessibleDescription("Up gives Agents more room, Down gives Spaces more room. Home balances the lists.");
         setToolTip("Resize Spaces and Agents · Up / Down · Double-click to balance · Esc to cancel drag");
         setRange(20, 80);
-        setValue(50);
+        setValue(initial);
         setSingleStep(5);
         setPageStep(5);
         setInvertedAppearance(true);
         setInvertedControls(true);
-        setFocusPolicy(Qt::TabFocus);
-        setCursor(Qt::SplitVCursor);
-        setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
-        setFixedHeight(12);
     }
 
 private:
-    void paintEvent(QPaintEvent *) override
+    int dragged(int from, qreal delta) const override
     {
-        QPainter p(this);
-        const auto color = dragging || hasFocus() || underMouse() ? palette().link().color() : palette().mid().color();
-        p.fillRect(4, height() / 2, width() - 8, 1, color);
-        p.fillRect(width() / 2 - 15, height() / 2 - 1, 30, 3, color);
-    }
-
-    bool event(QEvent *event) override
-    {
-        switch (event->type()) {
-        case QEvent::Enter: case QEvent::Leave: update(); break;
-        case QEvent::ShortcutOverride:
-            if (dragging && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-                event->accept();
-                return true;
-            }
-            break;
-        case QEvent::FocusOut: case QEvent::Hide: case QEvent::TouchCancel: case QEvent::WindowBlocked:
-        case QEvent::WindowDeactivate: case QEvent::UngrabMouse:
-            if (dragging) finish(true);
-            break;
-        default: break;
-        }
-        return QSlider::event(event);
-    }
-
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        if (event->buttons() != Qt::LeftButton || event->button() != Qt::LeftButton) return;
-        original = value();
-        start = event->globalPosition().y();
-        previous = window()->focusWidget();
-        dragging = true;
-        setFocus(Qt::MouseFocusReason);
-        update();
-    }
-
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        if (!dragging) return;
         const int available = spaces->height() + agents->height();
-        if (available) setValue(original + qRound(100 * (event->globalPosition().y() - start) / available));
+        return available ? from + qRound(100 * delta / available) : from;
     }
 
-    void mouseReleaseEvent(QMouseEvent *event) override
+    void adjust(QKeyEvent *event) override
     {
-        if (dragging && event->button() == Qt::LeftButton) {
-            mouseMoveEvent(event);
-            finish(false);
-        }
-    }
-
-    void mouseDoubleClickEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton) setValue(50);
-    }
-
-    void wheelEvent(QWheelEvent *event) override { event->ignore(); }
-
-    void keyPressEvent(QKeyEvent *event) override
-    {
-        if (dragging) {
-            if (event->key() == Qt::Key_Escape) finish(true);
-            return;
-        }
-        if (event->key() == Qt::Key_Home) setValue(50);
-        else QSlider::keyPressEvent(event);
-    }
-
-    void finish(bool cancel)
-    {
-        dragging = false;
-        if (cancel) setValue(original);
-        if (hasFocus() && previous && previous->isVisible()) previous->setFocus();
-        previous.clear();
-        update();
+        if (event->key() == Qt::Key_Home) setValue(initial);
+        else RailDivider::adjust(event);
     }
 
     RailList *spaces, *agents;
-    QPointer<QWidget> previous;
-    bool dragging = false;
-    int original = 50;
-    qreal start = 0;
 };
 
 QToolButton *heading(const QString &name)

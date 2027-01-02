@@ -2053,6 +2053,47 @@ private slots:
         QTRY_COMPARE(top->document()->firstBlock().text(), "highsafe");
     }
 
+    static void interruptedDivider(QSlider *handle, const QPoint &move, QWidget *origin)
+    {
+        const int initial = handle->value();
+        for (auto end : {QEvent::MouseMove, QEvent::MouseButtonPress, QEvent::MouseButtonRelease,
+                         QEvent::MouseButtonDblClick, QEvent::WindowBlocked, QEvent::LayoutDirectionChange}) {
+            origin->setFocus();
+            QTest::mousePress(handle, Qt::LeftButton);
+            QTest::mouseMove(handle, handle->rect().center() + move);
+            QTRY_VERIFY(handle->value() != initial);
+            if (end == QEvent::WindowBlocked || end == QEvent::LayoutDirectionChange) {
+                QEvent event(end);
+                QApplication::sendEvent(handle, &event);
+            } else {
+                const auto local = handle->rect().center();
+                const auto button = end == QEvent::MouseMove ? Qt::NoButton :
+                    end == QEvent::MouseButtonPress ? Qt::RightButton : Qt::LeftButton;
+                const auto buttons = end == QEvent::MouseMove ? Qt::NoButton :
+                    end == QEvent::MouseButtonRelease ? Qt::RightButton : Qt::LeftButton | Qt::RightButton;
+                QMouseEvent event(end, local, handle->mapToGlobal(local), button, buttons, {});
+                QApplication::sendEvent(handle, &event);
+            }
+            QCOMPARE(handle->value(), initial);
+            QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->rect().center() + move);
+            QCOMPARE(handle->value(), initial);
+            QVERIFY(origin->hasFocus());
+        }
+        QTest::mousePress(handle, Qt::LeftButton);
+        QTest::mouseMove(handle, handle->rect().center() + move);
+        QTRY_VERIFY(handle->value() != initial);
+        QDialog peer(handle->window());
+        QLineEdit field(&peer);
+        peer.open();
+        QTRY_VERIFY(field.hasFocus());
+        QTest::mouseRelease(handle, Qt::LeftButton);
+        QCOMPARE(handle->value(), initial);
+        QVERIFY(field.hasFocus());
+        peer.reject();
+        handle->window()->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(handle->window()));
+    }
+
     static void checkPanelGestures(QWidget *desk, QSlider *navigation, QWidget *inspector, QWidget *origin)
     {
         auto *changes = desk->findChild<QPushButton *>("changes");
@@ -2096,6 +2137,8 @@ private slots:
                     QVERIFY(inspector->isVisible() && origin->hasFocus());
                     QCOMPARE(panel->width(), initial);
                 }
+                interruptedDivider(handle, move, origin);
+                if (QTest::currentTestFailed()) return;
                 QTest::mousePress(handle, Qt::LeftButton);
                 QTest::mouseRelease(handle, Qt::LeftButton, {}, handle->rect().center() + move);
                 QCOMPARE(panel->width(), initial + 28);
@@ -2106,6 +2149,38 @@ private slots:
             QTest::keyClick(width, Qt::Key_End);
             const int preferred = width->maximum();
             QTRY_COMPARE(inspector->width(), preferred);
+            desk->resize(1000, 720);
+            QTRY_VERIFY(width->isVisible() && inspector->width() < preferred);
+            const int shown = inspector->width();
+            QVERIFY(shown > width->minimum() + width->pageStep());
+            QVERIFY(navigation->isVisible() && navigation->parentWidget()->width() >= navigation->minimum());
+            auto *search = desk->findChild<QPushButton *>("searchTasks");
+            QVERIFY(search->width() >= search->minimumSizeHint().width());
+            auto *reader = QAccessible::queryAccessibleInterface(width);
+            QVERIFY(reader->text(QAccessible::Description).contains(QString("Showing %1 pixels").arg(shown)));
+            QCOMPARE(reader->valueInterface()->currentValue().toInt(), preferred);
+            const int inward = layout == Qt::LeftToRight ? 1 : -1;
+            QTest::mouseClick(width, Qt::LeftButton);
+            QCOMPARE(width->value(), preferred);
+            QTest::mousePress(width, Qt::LeftButton);
+            QTest::mouseMove(width, width->rect().center() + QPoint(inward * 17, 0));
+            QTRY_COMPARE(width->value(), shown - 17);
+            QVERIFY(inspector->width() < shown);
+            QTest::keyClick(width, Qt::Key_Escape);
+            QTest::mouseRelease(width, Qt::LeftButton);
+            QCOMPARE(width->value(), preferred);
+            QTRY_COMPARE(inspector->width(), shown);
+            QTest::keyClick(width, inward > 0 ? Qt::Key_Right : Qt::Key_Left);
+            QCOMPARE(width->value(), shown - width->singleStep());
+            QTest::keyClick(width, Qt::Key_End);
+            QTRY_COMPARE(inspector->width(), shown);
+            QTest::keyClick(width, Qt::Key_PageDown);
+            QCOMPARE(width->value(), shown - width->pageStep());
+            QTest::keyClick(width, Qt::Key_End);
+            desk->resize(820, 640);
+            QTRY_VERIFY(navigation->isVisible() && inspector->isVisible() && !width->isVisible());
+            QVERIFY(navigation->parentWidget()->width() >= navigation->minimum());
+            QVERIFY(inspector->width() >= width->minimum());
             desk->resize(610, 640);
             QTRY_VERIFY(!navigation->isVisible() && inspector->width() < preferred);
             QVERIFY(inspector->isVisible() && !width->isVisible());
@@ -2118,6 +2193,7 @@ private slots:
                 QVERIFY(desk->grab().save(capture + ".rtl-sheet.png", "PNG"));
             desk->resize(1480, 720);
             QTRY_VERIFY(navigation->isVisible() && width->isVisible() && inspector->width() == preferred);
+            QVERIFY(!reader->text(QAccessible::Description).contains("Showing"));
             files->click();
             const auto filesDefault = width->value();
             QVERIFY(width->accessibleName().contains("Files") && filesDefault != changesDefault);
@@ -11075,6 +11151,8 @@ private slots:
             QTest::mouseRelease(divider, Qt::LeftButton);
             QTRY_VERIFY(divider->value() == 45 && terminal->hasFocus());
         }
+        interruptedDivider(divider, QPoint(0, 50), terminal);
+        if (QTest::currentTestFailed()) return;
         top->click();
         QTRY_VERIFY(!spaces->isVisible() && !divider->isVisible() && pins->height() > prior);
         bottom->click();

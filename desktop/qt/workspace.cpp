@@ -2160,9 +2160,9 @@ private:
 
 class Workspace final : public QObject {
 public:
-    Workspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
+    Workspace(QStackedWidget *pages, QHBoxLayout *header, WorkspaceBody *body, InputFence &fence,
               bool readOnly, Strip strip, const QString &directory, DeskStart start)
-        : QObject(pages), pages(pages), fence(fence), readOnly(readOnly), strip(std::move(strip))
+        : QObject(pages), pages(pages), body(body), fence(fence), readOnly(readOnly), strip(std::move(strip))
     {
         safeKeys = start == DeskStart::SafeMode || qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
@@ -2232,7 +2232,7 @@ public:
         deskStyle(toggle, "QToolButton { padding: 5px; border: 1px solid palette(mid); border-radius: 5px; }"
                              "QToolButton:hover, QToolButton:focus { border-color: palette(link); }");
         header->insertWidget(0, toggle);
-        rail = new WorkspaceRail;
+        body->navigation = rail = new WorkspaceRail;
         rail->setObjectName("workspaceRail");
         body->insertWidget(0, rail);
         auto *across = new QHBoxLayout(rail);
@@ -2551,6 +2551,7 @@ public:
                 if (!panel) {
                     panel = new ProjectInspector(body, this->pages->window(), [this] { (files->isChecked() ? files : changes)->click(); },
                                                  [this] { files->click(); }, !this->readOnly);
+                    body->inspector = panel;
                     connect(qApp, &QApplication::focusChanged, this, [this](QWidget *from, QWidget *to) {
                         if (!panel || !to) return;
                         if (from && from->window() == panel->window() && !panel->isAncestorOf(from) && panel->isAncestorOf(to))
@@ -3817,18 +3818,25 @@ private:
             (event->type() == QEvent::Resize || event->type() == QEvent::Move || event->type() == QEvent::LayoutDirectionChange) &&
             object == surface())
             panel->fitSheet(surface()->geometry());
-        if (event->type() == QEvent::Resize && object == pages->window()) {
-            const int minimum = pages->minimumSizeHint().width() + rail->maximumWidth() + 60;
-            const bool next = pages->window()->width() < qMax(740, minimum);
+        if ((type == QEvent::Resize || type == QEvent::LayoutRequest) && object == pages->window()) {
+            // Side tabs also consume space. Measure only the non-folding
+            // contents, so docking or hiding a panel cannot flip the decision.
+            const auto margins = pages->window()->layout()->contentsMargins();
+            const int width = pages->window()->width();
+            const int room = width - margins.left() - margins.right() - body->minimumSize().width();
+            const bool fold = width < 740 || room < WorkspaceRail::minimum + body->spacing();
+            const bool next = fold || room < WorkspaceRail::minimum + RailWidth::inspectorMinimum + 2 * body->spacing();
+            const bool changed = fold != railNarrow;
+            if (changed) railNarrow = compact = fold;
             if (next != narrow) {
-                narrow = compact = next;
+                narrow = next;
                 if (panel) {
                     sheetOpen = !narrow || (!panel->isHidden() && !surface()->isAncestorOf(pages->window()->focusWidget()));
                     panel->place(narrow, surface()->geometry());
                     followInspector();
                 }
-                updateNavigation();
             }
+            if (changed) updateNavigation();
         }
         if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::TouchBegin ||
             event->type() == QEvent::WindowDeactivate) {
@@ -5560,7 +5568,7 @@ private:
     FocusDesk *focusDesk;
     ShelfMotion *motion;
     ShelfClock shelfClock;
-    bool folded = false, compact = false, narrow = false;
+    bool folded = false, compact = false, railNarrow = false, narrow = false;
     // Acknowledge only the exact immutable runs shown in this window. New
     // losses while the dialog is open must not be dismissed with the old cut.
     void updateInterruptions()
@@ -5626,6 +5634,7 @@ private:
     quint64 spaceVisit = 0;
     QHash<QString, QListWidgetItem *> rows;
     QStackedWidget *pages;
+    WorkspaceBody *const body;
     ButtonActivation historyPress{pages->window()};
     quint64 historyRevision = 0;
     InputFence &fence;
@@ -5660,7 +5669,20 @@ private:
 };
 } // namespace
 
-void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
+QSize WorkspaceBody::minimumSize() const
+{
+    auto size = QHBoxLayout::minimumSize();
+    for (auto *panel : {navigation, inspector}) {
+        if (!panel) continue;
+        const int index = indexOf(panel);
+        if (index < 0) continue;
+        auto *item = itemAt(index);
+        if (!item->isEmpty()) size.rwidth() -= item->minimumSize().width() + spacing();
+    }
+    return size;
+}
+
+void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, WorkspaceBody *body, InputFence &fence,
                    bool readOnly, Strip strip, const QString &directory, DeskStart start)
 {
     new Workspace(pages, header, body, fence, readOnly, std::move(strip), directory, start);

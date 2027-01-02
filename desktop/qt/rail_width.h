@@ -1,42 +1,34 @@
 #pragma once
 
-#include <QKeyEvent>
+#include "rail_divider.h"
 #include <QLayout>
-#include <QMouseEvent>
-#include <QPainter>
-#include <QPointer>
-#include <QSlider>
 
-// A preferred width, not a fixed minimum. The window manager must be able
-// to reach the folding threshold even when the rail is currently wide.
 class WorkspaceRail final : public QWidget {
 public:
+    static constexpr int minimum = 180;
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
-    QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
+    QSize minimumSizeHint() const override { return {minimum, QWidget::minimumSizeHint().height()}; }
 };
 
 // Deliberately separate from pane dividers: navigation width never commits
 // geometry to an application or changes any branch of a tab's layout.
-class RailWidth final : public QSlider {
+class RailWidth final : public RailDivider {
 public:
-    explicit RailWidth(QWidget *rail, Qt::Edge edge = Qt::RightEdge, int preferred = 188) : QSlider(Qt::Horizontal, rail),
-        left(edge == Qt::LeftEdge), initial(preferred)
+    static constexpr int inspectorMinimum = 300;
+    explicit RailWidth(QWidget *rail, Qt::Edge edge = Qt::RightEdge, int preferred = 188)
+        : RailDivider(Qt::Horizontal, preferred, rail), left(edge == Qt::LeftEdge)
     {
         setObjectName(left ? "changesWidth" : "railWidth");
         setAccessibleName(left ? "Changes panel width" : "Workspace navigation width");
-        setAccessibleDescription("Preferred width in pixels. Left and Right move the divider. Escape cancels a drag.");
-        setToolTip("Resize panel · Left / Right · Double-click to reset · Esc to cancel drag");
-        setCursor(Qt::SplitHCursor);
-        setFocusPolicy(Qt::TabFocus);
-        setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Expanding);
-        setFixedWidth(9);
-        setRange(left ? 300 : 180, left ? 680 : 420);
+        rail->installEventFilter(this);
+        setRange(left ? inspectorMinimum : WorkspaceRail::minimum, left ? 680 : 420);
         setSingleStep(12);
         setPageStep(48);
-        connect(this, &QSlider::valueChanged, rail, [rail](int width) {
+        connect(this, &QSlider::valueChanged, this, [this, rail](int width) {
             rail->setMaximumWidth(width);
             if (rail->isVisible())
                 rail->window()->layout()->activate();
+            describe();
         });
         setValue(initial);
     }
@@ -51,107 +43,42 @@ public:
         return saved;
     }
 
-protected:
-    void paintEvent(QPaintEvent *) override
-    {
-        QPainter painter(this);
-        const auto color = dragging || hasFocus() || underMouse() ? palette().link().color() : palette().mid().color();
-        painter.fillRect(width() / 2, 4, 1, height() - 8, color);
-        painter.fillRect(width() / 2 - 1, height() / 2 - 18, 3, 36, color);
-    }
-
-    bool event(QEvent *event) override
-    {
-        switch (event->type()) {
-        case QEvent::Enter: case QEvent::Leave: update(); break;
-        case QEvent::ShortcutOverride:
-            // A drag owns Escape before the inspector's close shortcut.
-            if (dragging && static_cast<QKeyEvent *>(event)->key() == Qt::Key_Escape) {
-                event->accept();
-                return true;
-            }
-            break;
-        case QEvent::FocusOut: case QEvent::LayoutDirectionChange: case QEvent::TouchCancel:
-        case QEvent::UngrabMouse: case QEvent::WindowDeactivate: case QEvent::Hide:
-            cancel();
-            break;
-        default: break;
-        }
-        return QSlider::event(event);
-    }
-
-    void mousePressEvent(QMouseEvent *event) override
-    {
-        if (event->button() != Qt::LeftButton)
-            return;
-        dragging = true;
-        start = event->globalPosition().toPoint().x();
-        original = value();
-        previous = window()->focusWidget();
-        setFocus(Qt::MouseFocusReason);
-        update();
-    }
-
-    void mouseMoveEvent(QMouseEvent *event) override
-    {
-        if (dragging)
-            setValue(original + direction() * (event->globalPosition().toPoint().x() - start));
-    }
-
-    void mouseReleaseEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton && dragging) {
-            mouseMoveEvent(event);
-            finish();
-        }
-    }
-
-    void mouseDoubleClickEvent(QMouseEvent *event) override
-    {
-        if (event->button() == Qt::LeftButton)
-            setValue(initial);
-    }
-
-    void wheelEvent(QWheelEvent *event) override { event->ignore(); }
-
-    void keyPressEvent(QKeyEvent *event) override
-    {
-        if (dragging) {
-            if (event->key() == Qt::Key_Escape) cancel();
-            return;
-        }
-        if (event->key() == Qt::Key_Left || event->key() == Qt::Key_Right) {
-            const int delta = event->key() == Qt::Key_Left ? -singleStep() : singleStep();
-            setValue(value() + direction() * delta);
-            return;
-        }
-        QSlider::keyPressEvent(event);
-    }
-
 private:
-    // A horizontal layout mirrors its children in RTL. A rightward gesture
-    // grows whichever panel has its divider on the physical right.
-    int direction() const { return left == isRightToLeft() ? 1 : -1; }
-    void cancel()
+    bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (dragging) {
-            setValue(original);
-            finish();
-        }
+        if (object == parentWidget() && event->type() == QEvent::Resize) describe();
+        return false;
     }
 
-    void finish()
+    void describe()
     {
-        dragging = false;
-        if (hasFocus() && previous && previous->isVisible())
-            previous->setFocus();
-        previous.clear();
-        update();
+        const int shown = parentWidget()->width();
+        const QString limit = shown < value() ? QString("Showing %1 pixels. ").arg(shown) : QString();
+        setAccessibleDescription("Preferred width in pixels. " + limit + "Left and Right move the divider. Escape cancels a drag.");
+        setToolTip(limit + "Resize panel · Left / Right · Double-click to reset · Esc to cancel drag");
+    }
+
+    // The handle moves in physical screen coordinates, including in RTL.
+    int direction() const { return left == isRightToLeft() ? 1 : -1; }
+    int dragOrigin() const override { return qMin(value(), parentWidget()->width()); }
+    int dragged(int from, qreal delta) const override
+    {
+        const int pixels = direction() * qRound(delta);
+        // Start an inward drag at the visible edge, not hundreds of pixels
+        // beyond it. Returning to the press point retains the preference.
+        return pixels < 0 ? from + pixels : qMax(original, from + pixels);
+    }
+
+    void adjust(QKeyEvent *event) override
+    {
+        const int key = event->key();
+        if (key == Qt::Key_Left || key == Qt::Key_Right) {
+            const int delta = direction() * (key == Qt::Key_Left ? -singleStep() : singleStep());
+            setValue((delta < 0 ? dragOrigin() : value()) + delta);
+        } else if (key == Qt::Key_PageDown) {
+            setValue(dragOrigin() - pageStep());
+        } else RailDivider::adjust(event);
     }
 
     const bool left;
-    int initial;
-    QPointer<QWidget> previous;
-    int start = 0, original = 0;
-    bool dragging = false;
 };

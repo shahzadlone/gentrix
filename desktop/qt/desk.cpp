@@ -1153,7 +1153,7 @@ std::unique_ptr<Desk> buildDesk(const QStringList &panes, bool readOnly, const Q
     auto *pages = new QStackedWidget;
     auto *top = new QHBoxLayout;
     header->addLayout(top, 1);
-    auto *body = new QHBoxLayout;
+    auto *body = new WorkspaceBody;
     body->addWidget(pages, 1);
     layout->addLayout(body, 1);
     auto *bottom = new QHBoxLayout;

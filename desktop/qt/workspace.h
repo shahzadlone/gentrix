@@ -1,9 +1,8 @@
 #pragma once
 #include "keys.h"
 #include <functional>
+#include <QHBoxLayout>
 #include <QString>
-
-class QHBoxLayout;
 class QJsonObject;
 class QStackedWidget;
 class QWidget;
@@ -38,5 +37,13 @@ struct Strip {
 };
 
 enum class DeskStart { Normal, SafeMode };
-void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, QHBoxLayout *body, InputFence &fence,
+// The docked controls have readable minimum widths, but neither is a
+// minimum on the window: navigation folds and the inspector becomes a sheet.
+class WorkspaceBody final : public QHBoxLayout {
+public:
+    QSize minimumSize() const override;
+    QWidget *navigation = nullptr, *inspector = nullptr;
+};
+
+void openWorkspace(QStackedWidget *pages, QHBoxLayout *header, WorkspaceBody *body, InputFence &fence,
                    bool readOnly, Strip strip, const QString &directory, DeskStart start);

@@ -1516,6 +1516,46 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         changes = wait_for(lambda: next((a for a, n in scan(bus)[0].items() if n.showing and
                            n.role == 'combo-box' and n.name == 'Working'), None), 'Working changes')
         wait_for(lambda: read_node(bus, changes).focused and not read_node(bus, files).showing, 'Changes focus')
+        from Xlib.ext import xtest
+        handle = find('Changes panel width')
+        obj = read_node(bus, handle).obj
+        component = dbus.Interface(obj, AT + 'Component')
+        assert component.GrabFocus(timeout=1)
+        wait_for(lambda: read_node(bus, handle).focused, 'divider focus')
+        def width():
+            return int(prop(obj, 'Value', 'CurrentValue'))
+        def detail():
+            return prop(obj, 'Accessible', 'Description')
+        low, high = [int(prop(obj, 'Value', f)) for f in ('MinimumValue', 'MaximumValue')]
+        start = width()
+        assert low < start < high
+        events.drain()
+        type_keys(screen, ['End'])
+        wait_for(lambda: (handle, 'value') in events.drain() and width() == high, 'preferred maximum width')
+        desk.configure(width=1000)
+        screen.conn.sync()
+        wait_for(lambda: 'Showing' in detail(), 'constrained width in the reader description')
+        shown = int(detail().split('Showing ')[1].split()[0])
+        assert low < shown < high and width() == high
+        capture_desktop(screen, '.panels-constrained.png')
+        x, y, w, h = component.GetExtents(0, timeout=2)
+        x, y = int(x + w // 2), int(y + h // 2)
+        xtest.fake_input(screen.conn, X.MotionNotify, x=x, y=y)
+        xtest.fake_input(screen.conn, X.ButtonPress, 1)
+        xtest.fake_input(screen.conn, X.MotionNotify, x=x + 20, y=y)
+        screen.conn.sync()
+        wait_for(lambda: width() == shown - 20, 'drag from the actual panel edge')
+        type_keys(screen, ['Escape'])
+        wait_for(lambda: width() == high, 'rollback to the unclamped preference')
+        xtest.fake_input(screen.conn, X.ButtonRelease, 1)
+        desk.configure(width=1340)
+        screen.conn.sync()
+        wait_for(lambda: 'Showing' not in detail() and width() == high, 'unconstrained width')
+        type_keys(screen, ['Right'])
+        wait_for(lambda: width() < high, 'keyboard width change')
+        obj.Set(AT + 'Value', 'CurrentValue', dbus.Double(start, variant_level=1),
+                dbus_interface=dbus.PROPERTIES_IFACE, timeout=2)
+        wait_for(lambda: width() == start and read_node(bus, handle).focused, 'reader sets the original width')
         capture_desktop(screen, '.panels.png')
         press('Changes', 'toggle')
         wait_for(lambda: not read_node(bus, changes).showing and current().focused, 'original writer')

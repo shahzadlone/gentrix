@@ -49,7 +49,7 @@ public:
     void place(bool sheet, const QRect &slot);
     void fitSheet(const QRect &slot);
     QSize sizeHint() const override { return {maximumWidth(), QWidget::sizeHint().height()}; }
-    QSize minimumSizeHint() const override { return {1, QWidget::minimumSizeHint().height()}; }
+    QSize minimumSizeHint() const override;
     void follow(const QJsonObject &instance, const QString &project, const QString &space, bool browse);
     void clear();
     QString pinnedProject() const { return pinned.project; }

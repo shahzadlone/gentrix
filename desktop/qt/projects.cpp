@@ -2187,6 +2187,11 @@ ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *parent, std::func
     connect(reload, &QPushButton::clicked, this, &ProjectInspector::refresh);
 }
 
+QSize ProjectInspector::minimumSizeHint() const
+{
+    return {RailWidth::inspectorMinimum, QWidget::minimumSizeHint().height()};
+}
+
 void ProjectInspector::place(bool sheet, const QRect &slot)
 {
     // Never reparent the tree or the terminal. In sheet mode the terminal
