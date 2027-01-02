@@ -4,6 +4,7 @@
 #include "leader_result.h"
 #include "list_activation.h"
 #include "pane_paths.h"
+#include "quoted_literal.h"
 #include "park.h"
 #include "lifecycle.h"
 #include "scene.h"
@@ -121,6 +122,36 @@ private:
     bool committed = false;
 };
 
+QString retainedReport(const QJsonObject &reply, const QJsonObject &tab, const QJsonObject &target)
+{
+    const QString unknown = "Unable to verify this scratch folder. Do not assume it is empty. Check the original task and folder separately.";
+    if (reply["refused"] == "unsupported") return "This keeper cannot check scratch folders. Check the original folder separately.";
+    if (reply["tab"] != tab["id"] || reply["revision"] != tab["revision"] || reply["target"] != target ||
+        reply["task"].toString().size() != 32) return unknown;
+    if (reply["folder"].isNull()) return "This task did not start with New scratch. No directory was read. Files elsewhere were not checked.";
+    const auto folder = reply["folder"].toObject();
+    if (!folder["starting"].toString().startsWith('/') || folder["operation"].toString().size() != 32 ||
+        !folder["gitMarker"].isBool() || !folder["limited"].isBool() || !folder["entries"].isArray()) return unknown;
+    const auto entries = folder["entries"].toArray();
+    QString text = "Original starting folder: " + quotedLiteral(folder["starting"]) + "\ntask:" + reply["task"].toString() +
+                   "\nScratch creation: " + folder["operation"].toString() + "\n\n";
+    text += folder["gitMarker"].toBool()
+        ? "Git marker present here or above. Tracking is unknown. The .git entry is omitted."
+        : "No Git marker found here or above. Treat these files as unversioned. This is not a backup check.";
+    text += folder["limited"].toBool() ? "\nPartial list · Only 128 top-level entries shown. More remain."
+                                      : QString("\nTop-level entries at this check: %1").arg(entries.size());
+    text += "\nNo file contents, subfolders or link destinations were read. Jobs can still change these files.\n";
+    for (const auto &value : entries) {
+        const auto item = value.toObject();
+        const auto kind = item["kind"].toString();
+        if (kind != "file" && kind != "directory" && kind != "link" && kind != "special") return unknown;
+        if (item["name"].isString() == item["bytes"].isString()) return unknown;
+        const auto label = item["name"].isString() ? quotedLiteral(item["name"]) : "Name bytes (base64) " + quotedLiteral(item["bytes"]);
+        text += "\n" + kind + "  ·  " + label;
+    }
+    return text;
+}
+
 class EndDialog final : public QDialog {
 public:
     EndDialog(QWidget *parent, const QJsonObject &tab, const QString &space, QWidget *leaf = nullptr,
@@ -211,6 +242,15 @@ public:
         status->setWordWrap(true);
         box->addWidget(status);
         auto *buttons = new QHBoxLayout;
+        if (removing || pane.isEmpty()) {
+            files = new QPushButton("Check scratch files…");
+            files->setObjectName("endScratchFiles");
+            files->setAutoDefault(false);
+            files->setEnabled(false);
+            files->setToolTip("Read private top-level names in the selected pane’s original scratch folder. Files stay on disk.");
+            buttons->addWidget(files);
+            activation.bind(files, [this] { inspectScratch(); });
+        }
         buttons->addStretch();
         cancel->setObjectName("endCancel");
         cancel->setDefault(true);
@@ -317,6 +357,7 @@ private:
     {
         disconnectReview();
         saved->setEnabled(false);
+        if (files) files->setEnabled(false);
         confirm->setEnabled(false);
         status->setText(message + (sent ? lookup() : QString()));
         cancel->setText("Close");
@@ -375,6 +416,7 @@ private:
         if (!emergency) record(operation, removing ? "Remove pane" : pane.isEmpty() ? "End" : "Stop job");
         cancel->setEnabled(false);
         saved->setEnabled(false);
+        if (files) files->setEnabled(false);
         confirm->setEnabled(false);
         status->setText("Waiting for the keeper" + lookup());
         const auto ack = operation.toLatin1() + '\n';
@@ -459,6 +501,51 @@ private:
         detail->show();
     }
 
+    void inspectScratch()
+    {
+        const auto *row = members->currentItem();
+        if (!row || sent || !saved->isEnabled()) return;
+        const auto target = tabTarget(tab, QLatin1StringView("pane"), row->text(0));
+        if (target.isEmpty()) return;
+        saved->setChecked(false);
+        auto *layer = new QDialog(this);
+        layer->setAttribute(Qt::WA_DeleteOnClose);
+        layer->setAttribute(Qt::WA_WindowPropagation);
+        layer->setObjectName("scratchRetention");
+        layer->setWindowTitle("Files kept on disk · Local");
+        layer->resize(740, 430);
+        auto *box = new QVBoxLayout(layer);
+        auto *scope = new QLabel("Pane " + row->text(0) + " · Run " + target["run"].toString() +
+            (removing ? "\nRemove pane leaves files in place." : "\nThis check covers one pane. End now still covers the whole tab and leaves files in place."));
+        scope->setTextFormat(Qt::PlainText);
+        scope->setWordWrap(true);
+        box->addWidget(scope);
+        auto *report = new QPlainTextEdit;
+        report->setReadOnly(true);
+        report->setTabChangesFocus(true);
+        report->setObjectName("scratchRetainedEntries");
+        report->setAccessibleName("Files kept in this pane’s original scratch folder");
+        report->setPlainText("Checking this exact pane and original folder…");
+        box->addWidget(report, 1);
+        auto *back = new QPushButton("Back to review");
+        box->addWidget(back, 0, Qt::AlignRight);
+        connect(back, &QPushButton::clicked, layer, &QDialog::reject);
+        connect(layer, &QDialog::finished, this, [this, report] {
+            report->clear();
+            cancel->setFocus();
+        });
+        layer->open();
+        back->setFocus();
+        const auto owner = target["instance"].toObject();
+        fetch(layer, {"scratch", "retained", tab["id"].toString(), tab["revision"].toString(), "--target",
+                      QString::fromUtf8(QJsonDocument(target).toJson(QJsonDocument::Compact)), "--instance",
+                      owner["boot"].toString(), owner["keeper"].toString()}, [this, layer, report, target](const QJsonObject &reply) {
+            if (!layer->isVisible() || QApplication::activeModalWidget() != layer) return;
+            report->setPlainText(retainedReport(reply, tab, target));
+            announce(report, "Scratch check finished. Review the result before returning.");
+        });
+    }
+
     void showScope(const QJsonObject &data)
     {
         const auto rows = data["members"].toArray();
@@ -482,6 +569,7 @@ private:
                                 "Review valid for at most 60 seconds. Changed work blocks confirmation. Enter cancels.")
                         .arg(active).arg(rows.size() - active) + (emergency ? lookup() : QString()));
         saved->setEnabled(true);
+        if (files) files->setEnabled(true);
     }
 
     bool verified(const QJsonObject &changed) const
@@ -543,6 +631,7 @@ private:
     ButtonActivation activation{this};
     QCheckBox *saved = new QCheckBox("I checked every pane and saved the work I need.");
     QLabel *status = new QLabel("Checking processes and the original hold…");
+    QPushButton *files = nullptr;
     QPushButton *cancel = new QPushButton("Cancel"), *confirm = new QPushButton("End now");
 };
 

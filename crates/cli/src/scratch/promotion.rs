@@ -4,13 +4,6 @@ fn proof(request: &ScratchPromotion) -> Result<String, Refusal> {
     hash(("gentrix.v1.scratch.promote", request))
 }
 
-fn inspect(client: &mut Client, action: Action) -> Result<Outcome, Refusal> {
-    match client.request(action).map_err(|_| Refusal::Offline)? {
-        Outcome::Refused(reason) => Err(reason),
-        outcome => Ok(outcome),
-    }
-}
-
 fn project_review(
     client: &mut Client,
     folder: &ScratchFolder,
@@ -22,7 +15,7 @@ fn project_review(
     let action = Action::ReviewProject {
         path: folder.starting.clone(),
     };
-    let Outcome::ProjectReview(review) = inspect(client, action)? else {
+    let Outcome::ProjectReview(review) = observe(client, action)? else {
         return Err(Refusal::Invalid);
     };
     local.existing = review.existing;
@@ -34,7 +27,7 @@ fn project_review(
     };
     // Ordinary adoption detects collisions on either path or identity. A
     // binding needs both to match the original run, under the reviewed ID.
-    let Outcome::Projects(catalog) = inspect(client, Action::Projects {})? else {
+    let Outcome::Projects(catalog) = observe(client, Action::Projects {})? else {
         return Err(Refusal::Invalid);
     };
     let saved = catalog
@@ -47,16 +40,13 @@ fn project_review(
 
 fn review(client: &mut Client, task: TaskId, target: Target) -> Result<Value, Refusal> {
     let folder = origin(client, task, target)?.ok_or(Refusal::Missing)?;
-    let Outcome::Tabs { layout, .. } = inspect(client, Action::Tabs {})? else {
-        return Err(Refusal::Invalid);
-    };
-    gentrix_core::layout::validate(&layout)?;
+    let layout = placement(client, target)?;
     let tab = layout
         .tabs
         .iter()
         .find(|tab| tab.targets().any(|member| member == target))
         .ok_or(Refusal::Stale)?;
-    if layout.instance != target.instance || tab.hold.is_some() || tab.end.is_some() {
+    if tab.hold.is_some() || tab.end.is_some() {
         return Err(Refusal::Stale);
     }
     let bindings: std::collections::HashMap<_, _> =
@@ -89,7 +79,7 @@ fn review(client: &mut Client, task: TaskId, target: Target) -> Result<Value, Re
                 request: Box::new(request),
                 check: true,
             };
-            match inspect(client, action)? {
+            match observe(client, action)? {
                 Outcome::Unreserved {
                     operation: found,
                     instance,

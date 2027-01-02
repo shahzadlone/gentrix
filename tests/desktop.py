@@ -5800,6 +5800,44 @@ with open('exit') as gate:
             self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
             self.cli('journal', failure='StorageBlocked')
 
+    def retained_scratch(self, action):
+        source = self.scratch_source(self.root)
+        folder = Path(source[2])
+        note = folder / 'kept\nnotes'
+        note.write_text('private-body')
+        (folder / 'alias').symlink_to(self.root / 'private-destination')
+        layout = json.loads(self.cli('tabs'))['layout']
+        root = self.scratch_task(layout['space'], source)
+        sibling = self.cli('split', root, 'below', '1', '--cwd', folder, '--', '/bin/cat')
+        self.cli('send', root, data=b'exit 23\n')
+        self.assertEqual(json.loads(self.cli('wait', root, '3'))['exit'], 23)
+        tab = json.loads(self.cli('address', root))['tab']
+        if action == 'end':
+            self.cli('park', tab, '2', 'unlimited')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        with self.review_install(True) as desktop:
+            sp.run([desktop, '--retained-scratch', action, root, sibling], cwd=self.root, env=env, timeout=25, check=True)
+            current, = json.loads(self.cli('tabs'))['layout']['tabs']
+            self.assertEqual(current['id'], tab)
+            if action == 'end':
+                outcome = json.loads(self.cli('inspect', current['end']))['changed']
+                self.assertEqual(outcome['stops'], [dict(pane=root, state='exited'), dict(pane=sibling, state='requested')])
+            else:
+                self.assertEqual(current['root']['pane'], sibling)
+                self.assertEqual(current['splits'], [])
+                self.assertIsNone(self.status(sibling)['exit'])
+            self.assertEqual(note.read_text(), 'private-body')
+            self.assertTrue((folder / 'alias').is_symlink())
+            self.assertNotIn(str(folder), self.cli('saved'))
+
+    def test_end_scratch_reviews_each_origin_privately_and_retains_files_for_the_whole_tab(self):
+        self.retained_scratch('end')
+
+    def test_remove_scratch_reviews_only_the_retired_pane_without_following_a_link(self):
+        self.retained_scratch('remove')
+
     def test_remove_finished_split_requires_review_and_preserves_the_other_writer(self):
         self.review_remove()
 

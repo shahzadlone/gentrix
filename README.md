@@ -1563,6 +1563,10 @@ Select a whole tab and release Enter in the search field or results to recover i
 
 **Review End now** opens a separate, irreversible review. Cancel is focused. Check each pane and save your work before confirming. If the scope is uncertain or changes, recover and inspect it instead. The receipt distinguishes a signal request from an observed exit.
 
+Before **End now** or **Remove finished pane**, select a pane and choose **Check scratch files…**. This private check shows up to 128 top-level names left on disk in its original scratch folder. It does not read file contents, descend into folders, follow links or start Git. A Git marker here or above makes tracking uncertain. An ordinary shell at the same path is not a scratch launch. Returning clears the confirmation checkmark; End still covers every pane. Neither action cleans up the folder.
+
+The equivalent CLI read is `gentrix scratch retained TAB REV --target JSON --instance BOOT KEEPER`. Take the tab, revision and exact target from `gentrix address PANE`. A null `folder` means the task did not start with **New scratch**. A refusal is not an empty directory. Names not representable as UTF-8 appear as base64 bytes.
+
 If a reply to **End now**, **Stop job** or **Remove finished pane** is lost, the desktop checks that operation once on the original keeper. It never repeats the action. If the result stays unknown, use **Operations → Inspect receipt** or `gentrix inspect OPERATION --instance BOOT KEEPER` before taking further action. Emergency stops have a separate, volatile receipt.
 
 **At review** keeps the original process state and exit code beside **Result**. Use Up and Down in the process list to inspect the exact pane, run and path through the shared dividers. The solid outline follows the inspected pane. **End now still applies to the whole tab.** Changing rows, withdrawing consent or opening another dialog cancels a held confirmation. Emergency review identifies one run without inferring a divider path.

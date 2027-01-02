@@ -1,5 +1,6 @@
 //! A scratch folder is user work, not a cache, a checkout, or a shell launch.
 mod promotion;
+mod retained;
 use super::*;
 use gentrix_local::project::{
     self,
@@ -208,6 +209,27 @@ pub(super) fn identity(operation: OperationId, root: &str) -> io::Result<Directo
         })
 }
 
+fn observe(client: &mut Client, action: Action) -> Result<Outcome, Refusal> {
+    match client.request(action).map_err(|_| Refusal::Offline)? {
+        Outcome::Refused(reason) => Err(reason),
+        outcome => Ok(outcome),
+    }
+}
+
+fn placement(client: &mut Client, target: Target) -> Result<Layout, Refusal> {
+    if target.instance != client.instance() {
+        return Err(Refusal::Stale);
+    }
+    let Outcome::Tabs { layout, .. } = observe(client, Action::Tabs {})? else {
+        return Err(Refusal::Invalid);
+    };
+    gentrix_core::layout::validate(&layout)?;
+    if layout.instance != target.instance {
+        return Err(Refusal::Stale);
+    }
+    Ok(layout)
+}
+
 pub(super) fn origin(
     client: &mut Client,
     task: TaskId,
@@ -219,16 +241,12 @@ pub(super) fn origin(
     if !client.supports("run.scratch") {
         return Err(Refusal::Unsupported);
     }
-    match client
-        .request(Action::ScratchFolder { task, target })
-        .map_err(|_| Refusal::Offline)?
-    {
+    match observe(client, Action::ScratchFolder { task, target })? {
         Outcome::ScratchFolder {
             task: found,
             target: original,
             folder,
         } if task == found && target == original => Ok(folder),
-        Outcome::Refused(reason) => Err(reason),
         _ => Err(Refusal::Invalid),
     }
 }
@@ -241,6 +259,17 @@ pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::
 }
 
 fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
+    if let [cmd, tab, rev, flag, exact] = args
+        && cmd == "retained"
+        && flag == "--target"
+    {
+        return retained::review(
+            client,
+            tab.parse().map_err(|_| Refusal::Invalid)?,
+            revision(rev).map_err(|_| Refusal::Invalid)?,
+            serde_json::from_str(exact).map_err(|_| Refusal::Invalid)?,
+        );
+    }
     if !client.supports("project.inspect") {
         return Err(Refusal::Unsupported);
     }

@@ -21478,6 +21478,73 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void retainedScratch()
+    {
+        const bool end = panes[1] == "end";
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        if (end) {
+            auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+            QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled());
+            shelf->click();
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *review = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfEnd");
+            QTRY_VERIFY(review && review->isEnabled());
+            review->click();
+        } else {
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+            auto *remove = desk->findChild<QWidget *>(panes[2])->findChild<QToolButton *>("removeSplit");
+            QTRY_VERIFY(remove && remove->isVisible() && remove->isEnabled());
+            remove->click();
+        }
+        QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "endDialog");
+        auto *dialog = QApplication::activeModalWidget();
+        auto *members = dialog->findChild<QTreeWidget *>("endMembers");
+        auto *saved = dialog->findChild<QCheckBox *>("endSaved");
+        auto *confirm = dialog->findChild<QPushButton *>("endConfirm");
+        auto *files = dialog->findChild<QPushButton *>("endScratchFiles");
+        auto *cancel = dialog->findChild<QPushButton *>("endCancel");
+        QTRY_VERIFY(saved->isEnabled() && files->isEnabled());
+        QCOMPARE(members->topLevelItemCount(), end ? 2 : 1);
+        QVERIFY(!holdClient(qApp, "scratch"));
+        for (int i = end ? 1 : 0; i >= 0; --i) {
+            members->setCurrentItem(members->topLevelItem(i));
+            QCOMPARE(members->currentItem()->text(0), panes[2 + i]);
+            saved->click();
+            QVERIFY(confirm->isEnabled());
+            files->setFocus();
+            QTest::keyClick(files, Qt::Key_Space);
+            auto *layer = QApplication::activeModalWidget();
+            QVERIFY(layer && layer->objectName() == "scratchRetention");
+            QVERIFY(!confirm->isEnabled() && !saved->isChecked());
+            auto *report = layer->findChild<QPlainTextEdit *>("scratchRetainedEntries");
+            QVERIFY(report && report->isReadOnly());
+            QTRY_VERIFY2(!report->toPlainText().startsWith("Checking"), qPrintable(report->toPlainText()));
+            const auto text = report->toPlainText();
+            QVERIFY(!text.contains("private-body") && !text.contains("private-destination"));
+            if (i) {
+                QVERIFY2(text.contains("did not start with New scratch") && !text.contains("kept"), qPrintable(text));
+            } else {
+                QVERIFY2(text.contains("unversioned") && text.contains("kept\\nnotes") && text.contains("link  ·  \"alias\""), qPrintable(text));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(layer->grab().save(capture + (end ? ".scratch-end.png" : ".scratch-remove.png"), "PNG"));
+            }
+            QTest::keyClick(layer, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            QTRY_VERIFY(cancel->hasFocus());
+            QVERIFY(!confirm->isEnabled() && saved->isEnabled());
+        }
+        saved->click();
+        confirm->click();
+        QTRY_VERIFY(cancel->isEnabled() && dialog->findChild<QLabel *>("endStatus")->text().contains(end ? "Tab ended" : "Pane removed"));
+        QVERIFY(!files->isEnabled());
+        cancel->click();
+    }
+
     void removeSplit()
     {
         auto desk = makeDesk({}, false);
@@ -44088,6 +44155,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "emergencyStop"});
     }
+    if (test.panes.size() == 4 && test.panes.first() == "--retained-scratch")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "retainedScratch"});
     if ((test.panes.size() == 5 || test.panes.size() == 6) && test.panes.first() == "--remove") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "removeSplit"});

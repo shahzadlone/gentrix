@@ -296,6 +296,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix scratch review ABSOLUTE_PARENT | scratch apply|inspect REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to apply or inspect)\n\
   gentrix scratch receipts | scratch verify OPERATION ABSOLUTE_PATH  (offline; no shell or project created)\n\
   gentrix scratch promote-review task:ID --target JSON | scratch promote REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to promote)\n\
+  gentrix scratch retained TAB REV --target JSON --instance BOOT KEEPER  (private top-level names; no file contents or cleanup)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\

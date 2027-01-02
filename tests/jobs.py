@@ -163,6 +163,92 @@ cd ..; echo shell-ready; read finish
         held, = json.loads(self.cli(*scan, '--state', 'parked', data=b'Scratch-'))['results']
         self.assertEqual(held, dict(book['results'][0], parked=True))
 
+    def test_retained_scratch_is_pinned_bounded_and_does_not_follow_entries_or_read_contents(self):
+        source = self.scratch_source(self.root)
+        folder = Path(source[2])
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        pane = self.scratch_task(space, source)
+        ordinary = self.cli('open', '--cwd', folder, '--', '/bin/cat')
+        before = self.status(pane)
+        def inspect(pane, **overrides):
+            address = json.loads(self.cli('address', pane))
+            owner = address['target']['instance']
+            target = dict(address['target'], **overrides)
+            return ('scratch', 'retained', address['tab'], address['tabRevision'], '--target', json.dumps(target),
+                    '--instance', owner['boot'], owner['keeper'])
+        read = inspect(pane)
+        self.assertIsNone(json.loads(self.cli(*inspect(ordinary)))['folder'])
+        self.assertEqual(json.loads(self.cli(*read))['folder'], dict(starting=str(folder), operation=source[1], gitMarker=False,
+                                                                     entries=[], limited=False))
+        (folder / 'private\nline').write_text('secret-body')
+        (folder / 'nested').mkdir()
+        (folder / 'nested' / 'secret-child').touch()
+        (folder / 'link').symlink_to(self.root / 'other-private-folder')
+        (folder / '.hidden').touch()
+        (folder / os.fsdecode(b'\xff')).touch()
+        os.mkfifo(folder / 'pipe')
+        self.cli('send', pane, data=b'cd ..; echo left-origin\n')
+        self.cli('wait-output', pane, '3', '--screen', 'left-origin')
+        (self.root / 'state/gentrix-desktop/scratch-folders').unlink()
+        result = self.cli(*read)
+        for private in ('secret-body', 'secret-child', 'other-private-folder'):
+            self.assertNotIn(private, result)
+        report = json.loads(result)
+        self.assertEqual(report['target'], before['target'])
+        self.assertEqual(report['folder']['entries'], [dict(kind='file', name='.hidden'), dict(kind='link', name='link'),
+                         dict(kind='directory', name='nested'), dict(kind='special', name='pipe'),
+                         dict(kind='file', name='private\nline'), dict(kind='file', bytes='/w==')])
+        marker = folder / '.git'
+        marker.symlink_to('missing')
+        marked = json.loads(self.cli(*read))['folder']
+        self.assertEqual(marked, dict(report['folder'], gitMarker=True))
+        marker.unlink()
+        (self.root / '.git').mkdir()
+        self.assertEqual(json.loads(self.cli(*read))['folder'], marked)
+        for index in range(122):
+            (folder / str(index)).touch()
+        exact = json.loads(self.cli(*read))['folder']
+        self.assertEqual((len(exact['entries']), exact['limited']), (128, False))
+        (folder / 'overflow').touch()
+        full = json.loads(self.cli(*read))['folder']
+        self.assertEqual((len(full['entries']), full['limited']), (128, True))
+        self.assertEqual(self.status(pane)['pid'], before['pid'])
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+
+    def test_retained_scratch_never_substitutes_another_job_tab_or_directory(self):
+        source = self.scratch_source(self.root)
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        folder = Path(source[2])
+        pane = self.scratch_task(space, source)
+        other = self.scratch_task(space, source)
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        def sample(rev='1', target=address['target'], failure='Stale'):
+            out = json.loads(self.cli('scratch', 'retained', address['tab'], rev, '--target', json.dumps(target),
+                                      '--instance', owner['boot'], owner['keeper'], failure=failure))
+            if failure:
+                self.assertEqual(out, {'refused': failure.lower()})
+            else:
+                return out['folder']
+        sample(target=json.loads(self.cli('address', other))['target'])
+        sample(target=dict(address['target'], occupant='2'))
+        sample('01', failure='Invalid')
+        kept = folder.rename(self.root / 'kept')
+        sample(failure='Missing')
+        folder.mkdir()
+        (folder / 'different').touch()
+        sample()
+        (folder / 'different').unlink()
+        folder.rmdir()
+        folder.symlink_to(kept)
+        sample()
+        folder.unlink()
+        kept.rename(folder)
+        (folder / 'kept').touch()
+        self.cli('park', address['tab'], '1', 'unlimited')
+        sample()
+        self.assertEqual(sample('2', failure=None)['entries'], [dict(kind='file', name='kept')])
+
     def test_folder_search_scopes_before_literal_matching_and_keeps_all_task_hits(self):
         space = self.cli('space-new', 'Lab')
         shared = self.root / 'Shared folder'
