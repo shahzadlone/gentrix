@@ -211,6 +211,23 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual((recovered['id'], recovered['revision']), (tab, '3'))
         self.assertIsNone(recovered.get('hold'))
 
+    def test_placement_and_paused_input_are_announced_once_without_speaking_receipt_ids(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"ctrl+g"="tab.new"\n')
+        source = self.cli('open', '--purpose', 'Private launch', '--', '/bin/cat')
+        before = self.status(source)
+        run_reader(self, 'placement', source, json.loads(self.cli('address', source))['tab'])
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        branch, = tab['splits']
+        self.assertEqual(tab['root'], before['target'])
+        self.assertEqual(branch['anchor'], source)
+        self.assertEqual(self.cli('capture', source), 'a')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        for pane in (source, branch['target']['pane']):
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+
     def test_panel_toggles_switch_views_and_restore_original_writer(self):
         pane = self.cli('open', '--', '/bin/cat')
         before = self.status(pane)
@@ -880,6 +897,43 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'placement':
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        type_keys(screen, ['Control_L+g'])
+        wait_for(announcements, 'tab placement')
+        assert announcements() == ['New tab placed.'], events.announcements
+
+        def shell():
+            return next((a for a, n in scan(bus)[0].items() if a != terminal and n.showing and n.focused
+                         and n.name.startswith('Terminal ') and 'Input enabled' in prop(n.obj, 'Accessible', 'Description')), None)
+        other = wait_for(shell, 'focused new writer')
+        assert not current().showing
+        type_keys(screen, ['F6', 't'])
+        focus_window(screen, 'Move pane to tab')
+        stay = find('Move only')
+        follow = find('Move and follow')
+        for address, detail in ((stay, 'choose where to type'), (follow, 'confirming its new location')):
+            assert detail in prop(read_node(bus, address).obj, 'Accessible', 'Description')
+        press('Move only')
+        # The X server has no window manager: deliberately withhold
+        # activation until the move has already reached the desk.
+        wait_for(lambda: current().showing and read_node(bus, other).showing, 'merged terminals')
+        assert announcements() == ['New tab placed.'], events.announcements
+        return_to_desk()
+        capture_desktop(screen, '.paused-move.png')
+        receipts = [(a, n.name) for a, n in scan(bus)[0].items() if n.showing and 'Pane moved' in n.name]
+        assert len(receipts) == 1 and 'Operation ' in receipts[0][1], receipts
+        expect(['New tab placed.', 'Pane moved · Input paused here. Select a pane or press F6'])
+        assert events.announcements[-1][0] == receipts[0][0]
+        assert not current().focused and not read_node(bus, other).focused
+        type_keys(screen, list('notinput'))
+        type_keys(screen, ['F6'])
+        surviving_tab = find('Terminal · ' + tab[:6])
+        wait_for(lambda: read_node(bus, surviving_tab).focused, 'F6 reaches the surviving tab')
+        assert 'notinput' not in read_node(bus, other).text
+        assert len(announcements()) == 2
+        return
     if journey == 'pressure':
         cli, inode = tab, ended_pane
         type_keys(screen, ['a'])
@@ -1280,7 +1334,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']

@@ -115,10 +115,8 @@ protected:
             }
             output += out;
             errors += err;
-            if (creating && progress.read(errors, "space", instance)) {
+            if (creating && progress.read(errors, "space", instance))
                 status->setText(progress.description());
-                announce(status, status->text());
-            }
         };
         output.clear();
         errors.clear();
@@ -196,7 +194,9 @@ protected:
                     status->setText(created + (confirmed ? "Shell recorded · Pane " + opened["pane"].toString() +
                                     "\nInput not requested." : QString("Shell not confirmed.")) +
                                     " No retry sent.\nCheck Operations for " + progress.operation);
-                    announce(status, status->text());
+                    if (isActiveWindow())
+                        announce(status, confirmed ? "Space created. Shell recorded. Input not requested. Check Operations." :
+                                                     "Space created. Shell not confirmed. Check Operations.");
                 });
                 return;
             }

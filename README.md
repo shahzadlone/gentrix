@@ -1490,7 +1490,7 @@ target/debug/gentrix-qt
 
 Run `gentrix-qt` without arguments to start the local desk. A clean first start opens one host shell at home. A previous checkpoint is not an instruction to relaunch. **New tab** lets you choose where to start a host shell. **Parked** recovers a held layout. These launch controls currently support host shells only.
 
-On Qt 6.8 or newer, Guided setup steps and Park, Recover and End results request a screen-reader announcement. Operation IDs remain available on the receipt rather than being read aloud automatically. Earlier Qt clients still show the text.
+On Qt 6.8 or newer, Guided setup steps and Park, Recover and End results request a screen-reader announcement. The active desk announces shell placement and pane moves, including when you need to choose where to type next. Operation IDs remain available for inspection rather than being read aloud automatically. Earlier Qt clients still show the text.
 
 For the Linux accessibility check, run `GENTRIX_TEST_ATSPI=1 python3 -B tests/accessibility.py`. It uses a private Xvfb display, session bus and AT-SPI registry. It checks announcement and focus events, Files and Changes toggles, same-named Search results across a move, divider adjustments, 10,000-entry map navigation, dead keys across pane and window changes, terminal selection, park, recovery and End, not speech output or Wayland. Set the same flag in the isolated Gents rc8 test environment to check Focus, filtered Gather, read-only selection and return to the original writer through AT-SPI. Requires a Qt xcb client with AT-SPI announcements, Xvfb with XTest, xauth, setxkbmap, dbus-run-session, gdbus, AT-SPI services under `/usr/lib`, and Python dbus, GI/Atspi, Xlib and Pillow.
 

@@ -3515,6 +3515,14 @@ private:
                 type == QEvent::Wheel || type == QEvent::TouchBegin || (type == QEvent::Hide && object == rail) ||
                 (type == QEvent::LayoutDirectionChange && object == rail)) cancelSwipe();
         }
+        if (pendingSpeech.source && ((type == QEvent::WindowActivate && qobject_cast<QWidget *>(object) &&
+                                     static_cast<QWidget *>(object)->isWindow()) ||
+                                    (type == QEvent::Hide && (object == pendingSpeech.source || object == pages->window())))) {
+            const auto speech = std::exchange(pendingSpeech, {});
+            if (type == QEvent::WindowActivate && object == pages->window() &&
+                speech.intent == visit && !QApplication::activeModalWidget())
+                announce(speech.source, speech.summary);
+        }
         // A dismissed picker may deliver its old deactivation after the
         // launch starts. Fence an actual switch away, not that teardown.
         if (busy && awaitingPlacement && (type == QEvent::Hide || type == QEvent::WindowActivate)) {
@@ -4288,11 +4296,24 @@ private:
         notice->show();
         controls();
     }
+    // Native focus can return after a fast result. Retain only the current
+    // outcome until this desk or a different window becomes active.
+    void speakPlacement(QWidget *source, const QString &summary)
+    {
+        pendingSpeech = {};
+        if (!QAccessible::isActive() || !source->isVisible() || QApplication::activeModalWidget()) return;
+        if (QApplication::activeWindow() == pages->window())
+            announce(source, summary);
+        else if (!QApplication::activeWindow())
+            pendingSpeech = {source, summary, visit};
+    }
+
     void showLaunch(const QString &text)
     {
         pendingShell->setText(text);
+        // The full operation remains available to deliberate inspection.
+        // Speak the outcome, not the ID or each transient lookup stage.
         footer->setCurrentWidget(pendingShell);
-        announce(pendingShell, text);
     }
 
     void inspectShell(const QString &operation, const QJsonObject &owner, const QString &diagnostic, bool independent = false)
@@ -4310,10 +4331,13 @@ private:
             auto &warning = independent ? unconfirmedLayout : launchWarning;
             if (receipt.size() != 1 || !launchTarget(opened, owner)) {
                 warning = subject + " not confirmed. Check Operations for " + operation + ". No retry sent.";
-                return error(warning + (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+                error(warning + (diagnostic.isEmpty() ? QString() : "\n" + diagnostic));
+                speakPlacement(notice, subject + " not confirmed. Check Operations. No retry sent.");
+                return;
             }
             busy = false;
             warning = subject + " recorded · Pane " + paneId(opened) + " · Input not requested. Check Operations for " + operation;
+            speakPlacement(pages, subject + " recorded. Input not requested. Check Operations.");
             QStringList args{"tabs"};
             if (!ready) args << "--workspace-ui";
             run(args + guard, {}, 0, {}, true);
@@ -4621,6 +4645,7 @@ private:
                     pause ? "Pane moved · Input paused here. Select a pane or press F6" :
                     stay ? "Pane moved · Focus unchanged" : "Pane moved";
                 addNotice(message + " · Operation " + transfer->request["operation"].toString());
+                speakPlacement(notice, message);
             }
             if (lifecycle && follow) {
                 pages->window()->layout()->activate();
@@ -4636,7 +4661,14 @@ private:
             }
             // A reply alone is not delivery. A newer gesture, another space
             // or a different occupant must leave the original reminder intact.
-            if (reflect && active() && active()->current == pane && active()->isVisible()) {
+            const bool delivered = reflect && active() && active()->current == pane && active()->isVisible();
+            if (!request.isEmpty() && !startup) {
+                const QString summary = !delivered ? "Shell recorded. Check Operations." :
+                    launch.independent ? "Independent shell placed." : !destination.isEmpty() ? "New space shell placed." :
+                    launch.split.anchor.isEmpty() ? "New tab placed." : "New split placed.";
+                speakPlacement(pages, summary);
+            }
+            if (delivered) {
                 const auto owner = layout["instance"].toObject();
                 const auto operation = request["operation"].toString();
                 fetch(this, {"reminders", "dismiss", operation, owner["boot"].toString(), owner["keeper"].toString()},
@@ -5037,6 +5069,11 @@ private:
     LaunchProgress progress;
     QByteArray launchErrors;
     QString launchWarning;
+    struct {
+        QWidget *source = nullptr; // Desk-owned pages or notice.
+        QString summary;
+        quint64 intent = 0;
+    } pendingSpeech;
     bool passiveStartup = false, awaitingPlacement = false;
     QTimer swipeIdle;
     QPointer<QPushButton> armed;
