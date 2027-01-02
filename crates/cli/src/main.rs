@@ -25,6 +25,7 @@ mod output;
 mod placements;
 mod private;
 mod private_copy;
+mod program_wait;
 mod project_file;
 mod projects;
 mod recovery;
@@ -156,8 +157,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-repair review PROJECT PATH --instance BOOT KEEPER\n\
   gentrix project-repair apply REVIEW --instance BOOT KEEPER  (request JSON on stdin; same moved directory only)\n\
   gentrix project-open PROJECT_ID SPACE_ID [--operation ID] [DISPLAY]\n\
-  gentrix open [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
-  gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
+  gentrix open [--operation ID] [--wait SECONDS] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] [-- /absolute/program args...]\n\
+  gentrix managed HIGH_MIB MAX_MIB SWAP_MIB [--operation ID] [--wait SECONDS] [DISPLAY] [--space ID] [--purpose TEXT] [--cwd PATH] -- /absolute/program [ARGS...]\n\
+  --wait: open, split or managed prints opened and leader exit observations as JSON lines; status 124 on deadline, no stop\n\
   DISPLAY: [--grid COLSxROWS] [--cell-pixels WIDTHxHEIGHT] (default 80x24, pixels unknown)\n\
   gentrix address PANE|task:ID|label:TEXT|--caller [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix address --explain label:TEXT|task:PREFIX|pane:PREFIX|run:PREFIX|tab:PREFIX|space:PREFIX|project:PREFIX [--instance BOOT KEEPER]  (task candidates only)\n\
@@ -315,8 +317,9 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
 }
 fn main() -> std::process::ExitCode {
-    match run() {
-        Ok(()) => std::process::ExitCode::SUCCESS,
+    let mut status = std::process::ExitCode::SUCCESS;
+    match run(&mut status) {
+        Ok(()) => status,
         Err(e) => {
             eprintln!("gentrix: {e}");
             std::process::ExitCode::FAILURE
@@ -465,17 +468,25 @@ impl Display {
 }
 
 fn launch(
-    instance: Instance,
+    client: &Client,
     args: &[String],
     project: Option<&Project>,
     explicit: bool,
-) -> io::Result<(Launch, Option<SpaceId>)> {
+) -> io::Result<(Launch, Option<SpaceId>, Option<Duration>)> {
     let (operation, mut args) = operation(args)?;
-    let (mut purpose, mut space) = (None, None);
+    let (mut purpose, mut space, mut wait) = (None, None, None);
     let mut display = Display::default();
     let mut cwd = project.map(|p| std::path::PathBuf::from(&p.root));
     while let [flag, value, rest @ ..] = args {
         match flag.as_str() {
+            "--wait" if wait.is_none() => {
+                wait = Some(program_wait::timeout(value)?);
+                if !client.supports("program.exit") {
+                    return Err(io::Error::other(
+                        "Unsupported: program.exit; no launch requested",
+                    ));
+                }
+            }
             "--space" if space.is_none() => space = Some(value.parse().map_err(io::Error::other)?),
             "--purpose" if purpose.is_none() => purpose = Some(value.clone()),
             "--cwd" if project.is_some() => {
@@ -500,7 +511,7 @@ fn launch(
     };
     let launch = Launch {
         operation,
-        instance,
+        instance: client.instance(),
         program,
         args,
         purpose,
@@ -508,7 +519,7 @@ fn launch(
         size: display.size()?,
         cell_pixels: display.cell_pixels,
     };
-    Ok((launch, space))
+    Ok((launch, space, wait))
 }
 
 fn opened(client: &mut Client, action: Action) -> io::Result<Target> {
@@ -626,7 +637,7 @@ fn print_outcome(outcome: Outcome) -> io::Result<()> {
     Ok(())
 }
 
-fn run() -> io::Result<()> {
+fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     let args: Vec<String> = env::args().skip(1).collect();
     let observation = match args.as_slice() {
         [command, options @ ..] if command == "observe" => match describe::observe::read(options) {
@@ -1189,14 +1200,15 @@ fn run() -> io::Result<()> {
             if !client.supports("run.managed") {
                 return Err(io::Error::other("Unsupported: run.managed; no fallback"));
             }
-            let (launch, space) = launch(client.instance(), args, None, true)?;
-            eprintln!("operation {}", launch.operation);
-            match client.request(Action::OpenManaged {
+            let (launch, space, wait) = launch(&client, args, None, true)?;
+            let operation = launch.operation;
+            eprintln!("operation {operation}");
+            let target = match client.request(Action::OpenManaged {
                 launch,
                 space,
                 budget,
             })? {
-                Outcome::Opened(target) => println!("{}", target.pane),
+                Outcome::Opened(target) => target,
                 Outcome::Refused(Refusal::LaunchFailed) => {
                     return Err(io::Error::other(
                         "LaunchFailed: independent PTY owner, verified user scopes and executable required. No fallback.",
@@ -1209,7 +1221,8 @@ fn run() -> io::Result<()> {
                     return Err(io::Error::other(format!("{reason:?}")));
                 }
                 _ => return Err(invalid()),
-            }
+            };
+            *exit_code = program_wait::opened(&mut client, operation, target, wait)?;
         }
         ("open" | "split", args) => {
             let (placement, project, args) = match (command.as_str(), args) {
@@ -1227,11 +1240,12 @@ fn run() -> io::Result<()> {
             let project = project
                 .map(|id| projects::resolve(&mut client, id))
                 .transpose()?;
-            let (launch, space) = launch(client.instance(), args, project.as_ref(), false)?;
+            let (launch, space, wait) = launch(&client, args, project.as_ref(), false)?;
             if space.is_some() && placement.is_some() {
                 return Err(io::Error::other("A split inherits its tab's space"));
             }
-            eprintln!("operation {}", launch.operation);
+            let operation = launch.operation;
+            eprintln!("operation {operation}");
             let target = if let Some(space) = space {
                 opened(&mut client, Action::OpenIn { launch, space })?
             } else if let (Some(placement), Some(project)) = (placement, project) {
@@ -1254,7 +1268,7 @@ fn run() -> io::Result<()> {
                     }
                 })?
             };
-            println!("{}", target.pane);
+            *exit_code = program_wait::opened(&mut client, operation, target, wait)?;
         }
         ("list", []) => match tabs::checked(&mut client, Action::List {})? {
             Outcome::Inventory(list) => println!("{}", serde_json::to_string(&list)?),
@@ -1657,43 +1671,9 @@ fn run() -> io::Result<()> {
                         [flag] if flag == "--exit" => true,
                         _ => return Err(invalid()),
                     };
-                    let timeout =
-                        Duration::from_secs(secs.parse::<u32>().map_err(|_| invalid())?.into());
-                    let start = Instant::now();
-                    loop {
-                        let remaining = timeout.saturating_sub(start.elapsed());
-                        let millis = remaining.as_millis().min(5000) as u32;
-                        let action = if exit_only {
-                            Action::WaitExit { target, millis }
-                        } else {
-                            Action::Wait { target, millis }
-                        };
-                        let Outcome::Status(s) =
-                            bounded_wait(&mut client, action).inspect_err(report)?
-                        else {
-                            return Err(invalid());
-                        };
-                        if s.target != target {
-                            return Err(invalid());
-                        }
-                        let observed = s.exit.is_some() && (exit_only || s.eof);
-                        if !observed && start.elapsed() < timeout {
-                            continue;
-                        }
-                        if observe_wait {
-                            let until = if exit_only { "exit" } else { "drain" };
-                            println!(
-                                "{}",
-                                serde_json::json!({"until":until,"observed":observed,"target":target,
-                                    "exit":s.exit,"eof":s.eof})
-                            );
-                        } else if observed {
-                            println!("{}", serde_json::to_string(&s)?);
-                        } else {
-                            return Err(io::ErrorKind::TimedOut.into());
-                        }
-                        break;
-                    }
+                    let timeout = program_wait::timeout(secs)?;
+                    program_wait::wait(&mut client, target, timeout, exit_only, observe_wait)
+                        .inspect_err(report)?;
                 }
                 ("key", args) => keys::send(client, target, args, generation)?,
                 ("send" | "paste", args) => {

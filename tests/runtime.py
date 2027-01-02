@@ -698,6 +698,102 @@ os.write(1, b'\x1b[2J\x1b[H\x1b[?25h')
         self.cli('history', task, frame, '64', '1', *pin, failure='Gap')
         self.assertEqual(self.cli('capture', task, '--recent', '64', '--frame', frame, *pin, failure='Gap'), '')
 
+    def test_launch_wait_distinguishes_exec_failure_deadline_and_child_status(self):
+        def launch(status, *args):
+            proc = sp.run([self.bin / 'gentrix', *args], cwd=self.root, env=self.env, capture_output=True, timeout=5)
+            self.assertEqual(proc.returncode, status, proc.stderr)
+            opened, observed = map(json.loads, proc.stdout.splitlines())
+            self.assertEqual(opened['opened'], observed['target'])
+            self.assertIn(f"operation {opened['operation']}".encode(), proc.stderr)
+            self.assertEqual(observed['until'], 'exit')
+            return observed
+
+        for flags in (['--wait'], ['--wait', '-1'], ['--wait', '4294967296'], ['--wait', '1', '--wait', '2']):
+            self.assertEqual(self.cli('open', '--operation', OP, *flags, '--', '/bin/true', failure='Gentrix'), '')
+        self.assertEqual(self.cli('list'), '[]')
+        self.assertEqual(self.cli('open', '--operation', OP, '--wait', '4', '--', '/nonexistent/gentrix-test', failure='LaunchFailed'), '')
+        self.cli('inspect', OP, failure='LaunchFailed')
+        space = self.cli('space-new', 'Wait')
+        held = launch(124, 'open', '--space', space, '--wait', '0', '--', '/bin/sh', '-c', 'read value; exit 17')
+        pane = held['target']['pane']
+        self.assertEqual((held['observed'], held['exit'], held['eof']), (False, None, False))
+        self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
+        before = self.status(pane)
+        for code in (0, 1, 124, 127, 143, 255):
+            result = launch(code, 'open', '--wait', '3', '--', '/bin/sh', '-c',
+                            'test "$1" = --wait || exit 13; exit "$2"', 'guest', '--wait', str(code))
+            self.assertEqual((result['observed'], result['exit']), (True, code))
+        killed = launch(143, 'split', pane, 'right', '1', '--wait', '3', '--', '/bin/sh', '-c', 'kill -TERM $$')
+        self.assertEqual((killed['observed'], killed['exit']), (True, -15))
+        self.assertNotEqual(killed['target'], held['target'])
+        self.assertEqual(self.status(pane), before)
+        self.cli('send', pane, data=b'finish\n')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 17)
+
+    def test_launch_wait_flushes_before_exit_and_does_not_wait_for_descendants(self):
+        os.mkfifo(self.root / 'drain')
+        gate = os.open(self.root / 'drain', os.O_RDWR | os.O_NONBLOCK)
+        self.addCleanup(os.close, gate)
+        code = r'''
+import os, signal, select
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+print('private-ready', flush=True)
+assert input() == 'release'
+if os.fork(): os._exit(23)
+with open('drain') as gate:
+    print('still-open', flush=True)
+    select.select([gate], [], [], 15)
+'''
+        args = ['open', '--operation', OP, '--wait', '8', '--', '/usr/bin/python3', '-c', code]
+        proc = sp.Popen([self.bin / 'gentrix', *args], env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+        self.addCleanup(stop, proc)
+        self.assertTrue(select.select([proc.stdout], [], [], 3)[0])
+        opened = json.loads(proc.stdout.readline())
+        self.assertEqual(opened['operation'], OP)
+        target = opened['opened']
+        pane = target['pane']
+        self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], target)
+        self.cli('wait-output', pane, '3', '--screen', 'private-ready')
+        self.assertIsNone(proc.poll())
+        self.assertEqual(self.status(pane)['grants'], {k: dict(owner=None, generation='0') for k in ('writer', 'size')})
+        self.cli('send', pane, data=b'release\n')
+        final = json.loads(proc.communicate(timeout=3)[0])
+        self.assertEqual(proc.returncode, 23)
+        self.assertEqual(final, dict(target=target, observed=True, until='exit', exit=23, eof=False))
+        self.cli('wait-output', pane, '3', '--screen', 'still-open')
+        replay = sp.run([self.bin / 'gentrix', *args[:4], '0', *args[5:]], cwd=self.root, env=self.env, capture_output=True, timeout=4)
+        self.assertEqual(replay.returncode, 23, replay.stderr)
+        self.assertEqual(list(map(json.loads, replay.stdout.splitlines())), [opened, final])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        os.write(gate, b'drain')
+        self.assertTrue(json.loads(self.cli('wait', pane, '3'))['eof'])
+
+    def test_launch_wait_disconnect_keeps_one_exact_running_job(self):
+        args = ['open', '--operation', OP, '--wait', '30', '--', '/bin/sh', '-c', 'echo $$ >> arrivals; echo ready; exec cat']
+        for lose_node in (False, True):
+            reader = sp.Popen([self.bin / 'gentrix', *args], env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+            self.addCleanup(stop, reader)
+            self.assertTrue(select.select([reader.stdout], [], [], 3)[0])
+            opened = json.loads(reader.stdout.readline())
+            target = opened['opened']
+            if lose_node:
+                stop(self.node)
+                self.assertEqual(reader.communicate(timeout=3)[0], b'')
+                self.node = self.service('gentrix-node')
+            else:
+                reader.stdout.close()
+                reader.wait(timeout=3)
+            self.assertNotEqual(reader.returncode, 0)
+            self.assertEqual(json.loads(self.cli('inspect', OP))['opened'], target)
+            pane = target['pane']
+            self.cli('wait-output', pane, '3', '--screen', 'ready')
+            self.cli('send', pane, data=b'alive\n')
+            self.cli('wait-output', pane, '3', '--screen', 'alive')
+            job, = json.loads(self.cli('list'))
+            self.assertEqual(job['target'], target)
+            self.assertIsNone(job['exit'])
+            self.assertEqual((self.root / 'arrivals').read_text(), f"{job['pid']}\n")
+
     def test_early_exit_and_exec_error_are_different(self):
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
         self.cli('inspect', OP, failure='LaunchFailed')

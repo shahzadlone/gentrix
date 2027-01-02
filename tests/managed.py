@@ -335,6 +335,25 @@ class Managed(LocalDesk):
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
         self.check_shell(target, root)
 
+    def test_managed_launch_wait_reports_status_without_falling_back_on_owner_loss(self):
+        args = [BIN / 'gentrix', 'managed', '64', '96', '0', '--wait', '20', '--']
+        done = sp.run([*args, '/bin/sh', '-c', 'exit 37'], env=self.env, cwd=self.root, capture_output=True, timeout=5)
+        self.assertEqual(done.returncode, 37, done.stderr)
+        opening, final = map(json.loads, done.stdout.splitlines())
+        self.assertEqual((final['target'], final['exit'], final['observed']), (opening['opened'], 37, True))
+        proc = sp.Popen([*args, '/bin/cat'], cwd=self.root, env=self.env, stdout=sp.PIPE, stderr=sp.PIPE)
+        self.addCleanup(stop, proc)
+        self.assertTrue(select.select([proc.stdout], [], [], 4)[0])
+        opening = json.loads(proc.stdout.readline())
+        target = opening['opened']
+        owner = json.loads(self.cli('memory', target['pane']))['managed']['ownerPid']
+        self.kill_unit('owner', target, [owner])
+        output, error = proc.communicate(timeout=3)
+        self.assertEqual(output, b'')
+        self.assertIn(b'Offline', error)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertEqual(json.loads(self.cli('inspect', opening['operation']))['opened'], target)
+
     def test_exec_failure_and_fast_exit(self):
         self.cli('managed', '64', '96', '0', '--operation', OP, '--', '/nonexistent/gentrix', failure='LaunchFailed')
         self.cli('inspect', OP, failure='LaunchFailed')
