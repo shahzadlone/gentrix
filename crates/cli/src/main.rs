@@ -348,6 +348,11 @@ fn shell() -> io::Result<String> {
 // A local preflight, not proof that exec will succeed. In particular, do
 // not execute a script to test its interpreter or read its startup files.
 fn shell_preview(program: Option<&str>) -> serde_json::Value {
+    shell_probe(program).0
+}
+
+fn shell_probe(program: Option<&str>) -> (serde_json::Value, Option<std::fs::Metadata>) {
+    let mut file = None;
     let status = match program {
         None => "invalid",
         Some(path) => match std::fs::metadata(path) {
@@ -355,6 +360,7 @@ fn shell_preview(program: Option<&str>) -> serde_json::Value {
                 let path = std::ffi::CString::new(path).expect("environment values contain no NUL");
                 // SAFETY: the path is terminated and remains live through access.
                 if unsafe { libc::access(path.as_ptr(), libc::X_OK) } == 0 {
+                    file = Some(meta);
                     "executable"
                 } else {
                     "notExecutable"
@@ -365,10 +371,11 @@ fn shell_preview(program: Option<&str>) -> serde_json::Value {
             Err(_) => "unavailable",
         },
     };
-    serde_json::json!({
+    let info = serde_json::json!({
         "source": if env::var_os("SHELL").is_some() { "SHELL" } else { "default" },
         "status": status, "loginRequested": false, "environment": "Host",
-    })
+    });
+    (info, file)
 }
 
 #[derive(Default)]

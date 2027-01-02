@@ -3,6 +3,7 @@
 use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
+use std::os::unix::fs::MetadataExt;
 
 mod file;
 
@@ -425,7 +426,14 @@ fn prepare(
             "Requires Host and Plain shell in the active profile",
         );
     }
-    let mut launch = tabs::home_shell(instance, operation)?;
+    let mut launch = match tabs::home_shell(instance, operation) {
+        Ok(launch) => launch,
+        Err(_) if shell().is_err() => {
+            report["shell"] = shell_preview(None);
+            return blocked(report, "SHELL must be an absolute UTF-8 program path");
+        }
+        Err(_) => return blocked(report, "Home folder unavailable"),
+    };
     let directory = if let Some(root) = &project {
         launch.cwd.clone_from(&root.root);
         None
@@ -459,8 +467,28 @@ fn prepare(
     {
         return blocked(report, "Invalid host shell path");
     }
+    let (info, file) = shell_probe(Some(&request.launch.program));
+    report["shell"] = info;
+    let Some(file) = file else {
+        report["program"] = request.launch.program.into();
+        return blocked(
+            report,
+            "Host shell unavailable. No substitute shell requested",
+        );
+    };
+    // Recheck the observed file as well as its spelling and provenance at
+    // confirmation and Finish. This is not a pin across the keeper's exec.
+    let program = (
+        file.dev(),
+        file.ino(),
+        file.len(),
+        file.ctime(),
+        file.ctime_nsec(),
+    );
     let scope = (
-        "gentrix.v1.recovery-shell",
+        "gentrix.v2.recovery-shell",
+        &report["shell"],
+        program,
         task,
         target,
         saved.serial,

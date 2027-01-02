@@ -1133,6 +1133,9 @@ class Desktop(runtime.LocalDesk):
         self.assertEqual(before, (self.cli('saved'), self.cli('journal')))
         self.assertEqual((folder / 'runs').read_text(), 'launch\n')
 
+    def test_independent_shell_requires_explicit_review_after_host_program_repair(self):
+        self.independent_shell('repair')
+
     def test_review_new_home_shell_from_fallback_never_replays_old_job(self):
         self.independent_shell()
 
@@ -1172,9 +1175,19 @@ class Desktop(runtime.LocalDesk):
         if mode:
             args.append(mode)
         cursor = json.loads(self.cli('events'))['resume']
+        if mode == 'repair':
+            env['SHELL'] = str(self.root / 'missing shell')
+            before = self.cli('saved'), self.cli('journal')
         sp.run(args, cwd=self.root, env=env, timeout=30, check=True)
         events = json.loads(self.cli('events', '--after', cursor))['events']
         opened = [event['activity']['opened'] for event in events if 'opened' in event['activity']]
+        if mode == 'repair':
+            self.assertEqual(opened, [])
+            self.assertEqual((self.cli('saved'), self.cli('journal')), before)
+            self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+            self.assertEqual(self.cli('list'), '[]')
+            self.assertEqual((folder / 'runs').read_text(), 'launch\n')
+            return
         self.assertEqual(len(opened), 2 if mode == 'changed' else 1)
         jobs = json.loads(self.cli('list'))
         self.assertEqual(len(jobs), len(opened))

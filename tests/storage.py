@@ -1086,6 +1086,69 @@ os.write(1, b'finished')
         self.cli('inspect', op, failure='Missing')
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_recovery_reviews_the_shell_source_and_rejects_same_path_replacements_before_dispatch(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        location = json.loads(self.cli('address', pane))
+        source = ('task:' + location['task'], json.loads(self.cli('saved'))['checkpoint']['serial'])
+        self.restart(cold=True)
+        instance = json.loads(self.cli('tabs'))['layout']['instance']
+        target = ('--target', json.dumps(location['target']), '--instance', instance['boot'], instance['keeper'])
+        before = self.cli('saved'), self.cli('journal')
+
+        def review():
+            return json.loads(self.cli('recovery-review', *source, *target))
+
+        def commit(plan):
+            return ('recovery-shell', *source, plan['operation'], plan['review'], *target)
+
+        del self.env['SHELL']
+        default = review()
+        self.assertEqual(default['program'], '/bin/sh')
+        self.assertEqual(default['shell'], dict(source='default', status='executable', loginRequested=False, environment='Host'))
+        self.env['SHELL'] = '/bin/sh'
+        self.cli(*commit(default), failure='Stale')
+        self.cli('inspect', default['operation'], failure='Missing')
+        shell = self.root / 'shell with spaces'
+        executable = '#!/bin/sh\ntouch ran\n'
+        shell.write_text(executable)
+        shell.chmod(0o600)
+        loop = self.root / 'cycle'
+        loop.symlink_to(loop)
+        for program, status in [('', 'invalid'), ('sh', 'invalid'), (b'/invalid\xff', 'invalid'),
+                                (self.root / 'absent', 'missing'), (self.root, 'notExecutable'),
+                                (shell, 'notExecutable'), (loop, 'unavailable')]:
+            self.env['SHELL'] = program
+            blocked = review()
+            self.assertEqual(blocked['shell']['status'], status)
+            self.assertTrue(blocked['blocked'])
+            self.assertNotIn('operation', blocked)
+            self.assertNotIn('review', blocked)
+            self.cli(*commit(default), failure='Nothing requested')
+        self.env['SHELL'] = shell
+        shell.chmod(0o700)
+        first = review()
+        self.assertEqual((first['shell']['source'], first['program']), ('SHELL', str(shell)))
+        shell.rename(self.root / 'previous shell')
+        shell.write_text(executable)
+        shell.chmod(0o700)
+        self.cli(*commit(first), failure='Stale')
+        self.cli('inspect', first['operation'], failure='Missing')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        repaired = review()
+        ticket = interrupt_before_dispatch(self, *commit(repaired))
+        operation = ticket['operation']
+        finish = json.loads(self.cli('finish-review', operation, '--cwd', self.root))
+        shell.write_text('#!/bin/sh\necho changed > ran\n')
+        self.cli('finish-review', operation, '--cwd', self.root, failure='Stale')
+        self.cli('finish', operation, finish['review'], '--cwd', self.root, failure='Stale')
+        shell.unlink()
+        self.cli('finish-review', operation, '--cwd', self.root, failure='Host shell unavailable')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.cli('inspect', operation, failure='Missing')
+        self.assertEqual((self.cli('saved'), self.cli('journal')), before)
+        self.assertEqual(self.cli('list'), '[]')
+        self.assertFalse((self.root / 'ran').exists())
+
     def test_independent_shell_finish_competes_with_a_second_review_and_recovers_the_lost_result(self):
         pane = self.cli('open', '--', '/bin/cat')
         location = json.loads(self.cli('address', pane))

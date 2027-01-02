@@ -35830,8 +35830,28 @@ private slots:
             auto *proposal = QApplication::activeModalWidget();
             auto *confirm = proposal->findChild<QPushButton *>("confirmFreshShell");
             auto *details = proposal->findChild<QPlainTextEdit *>("freshShellDetails");
+            if (mode == "repair") {
+                auto *again = proposal->findChild<QPushButton *>("reviewShellLimits");
+                QTRY_VERIFY2(again->isEnabled() && details->toPlainText().contains("Host shell missing"), qPrintable(details->toPlainText()));
+                QVERIFY(!confirm->isEnabled() && !details->toPlainText().contains("Operation:"));
+                const auto path = QDir::home().filePath("missing shell");
+                QVERIFY(details->toPlainText().contains(path) && !details->toPlainText().contains("/bin/sh"));
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(proposal->grab().save(capture + ".independent-missing.png", "PNG"));
+                QVERIFY(QFile::link("/bin/sh", path));
+                QVERIFY(!confirm->isEnabled());
+                again->click();
+                QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
+                const auto text = details->toPlainText();
+                QVERIFY(text.contains("Program: " + path) && text.contains("From SHELL · No login flag"));
+                QVERIFY(text.contains("Arguments: none") && !text.contains("private-output"));
+                QTest::keyClick(proposal, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                return;
+            }
             QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
             QVERIFY(details->toPlainText().contains("No separate memory limit"));
+            QVERIFY(details->toPlainText().contains("From SHELL · No login flag"));
             if (managed && pass) {
                 auto *toggle = proposal->findChild<QCheckBox *>("folderManaged");
                 auto *again = proposal->findChild<QPushButton *>("reviewShellLimits");

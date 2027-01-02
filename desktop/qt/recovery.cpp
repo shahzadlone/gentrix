@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "filtered_tree.h"
+#include "host_shell.h"
 #include "local_field.h"
 #include "visible_choice.h"
 #include "managed_budget.h"
@@ -1002,7 +1003,12 @@ public:
             if (!folder.isEmpty())
                 facts += "Folder: " + folder + "\n";
             const auto op = plan["operation"].toString(), token = plan["review"].toString();
-            if (plan.contains("blocked") || op.size() != 32 || token.size() != 64 || plan["environment"] != "Host" ||
+            const auto mode = hostShellMode(plan);
+            if (mode.isEmpty() && plan.contains("shell")) {
+                details->setPlainText(facts + "\n" + hostShellIssue(plan) + "\nCheck SHELL and review again. Nothing started.");
+                return;
+            }
+            if (plan.contains("blocked") || mode.isEmpty() || op.size() != 32 || token.size() != 64 || plan["environment"] != "Host" ||
                 plan["startup"] != "Plain shell" || !plan["program"].isString() || folder.isEmpty() ||
                 !plan["args"].isArray() || !plan["args"].toArray().isEmpty()) {
                 details->setPlainText(facts + "\n" + plan["blocked"].toString("Cannot verify this proposal") + ". Nothing started.");
@@ -1015,7 +1021,7 @@ public:
             facts.prepend(editor->limited() ? managedBudgetText(plan["budget"].toObject()) + '\n' :
                           QString("No separate memory limit. Previous limits are not restored.\n"));
             facts += "\nNew shell · Local · " + QSysInfo::machineHostName() + "\nHost / Plain shell · Home space " + plan["space"].toString()
-                + "\nProgram: " + plan["program"].toString() + "\nArguments: none"
+                + "\nProgram: " + plan["program"].toString() + "\n" + mode + "\nArguments: none"
                   "\nEnvironment: inherited from the current keeper, not the interrupted job. New task ID, TERM=xterm-256color, "
                   "COLORTERM=truecolor; LINES and COLUMNS removed.\nKeeper: " + instance["keeper"].toString() + "\nOperation: " + op;
             details->setPlainText(facts);
