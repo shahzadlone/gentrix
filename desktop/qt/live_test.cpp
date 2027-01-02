@@ -32907,6 +32907,198 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
     }
 
+    void fileOpenWith()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1290, 790);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *tabs = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(tabs->count(), 2);
+        const auto tab = [tabs](int n) { return static_cast<TabButton *>(tabs->itemAt(n)->widget()); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo stay-local");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo stay-local"));
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const auto pick = [&](const QString &name) {
+            auto *item = tree->findItems(name, Qt::MatchExactly).value(0);
+            QVERIFY(item);
+            tree->setCurrentItem(item);
+            tree->setFocus();
+        };
+        const auto resume = [&] {
+            QTRY_VERIFY(!modal());
+            QVERIFY(files->isChecked() && desk->findChild<QTreeWidget *>("filesTree") == tree);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            tree->setFocus();
+        };
+        const auto close = [&] {
+            QVERIFY(modal());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            resume();
+        };
+        const auto chooser = [&] {
+            QTest::keyClick(tree, Qt::Key_Return, Qt::ControlModifier);
+            QTRY_VERIFY(modal() && modal()->objectName() == "fileOpenWith");
+            QTRY_VERIFY(modal()->findChild<QComboBox *>("fileViewer")->hasFocus());
+        };
+        QTRY_VERIFY(tree && tree->topLevelItemCount() == 7);
+        auto *choose = desk->findChild<QPushButton *>("filesOpenWith");
+        auto *open = desk->findChild<QPushButton *>("filesOpen");
+        pick("link.data");
+        QVERIFY(!choose->isEnabled() && !open->isEnabled());
+        pick("list.data");
+        QVERIFY(choose->isEnabled() && open->text().contains("Raw text"));
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QFile watch;
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "north/list.data", IN_OPEN | IN_ACCESS) >= 0);
+        inotify_event event{};
+        QTest::mousePress(open, Qt::LeftButton);
+        pick("other.DATA");
+        pick("list.data");
+        QTest::mouseRelease(open, Qt::LeftButton);
+        QVERIFY(!modal());
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        auto *choice = modal()->findChild<QComboBox *>("fileViewer");
+        auto *save = modal()->findChild<QPushButton *>("setViewerDefault");
+        QVERIFY(modal()->findChild<QPlainTextEdit *>("openWithSource")->toPlainText().contains("north\nFile: list.data"));
+        QVERIFY(modal()->findChild<QLabel *>("viewerScope")->text().contains(".data"));
+        choice->setCurrentText("CSV");
+        QVERIFY(save->isEnabled() && modal()->findChild<QLabel *>("viewerAccess")->text().contains("8 MiB"));
+        QTest::mousePress(save, Qt::LeftButton);
+        choice->setCurrentText("TSV");
+        choice->setCurrentText("CSV");
+        QTest::mouseRelease(save, Qt::LeftButton);
+        QVERIFY(modal() && modal()->objectName() == "fileOpenWith");
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".open-with.png", "PNG"));
+        close();
+        choose->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileOpenWith");
+        tree->setCurrentItem(tree->findItems("other.DATA", Qt::MatchExactly).first());
+        resume();
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        pick("list.data");
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        modal()->findChild<QComboBox *>("fileViewer")->setCurrentText("CSV");
+        save = modal()->findChild<QPushButton *>("setViewerDefault");
+        save->setFocus();
+        QTest::keyClick(save, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "privateTable");
+        auto *grid = modal()->findChild<QTableView *>("tableCells");
+        QTRY_VERIFY(grid && grid->hasFocus());
+        QTest::keyClick(grid, Qt::Key_Right);
+        QCOMPARE(grid->currentIndex().data().toString(), "north");
+        QPointer<QWidget> kept = modal();
+        kept->findChild<QPushButton *>("keepTable")->click();
+        QTRY_VERIFY(!modal() && kept->isVisible() && !kept->isModal());
+        resume();
+        QVERIFY(open->text().contains("CSV"));
+        pick("other.DATA");
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "privateTable");
+        auto *otherGrid = modal()->findChild<QTableView *>("tableCells");
+        QTRY_VERIFY(otherGrid->hasFocus());
+        QCOMPARE(otherGrid->currentIndex().data().toString(), "a");
+        close();
+        pick("list.data");
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        choice = modal()->findChild<QComboBox *>("fileViewer");
+        QCOMPARE(choice->currentText(), "CSV");
+        choice->setCurrentText("Raw text");
+        auto *once = modal()->findChild<QPushButton *>("openViewerOnce");
+        once->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+        QTRY_COMPARE(modal()->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "1,north\n2,second");
+        close();
+        QVERIFY(open->text().contains("CSV"));
+        pick("large.data");
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "fileOpenWith");
+        QVERIFY(!modal()->findChild<QPushButton *>("openViewerOnce")->isEnabled());
+        QVERIFY(modal()->findChild<QLabel *>("viewerAccess")->text().contains("exceeds"));
+        // Escape can arrive before the window manager activates the chooser.
+        close();
+        if (QTest::currentTestFailed()) return;
+        pick("README");
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        modal()->findChild<QComboBox *>("fileViewer")->setCurrentText("Markdown");
+        QVERIFY(!modal()->findChild<QPushButton *>("setViewerDefault")->isEnabled());
+        modal()->findChild<QPushButton *>("openViewerOnce")->click();
+        QTRY_VERIFY(modal() && modal()->findChild<QTextEdit *>("privateMarkdown"));
+        QVERIFY(modal()->findChild<QTextEdit *>("privateMarkdown")->toPlainText().contains("Read only"));
+        close();
+        pick("blob.bin");
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        modal()->findChild<QComboBox *>("fileViewer")->setCurrentText("Hex");
+        modal()->findChild<QPushButton *>("openViewerOnce")->click();
+        QTRY_VERIFY(modal() && modal()->findChild<QTextEdit *>("privateHex"));
+        QVERIFY(modal()->findChild<QTextEdit *>("privateHex")->toPlainText().startsWith("0000  00 ff 1b"));
+        close();
+        pick("broken.json");
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        modal()->findChild<QComboBox *>("fileViewer")->setCurrentText("JSON");
+        modal()->findChild<QPushButton *>("openViewerOnce")->click();
+        QTRY_VERIFY(modal() && modal()->findChild<QLabel *>("previewNote") &&
+                    modal()->findChild<QLabel *>("previewNote")->text().contains("Showing Raw text"));
+        QCOMPARE(modal()->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "{]");
+        close();
+        pick("list.data");
+        auto *peek = desk->findChild<QCheckBox *>("previewSelection");
+        peek->click();
+        QTRY_COMPARE(desk->findChild<QPlainTextEdit *>("selectionText")->toPlainText(), "1,north\n2,second");
+        QVERIFY(!modal());
+        peek->click();
+        desk->findChild<QCheckBox *>("filesHidden")->click();
+        tree = desk->findChild<QTreeWidget *>("filesTree");
+        QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() == 7);
+        pick("list.data");
+        QVERIFY(desk->findChild<QPushButton *>("filesOpen")->text().contains("CSV"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".viewer-default.png", "PNG"));
+        for (int index : {1, 0}) {
+            tab(index)->click();
+            QTRY_VERIFY(tab(index)->isChecked());
+            QTRY_VERIFY(desk->findChild<QPlainTextEdit *>("filesLocation") &&
+                        desk->findChild<QPlainTextEdit *>("filesLocation")->toPlainText().contains(index ? "south" : "north"));
+            tree = desk->findChild<QTreeWidget *>("filesTree");
+            QTRY_VERIFY(tree && tree->isEnabled() && tree->topLevelItemCount() == 7);
+            pick("list.data");
+            open = desk->findChild<QPushButton *>("filesOpen");
+            QVERIFY(open->text().contains(index ? "Raw text" : "CSV"));
+        }
+        while (::read(fd, &event, sizeof(event)) > 0) {}
+        chooser();
+        if (QTest::currentTestFailed()) return;
+        modal()->findChild<QPushButton *>("resetViewerDefault")->click();
+        resume();
+        QVERIFY(open->text().contains("Raw text"));
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+        QTRY_COMPARE(modal()->findChild<QPlainTextEdit *>("fileText")->toPlainText(), "1,north\n2,second");
+        close();
+        QVERIFY(kept && kept->isVisible() && grid->currentIndex().data().toString() == "north");
+        kept->close();
+        files->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("echo stay-local"));
+    }
+
     void archiveInspection()
     {
         auto desk = makeDesk({}, false);
@@ -43122,6 +43314,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
     }
+    if (test.panes.size() == 3 && test.panes.first() == "--file-open-with")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "fileOpenWith"});
     if (test.panes.size() == 2 && test.panes.first() == "--file-archive")
         return QTest::qExec(&test, QStringList{app.applicationName(), "archiveInspection"});
     if (test.panes.size() == 2 && test.panes.first() == "--file-photo")

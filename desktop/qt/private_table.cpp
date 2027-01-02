@@ -105,7 +105,7 @@ Snapshot decode(int code, const QByteArray &raw, const QString &project, const Q
 
 class Table final : public QDialog {
 public:
-    Table(QDialog *parent, const PrivateFileView &file, char delimiter) : QDialog(parent), file(file), delimiter(delimiter)
+    Table(QWidget *parent, const PrivateFileView &file, char delimiter) : QDialog(parent), file(file), delimiter(delimiter)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("privateTable");
@@ -332,7 +332,7 @@ private:
 };
 } // namespace
 
-void openPrivateTable(QDialog *parent, const PrivateFileView &file, char delimiter, const std::optional<QString> &text, int size)
+void openPrivateTable(QWidget *parent, const PrivateFileView &file, char delimiter, const std::optional<QString> &text, int size)
 {
     auto *table = new Table(parent, file, delimiter);
     if (text) {

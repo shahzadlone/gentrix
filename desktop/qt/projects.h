@@ -1,5 +1,6 @@
 #pragma once
 
+#include "file_opener.h"
 #include "search.h"
 #include "review_log.h"
 #include <QCache>
@@ -27,6 +28,7 @@ struct FilePosition {
         int pages;
     };
     QList<Folder> folders;
+    FileOpeners openers;
     QString selected, top;
     int horizontal = 0;
     bool hidden = false, limited = false;

@@ -33,7 +33,7 @@ struct Level {
 
 class Archive final : public QDialog {
 public:
-    Archive(QDialog *parent, const PrivateFileView &file) : QDialog(parent), file(file)
+    Archive(QWidget *parent, const PrivateFileView &file) : QDialog(parent), file(file)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("privateArchive");
@@ -270,7 +270,7 @@ private:
 };
 } // namespace
 
-void openPrivateArchive(QDialog *parent, const PrivateFileView &file)
+void openPrivateArchive(QWidget *parent, const PrivateFileView &file)
 {
     new Archive(parent, file);
 }

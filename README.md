@@ -1155,9 +1155,13 @@ If confirmation is lost, **do not repeat the move**. The window keeps the operat
 
 ### Adopt an existing directory
 
-**Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
+**Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens the indicated private viewer, initially **Raw text**. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
 
-Private text previews in Files, Working and Staged open as **Raw text**. **Markdown**, **JSON** and **Hex** use the same verified snapshot without another read. Each view keeps its own selection and scroll position. Copy gives displayed plain text, not the original bytes. Stored symbolic link targets are raw text only.
+Choose **Open with…** or press **Ctrl+Enter** in the tree to review a built-in viewer and its read limit before opening. **Open once** leaves Enter unchanged. **Set default and open** changes future explicit opens for this extension in this saved project and window only. **Reset default** returns to Raw text without opening the file. None of these choices switches an existing view, changes selection previews or runs a project-supplied command. If the preferred viewer cannot accept a file’s size, Enter offers a choice instead of starting another reader.
+
+Defaults use the final extension (1–16 ASCII letters or digits, case insensitive). A name like `.env` or `Makefile` has only one-time choices. The current window remembers up to 64 associations in each of its 32 recent project tree positions. Closing the window, replacing the local service instance or changing the saved root clears the corresponding choices.
+
+Inside a private text preview in Files, Working or Staged, switching between **Raw text**, **Markdown**, **JSON** and **Hex** uses the same verified snapshot without another read. Each view keeps its own selection and scroll position. Copy gives displayed plain text, not the original bytes. Stored symbolic link targets are raw text only.
 
 - **Hex** shows the original UTF-8 bytes, not the visible control codes or formatted view. Offsets are hexadecimal, starting at zero. Each row shows up to 16 bytes and their printable ASCII characters. Dots stand for other bytes on the right.
 

@@ -2173,6 +2173,9 @@ ProjectInspector::ProjectInspector(QHBoxLayout *body, QWidget *parent, std::func
     });
     setFocusProxy(section);
     auto *escape = new QShortcut(QKeySequence(Qt::Key_Escape), this, [this, dismiss] {
+        // A child may already be modal while the window system still
+        // assigns keyboard focus to the inspector. Never dismiss both.
+        if (QApplication::activeModalWidget()) return;
         auto *query = scroll->findChild<QLineEdit *>("changeFilter");
         if (query && query->isVisible() && !query->text().isEmpty()) {
             query->clear();
@@ -2350,7 +2353,9 @@ void ProjectInspector::refresh()
         auto *position = trees.object(scope);
         if (!position) trees.insert(scope, position = new FilePosition);
         if (position->hidden != hiddenNames->isChecked()) {
+            auto openers = std::move(position->openers);
             *position = {};
+            position->openers = std::move(openers);
             position->hidden = hiddenNames->isChecked();
         }
         browser = new ProjectFiles(id, guard, *position, [this](const QString &root) { return verified(root); }, destination, kept, drafts);

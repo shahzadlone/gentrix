@@ -4816,6 +4816,30 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(json.loads(self.cli('address', split))['space'], third if move else studio)
         self.assertIn('echo source-draft', self.cli('capture', one))
 
+    def test_files_open_with_is_explicit_project_local_and_leaves_kept_views_alone(self):
+        space = json.loads(self.cli('tabs'))['layout']['space']
+        panes = []
+        for name in ('north', 'south'):
+            root = self.root / name
+            root.mkdir()
+            (root / 'list.data').write_text(f'1,{name}\n2,second')
+            (root / 'other.DATA').write_text('a,b\nc,d')
+            (root / 'large.data').write_bytes(bytes((8 << 20) + 1))
+            (root / 'README').write_text('# Read only\n')
+            (root / 'broken.json').write_text('{]')
+            (root / 'blob.bin').write_bytes(b'\x00\xff\x1b')
+            (root / 'link.data').symlink_to('list.data')
+            project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+            panes.append(self.cli('project-open', project, space))
+        before = {s['target']['pane']: s['pid'] for s in json.loads(self.cli('list'))}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--file-open-with', *panes], cwd=self.root, env=env, timeout=35, check=True)
+        self.assertEqual({s['target']['pane']: s['pid'] for s in json.loads(self.cli('list'))}, before)
+        self.assertEqual((self.root / 'north/list.data').read_text(), '1,north\n2,second')
+        self.assertIn('echo stay-local', self.cli('capture', panes[0]))
+
     def test_private_archive_navigates_by_ordinal_without_extracting_or_following_links(self):
         import gzip
         import stat

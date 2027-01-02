@@ -27,6 +27,7 @@
 class ProjectPreview final : public QDialog {
 public:
     enum Source { Stored, Working, File };
+    enum Display { Raw, Markdown, Json, Hex };
     struct Snapshot {
         QString status;
         std::optional<QString> text;
@@ -68,7 +69,8 @@ public:
 
     ProjectPreview(QWidget *parent, const QStringList &guard, const QString &id, const QString &pin,
                    const QString &source, const QJsonObject &selection, Source type, const QString &mode = {},
-                   KeptFiles *kept = nullptr, const Snapshot *verified = nullptr) : QDialog(parent)
+                   KeptFiles *kept = nullptr, const Snapshot *verified = nullptr,
+                   Display initial = Raw, int byteSize = 0) : QDialog(parent)
     {
         const bool working = type != Stored;
         const bool file = type == File;
@@ -143,6 +145,30 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         bar->addWidget(close);
         box->addLayout(bar);
+        const auto readHex = [=, this](int size, QPushButton *bytes) {
+            if (bytes) bytes->setEnabled(false);
+            state->setText("Checking the selected version and reading private bytes…");
+            fetch(this, QStringList{"files-read", id, "--bytes"} + guard, [=](const QJsonObject &data) {
+                if (data["project"] != id || data["selection"] != selection || data["size"] != QString::number(size) || !data["bytes"].isString()) {
+                    state->setText(data["refused"] == "stale" ? "File or root changed. Refresh Files and select the intended version." :
+                                   "Cannot verify the selected file. Refresh Files before trying again.");
+                    return;
+                }
+                const auto raw = QByteArray::fromBase64(data["bytes"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+                if (raw.size() != size) {
+                    state->setText("Cannot verify the complete file. No partial preview.");
+                    return;
+                }
+                auto *hex = new PrivateHex(raw);
+                pages->addWidget(hex);
+                pages->setCurrentWidget(hex);
+                if (bytes) bytes->hide();
+                state->setText(QString("%1 bytes · Working file · Hex").arg(size));
+                note->setText(PrivateHex::description());
+                find->setEnabled(!raw.isEmpty());
+                hex->setFocus();
+            }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+        };
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
             if (file && (snapshot.largeSize || snapshot.binarySize > 0)) {
@@ -187,30 +213,7 @@ public:
                 bytes->setAutoDefault(false);
                 bar->insertWidget(0, bytes);
                 note->setText("Binary contents are private. Each format checks this exact version again. Nothing is run or extracted to disk.");
-                connect(bytes, &QPushButton::clicked, this, [=, this, size = snapshot.binarySize] {
-                    bytes->setEnabled(false);
-                    state->setText("Checking the selected version and reading private bytes…");
-                    fetch(this, QStringList{"files-read", id, "--bytes"} + guard, [=](const QJsonObject &data) {
-                        if (data["project"] != id || data["selection"] != selection || data["size"] != QString::number(size)) {
-                            state->setText(data["refused"] == "stale" ? "File or root changed. Refresh Files and select the intended version." :
-                                           "Cannot verify the selected file. Refresh Files before trying again.");
-                            return;
-                        }
-                        const auto raw = QByteArray::fromBase64(data["bytes"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
-                        if (raw.size() != size) {
-                            state->setText("Cannot verify the complete file. No partial preview.");
-                            return;
-                        }
-                        auto *hex = new PrivateHex(raw);
-                        pages->addWidget(hex);
-                        pages->setCurrentWidget(hex);
-                        bytes->hide();
-                        state->setText(QString("%1 bytes · Working file · Hex").arg(size));
-                        note->setText(PrivateHex::description());
-                        find->setEnabled(true);
-                        hex->setFocus();
-                    }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
-                });
+                connect(bytes, &QPushButton::clicked, this, [readHex, bytes, size = snapshot.binarySize] { readHex(size, bytes); });
                 return;
             }
             if (!snapshot.text) return;
@@ -263,8 +266,9 @@ public:
                     note->setText(help);
                     view->setFocus();
                 });
+                if (initial != Raw) format->setCurrentIndex(initial);
             }
-            body->setFocus();
+            if (pages->currentWidget() == body) body->setFocus();
         };
         if (verified) {
             present(*verified);
@@ -273,6 +277,10 @@ public:
             return;
         }
         open();
+        if (initial == Hex) {
+            readHex(byteSize, nullptr);
+            return;
+        }
         const auto command = file ? QStringList{"files-read", id} : QStringList{working ? "working-read" : "staged-read", id, pin};
         fetch(this, command + guard, [=](const QJsonObject &data) {
             present(decode(data, id, pin, selection, type, mode));

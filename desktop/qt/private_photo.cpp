@@ -79,7 +79,7 @@ private:
 };
 } // namespace
 
-void openPrivatePhoto(QDialog *parent, const PrivateFileView &file, int size)
+void openPrivatePhoto(QWidget *parent, const PrivateFileView &file, int size)
 {
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);

@@ -1,6 +1,6 @@
 #pragma once
 
-class QDialog;
+class QWidget;
 struct PrivateFileView;
 
-void openPrivatePhoto(QDialog *parent, const PrivateFileView &file, int size);
+void openPrivatePhoto(QWidget *parent, const PrivateFileView &file, int size);

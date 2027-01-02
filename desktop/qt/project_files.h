@@ -7,6 +7,7 @@
 #include "file_tree.h"
 #include "project_preview.h"
 #include "projects.h"
+#include "visible_choice.h"
 #include "visible_message.h"
 
 #include <QCheckBox>
@@ -33,7 +34,7 @@ public:
         box->addWidget(state);
         box->addWidget(trail);
         tree->setObjectName("filesTree");
-        tree->setAccessibleName("Project files. Right expands a folder. Enter opens the selected folder or private text preview.");
+        tree->setAccessibleName("Project files. Right expands a folder. Enter opens the selection. Ctrl+Enter chooses a private viewer.");
         tree->setHeaderLabels({"Name", "Kind"});
         tree->setUniformRowHeights(true);
         tree->setAnimated(false);
@@ -94,6 +95,11 @@ public:
         auto *actions = new QHBoxLayout;
         actions->addWidget(find);
         actions->addWidget(open, 1);
+        choose->setObjectName("filesOpenWith");
+        choose->setAutoDefault(false);
+        choose->setEnabled(false);
+        choose->setToolTip("Choose a built-in viewer for this file or extension · Ctrl+Enter");
+        actions->addWidget(choose);
         box->addLayout(actions);
         tree->installEventFilter(this);
         connect(find, &QPushButton::clicked, this, &ProjectFiles::lookup);
@@ -111,10 +117,12 @@ public:
             selection();
         });
         connect(tree, &QTreeWidget::itemSelectionChanged, this, [this] {
+            actionsGuard.cancel();
             clearPreview();
             selection();
         });
         connect(tree, &QTreeWidget::currentItemChanged, this, [this](QTreeWidgetItem *current) {
+            actionsGuard.cancel();
             if (invalid || !tree->isEnabled()) return;
             if (!current) saved.selected.clear();
             if (located) {
@@ -126,7 +134,8 @@ public:
             if (gesture == FileTree::Open) activate();
             else if (gesture == FileTree::Keep || peek->isChecked()) preview(gesture == FileTree::Keep);
         };
-        connect(open, &QPushButton::clicked, this, &ProjectFiles::activate);
+        actionsGuard.bind(open, state, [this] { activate(); });
+        actionsGuard.bind(choose, state, [this] { activate(true); });
         if (!destination.isEmpty()) {
             remaining = QByteArray::fromBase64(destination["path"].toString().toLatin1()).split('/');
             tree->setEnabled(false);
@@ -168,10 +177,13 @@ private:
         const auto &key = *static_cast<QKeyEvent *>(event);
         const bool up = key.key() == Qt::Key_Up && key.modifiers() == Qt::AltModifier;
         const bool search = (key.key() == Qt::Key_Slash && key.modifiers() == Qt::NoModifier) || key.matches(QKeySequence::Find);
-        if (layoutCommit(key) || (!up && !search)) return false;
+        const bool viewer = (key.key() == Qt::Key_Return || key.key() == Qt::Key_Enter) &&
+                            (key.modifiers() & ~Qt::KeypadModifier) == Qt::ControlModifier;
+        if (layoutCommit(key) || (!up && !search && !viewer)) return false;
         event->accept();
         if (event->type() == QEvent::KeyPress && !key.isAutoRepeat()) {
             if (up) trail->parentFolder();
+            else if (viewer) choose->click();
             else find->click();
         }
         return true;
@@ -284,6 +296,7 @@ private:
         if (add) add->setEnabled(find->isEnabled() && (!item || (item->isSelected() && !version(item).isEmpty())));
         if (!item || !item->isSelected() || invalid || !tree->isEnabled()) {
             open->setEnabled(false);
+            choose->setEnabled(false);
             trail->select({}, nullptr, {});
             detail->setPlainText(root);
             return;
@@ -292,8 +305,10 @@ private:
         trail->select(rawRoot, item, row);
         const bool more = row.contains("offset"), folder = row["kind"] == "folder";
         open->setEnabled(more || row["key"].isObject());
+        choose->setEnabled(row["kind"] == "file" && row["key"].isObject());
         open->setText(more ? (row["earlier"].toBool() ? "Load earlier" : "Load more") :
-                      folder ? (item->isExpanded() ? "Collapse folder" : "Expand folder") : "Read private text…");
+                      folder ? (item->isExpanded() ? "Collapse folder" : "Expand folder") :
+                      choose->isEnabled() ? "Open · " + saved.openers.label(row["key"].toObject()) : QString("Open"));
         QString text = "Local · " + root + "\n" + path(more ? item->parent() : item);
         if (row["size"].isString()) text += "\n" + row["size"].toString() + " bytes";
         if (!more && !row.isEmpty() && !row["key"].isObject())
@@ -354,7 +369,7 @@ private:
         });
     }
 
-    void activate()
+    void activate(bool chooseViewer = false)
     {
         auto *item = tree->currentItem();
         if (!item || !item->isSelected() || !open->isEnabled()) return;
@@ -365,7 +380,11 @@ private:
             item->setExpanded(!item->isExpanded());
         } else if (row["kind"] == "file" && row["key"].isObject()) {
             clearPreview();
-            new ProjectPreview(this, guard, id, {}, root + "\nFile: " + path(item), row["key"].toObject(), ProjectPreview::File, {}, kept);
+            const auto key = row["key"].toObject();
+            const auto source = root + "\nFile: " + path(item);
+            const auto origin = source + "\nVersion: " + key["version"].toString();
+            saved.openers.open(tree, {source, origin, guard, id, key, kept}, row["size"].toString().toULongLong(),
+                               chooseViewer, [this] { selection(); });
         }
     }
 
@@ -448,6 +467,7 @@ private:
             if (invalid) return;
             if (key.isEmpty()) {
                 rawRoot = data["root"].toString();
+                saved.openers.bind(rawRoot);
                 root = visibleMessage(rawRoot);
                 if (drafts) drafts->bind(this, guard, id, rawRoot);
                 describeRoot();
@@ -549,5 +569,8 @@ private:
     QPlainTextEdit *detail = new QPlainTextEdit;
     QPushButton *add = nullptr;
     QPushButton *find = new QPushButton("Find file…");
-    QPushButton *open = new QPushButton("Read private text…");
+    QPushButton *open = new QPushButton("Open");
+    QPushButton *choose = new QPushButton("Open with…");
+    ButtonActivation activation{this};
+    VisibleChoice actionsGuard{tree, activation};
 };
