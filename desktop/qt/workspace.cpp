@@ -2977,7 +2977,7 @@ private:
             questionLinks = linkedPreview([this, space = currentSpace, origin] { return currentTarget(space, origin); });
         }
         searchTasks(search->window(), layout["instance"].toObject(), currentSpace, scope, mode, tickets,
-                    questionLinks, windowNames(true), fence.keys->listKeys("search"),
+                    questionLinks, readOnly || storageBlocked ? ReviewLog{} : referenceLog(), windowNames(true), fence.keys->listKeys("search"),
                     [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedPreview(),
                     [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
             return reviewOriginalHold(dialog, target, tab, std::move(selection));

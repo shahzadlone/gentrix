@@ -90,6 +90,10 @@ pub enum Activity {
         operation: OperationId,
         revision: Revision,
     },
+    Promoted {
+        operation: OperationId,
+        revision: Revision,
+    },
     SpaceCreated {
         operation: OperationId,
         space: SpaceId,

@@ -4382,6 +4382,40 @@ os.read(0, 1)
         self.assertIsNone(self.status(remote)['grants']['writer']['owner'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_scratch_promotion_reconciles_both_decisions_without_changing_a_live_terminal(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        source = self.scratch_source(self.root)
+        _, operation, root = source
+        target = self.scratch_task(self.cli('space-new', 'Group'), source)
+        address = json.loads(self.cli('address', target))
+        writer, terminal = self.attach(target)
+        runtime.until(writer, b'gx-ready>')
+        os.write(writer, b'echo existing')
+        runtime.until(writer, b'echo existing')
+        before = self.status(target)
+        self.assertIsNotNone(before['grants']['writer']['owner'])
+        note = Path(root) / 'unversioned'
+        note.write_text('private note')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--scratch-promote', origin, target, operation, address['task']],
+               cwd=self.root, env=env, timeout=30, check=True)
+        project, = json.loads(self.cli('projects'))
+        self.assertEqual(project['root'], root)
+        self.assertEqual(json.loads(self.cli('address', target)), dict(address, project=project['id'], tabRevision='2'))
+        self.assertEqual(json.loads(self.cli('search-folders', '--scratch'))['results'], [])
+        now = self.status(target)
+        self.assertEqual((before['pid'], before['grants']), (now['pid'], now['grants']))
+        os.write(writer, b'-control\r')
+        runtime.until(writer, b'existing-control')
+        os.write(writer, b'\x1d')
+        self.assertEqual(terminal.wait(timeout=4), 0)
+        self.assertEqual(len(json.loads(self.cli('list'))), 2)
+        self.assertEqual(note.read_text(), 'private note')
+        self.assertEqual(list(note.parent.iterdir()), [note])
+        self.assertIn('echo kept', self.cli('capture', origin))
+
     def test_scratch_search_suppresses_plain_twins_and_returns_without_a_private_query(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

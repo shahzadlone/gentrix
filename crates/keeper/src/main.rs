@@ -109,7 +109,7 @@ impl Keeper {
             (
                 Some((request.layout, request.origin, request.space)),
                 request.directory,
-                request.scratch.zip(request.directory),
+                request.scratch,
             )
         } else {
             (None, None, None)
@@ -208,6 +208,7 @@ impl Keeper {
             // The descriptor is only an exec mechanism, not the user's path.
             if let Some(path) = starting {
                 job.starting = path;
+                job.directory = directory;
                 job.scratch = scratch;
             }
             Ok((job, start))
@@ -404,6 +405,7 @@ impl Keeper {
             Action::RenameSpace { .. } => return self.rename(action),
             Action::MoveTabs(_) => return self.move_group(action),
             Action::TransferPane(request) => return self.transfer(request),
+            Action::PromoteScratch { .. } => return self.promote(action),
             Action::ParkTabs(_) => return self.park_group(action),
             Action::Temporaries {} => {
                 let state = self.state.lock().unwrap();
@@ -566,13 +568,16 @@ impl Keeper {
                     return Err(Refusal::Stale);
                 }
                 if matches!(action, Action::ScratchFolder { .. }) {
-                    let folder = job.scratch.map(|(operation, directory)| {
-                        Box::new(ScratchFolder {
-                            operation,
-                            directory,
-                            starting: job.starting.clone(),
-                        })
-                    });
+                    let folder = job
+                        .scratch
+                        .zip(job.directory)
+                        .map(|(operation, directory)| {
+                            Box::new(ScratchFolder {
+                                operation,
+                                directory,
+                                starting: job.starting.clone(),
+                            })
+                        });
                     return Ok(Outcome::ScratchFolder {
                         task,
                         target,

@@ -139,6 +139,16 @@ pub(super) fn describe(instance: Instance, event: &Event, receipts: bool) -> Exp
             "No action to undo. Exit cannot be reversed.",
             None,
         ),
+        Activity::Promoted {
+            operation,
+            revision,
+        } => (
+            "Scratch tab bound to project",
+            format!("Tab revision {}", revision.0),
+            "Existing tasks kept their addresses and programs. Future splits use the saved project root.",
+            "No automatic reversal. Saving a root and binding a tab are separate decisions. Files did not move.",
+            Some(operation),
+        ),
         Activity::Rearranged {
             operation,
             revision,

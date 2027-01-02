@@ -112,6 +112,15 @@ QString receipt(const QJsonObject &data, const QJsonObject &instance, const QStr
     const auto adopted = data["adopted"].toObject()["id"].toString();
     if (data.size() == 1 && canonicalId(adopted))
         return "Project adoption recorded.\nProject: " + adopted;
+    const auto promotion = data["promoted_scratch"].toObject();
+    const auto binding = promotion["request"].toObject();
+    const auto next = promotion["revision"].toString().toULongLong();
+    if (data.size() == 1 && binding["operation"] == operation && launchTarget(binding["target"].toObject(), instance) &&
+        canonicalId(binding["tab"].toString()) && canonicalId(binding["project"].toString()) &&
+        canonicalId(binding["task"].toString()) && next >= 2 && binding["expected"] == QString::number(next - 1))
+        return "Scratch tab binding recorded. No files or jobs moved. Check the live tab for current membership.\nTab: " +
+            binding["tab"].toString() + " · Revision: " + promotion["revision"].toString() + "\nTask: task:" +
+            binding["task"].toString() + "\nProject: " + binding["project"].toString();
     const auto movedRoot = data["project_relocated"].toObject();
     const auto project = movedRoot["project"].toObject()["id"].toString();
     if (data.size() == 1 && movedRoot["instance"] == instance && movedRoot["operation"] == operation && canonicalId(project))

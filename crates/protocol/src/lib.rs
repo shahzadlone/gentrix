@@ -846,6 +846,10 @@ pub enum Action {
     Edit(Edit),
     MoveTabs(MoveTabs),
     TransferPane(TransferPane),
+    PromoteScratch {
+        request: Box<ScratchPromotion>,
+        check: bool,
+    },
     ParkTabs(ParkTabs),
     ReviewEmergency(EmergencyTarget),
     EmergencyStop {
@@ -1081,6 +1085,7 @@ pub enum Outcome {
     Emergency(EmergencyReceipt),
     MovedTabs(MovedTabs),
     TransferredPane(Box<TransferredPane>),
+    PromotedScratch(Box<PromotedScratch>),
     ParkedTabs(ParkedTabs),
     Review {
         review: ReviewId,

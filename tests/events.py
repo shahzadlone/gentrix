@@ -191,6 +191,7 @@ if select.select([gate], [], [], 20)[0]:
         self.assertTrue(methods['gents.session_links']['blocked'])
         self.assertTrue(methods['files.create']['blocked'])
         self.assertTrue(methods['project.relocate']['blocked'])
+        self.assertTrue(methods['project.promote']['blocked'])
         self.assertFalse(methods['gents.queue']['blocked'])
         self.assertFalse(methods['gents.updates']['blocked'])
         self.assertFalse(methods['gents.request_check']['blocked'])

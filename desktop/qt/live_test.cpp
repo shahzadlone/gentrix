@@ -32051,6 +32051,113 @@ private slots:
             return scan->isEnabled() && scan->text() == "Read folders" && !jump->isEnabled() && !rows->currentItem() &&
                    !matches() && !preview->toPlainText().contains(QDir::currentPath()) && !holdClient(qApp, "search-folders");
         };
+        if (panes[0] == "--scratch-promote") {
+            auto observer = makeDesk({}, true);
+            observer->show();
+            QVERIFY(QTest::qWaitForWindowActive(observer.get()));
+            auto *read = observer->findChild<QPushButton *>("searchTasks");
+            QTRY_VERIFY(read->isEnabled());
+            read->click();
+            auto *limited = QApplication::activeModalWidget();
+            QVERIFY(limited && limited->objectName() == "taskSearch");
+            auto *mode = limited->findChild<QComboBox *>("searchKind");
+            QTRY_VERIFY(mode->isEnabled());
+            mode->setCurrentText("Scratch");
+            limited->findChild<QPushButton *>("searchSample")->click();
+            QTRY_VERIFY(limited->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+            QVERIFY(!limited->findChild<QPushButton *>("promoteScratch")->isVisible());
+            QTest::keyClick(limited, Qt::Key_Escape);
+            observer.reset();
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            show();
+            kind->setCurrentText("Scratch");
+            auto *promote = dialog->findChild<QPushButton *>("promoteScratch");
+            QVERIFY(!promote->isVisible());
+            QString saveOperation, bindOperation;
+            for (int pass = 0; pass < 3; ++pass) {
+                QTRY_VERIFY(kind->isEnabled() && scan->isEnabled());
+                if (!pass || pass == 2) scan->click();
+                QTRY_VERIFY(promote->isVisible() && preview->toPlainText().contains(panes[4]));
+                promote->click();
+                auto *layer = QApplication::activeModalWidget();
+                QVERIFY(layer && layer->objectName() == "scratchPromotion");
+                auto *save = layer->findChild<QPushButton *>("scratchSaveProject");
+                auto *bind = layer->findChild<QPushButton *>("scratchBindTab");
+                auto *status = layer->findChild<QLabel *>("scratchPromotionStatus");
+                auto *details = layer->findChild<QPlainTextEdit *>("scratchPromotionDetails");
+                if (pass < 2) {
+                    QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
+                    QVERIFY(!bind->isEnabled() && details->isReadOnly() && details->toPlainText().contains(panes[2]));
+                    if (pass == 1) {
+                        save->click();
+                        auto *write = holdClient(qApp, "project-add");
+                        QVERIFY(write && !bind->isEnabled());
+                        saveOperation = write->arguments().value(4);
+                        QCOMPARE(saveOperation.size(), 32);
+                        write->closeReadChannel(QProcess::StandardOutput);
+                    }
+                }
+                if (pass) {
+                    QTRY_VERIFY2(bind->isEnabled(), qPrintable(status->text()));
+                    QVERIFY(!save->isEnabled() && details->toPlainText().contains(panes[4]) &&
+                            details->toPlainText().contains("Bind tab assigns the entire existing tab"));
+                    if (pass == 1) QVERIFY(details->toPlainText().contains(saveOperation));
+                }
+                if (pass == 2) {
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty()) QVERIFY(layer->grab().save(capture + ".scratch-promotion.png", "PNG"));
+                    bindOperation = details->toPlainText().section("Bind operation: ", 1).left(32);
+                    QVERIFY(bindOperation.size() == 32 && bindOperation != saveOperation);
+                    QTest::keyClick(bind, Qt::Key_Space);
+                    auto *write = holdClient(qApp, "scratch");
+                    QVERIFY(write && write->arguments().value(1) == "promote");
+                    write->closeReadChannel(QProcess::StandardOutput);
+                    connect(write, &QProcess::finished, layer, [bindOperation] {
+                        auto *inspect = holdClient(qApp, "inspect");
+                        QVERIFY(inspect && inspect->arguments().value(1) == bindOperation);
+                        inspect->closeReadChannel(QProcess::StandardOutput);
+                    });
+                    auto *check = layer->findChild<QPushButton *>("scratchCheckPromotion");
+                    QTRY_VERIFY(check->isVisible() && !bind->isEnabled() && !save->isEnabled());
+                    QVERIFY(status->text().contains(bindOperation));
+                    check->click();
+                    QTRY_VERIFY2(status->text().contains("Tab bound"), qPrintable(status->text()));
+                    QVERIFY(!holdClient(qApp, "scratch"));
+                }
+                QTest::keyClick(layer, Qt::Key_Escape);
+                QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+                dialog->activateWindow();
+                QVERIFY(QTest::qWaitForWindowActive(dialog));
+                if (pass) QTRY_VERIFY(kind->isEnabled() && !matches() && !promote->isVisible());
+            }
+            scan->click();
+            QTRY_VERIFY(coverage->text().contains("0 scratch") && !matches());
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            desk->findChild<QPushButton *>("operations")->click();
+            auto *log = QApplication::activeModalWidget();
+            QVERIFY(log && log->objectName() == "operationsDialog");
+            auto *list = log->findChild<QListWidget *>("pendingOperations");
+            auto *readOperation = log->findChild<QPushButton *>("readOperation");
+            auto *report = log->findChild<QPlainTextEdit *>("operationDetails");
+            const auto lookup = [list](const QString &op) {
+                return list->findItems(op + " ", Qt::MatchStartsWith);
+            };
+            QTRY_VERIFY(list->isEnabled() && lookup(bindOperation).size() == 1);
+            QCOMPARE(lookup(saveOperation).size(), 1);
+            QVERIFY(lookup(saveOperation).first()->text().contains("Save scratch project"));
+            auto *binding = lookup(bindOperation).first();
+            QVERIFY(binding->text().contains("Bind scratch tab"));
+            list->setCurrentItem(binding);
+            readOperation->click();
+            QTRY_VERIFY(report->toPlainText().contains("Scratch tab binding recorded"));
+            QVERIFY(report->toPlainText().contains(panes[4]) && !report->toPlainText().contains(QDir::currentPath()));
+            QTest::keyClick(log, Qt::Key_Escape);
+            return;
+        }
         show();
         if (panes[0] == "--scratch-search") {
             kind->setCurrentText("Scratch");
@@ -43877,7 +43984,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
-    if (test.panes.size() == 5 && (test.panes.first() == "--folder-search" || test.panes.first() == "--scratch-search"))
+    if (test.panes.size() == 5 && (test.panes.first() == "--folder-search" || test.panes.first() == "--scratch-search" ||
+                                   test.panes.first() == "--scratch-promote"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "folderSearch"});
     if (test.panes.size() == 7 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});

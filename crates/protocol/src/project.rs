@@ -28,6 +28,25 @@ pub struct ProjectRelocation {
     pub root: String,
 }
 
+// A saved project and an explicit launch are separate evidence. The project
+// fingerprint includes its canonical path and birth identity; neither paths
+// nor private task labels need to appear in the journal or event feed.
+record!(ScratchPromotion {
+    operation: OperationId,
+    origin: OperationId,
+    task: TaskId,
+    target: Target,
+    space: SpaceId,
+    tab: TabId,
+    expected: Revision,
+    project: ProjectId,
+    pin: [u8; 32],
+});
+record!(PromotedScratch {
+    request: ScratchPromotion,
+    revision: Revision,
+});
+
 #[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct ProjectReview {

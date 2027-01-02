@@ -1,6 +1,7 @@
 #pragma once
 
 #include "output_anchor.h"
+#include "review_log.h"
 #include "tree_place.h"
 
 #include <QHash>
@@ -95,6 +96,7 @@ struct LinkedPreview {
 };
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
                  TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks,
+                 ReviewLog record,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
 void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,

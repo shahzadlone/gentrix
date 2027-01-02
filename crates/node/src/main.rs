@@ -31,6 +31,8 @@ struct Intent {
     // whose receipt lacks enough fields to reconstruct the original action.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     transfer: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    promote: bool,
     // The request digest covers the private name. Receipts and events
     // identify the target and revision without repeating that name.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -60,6 +62,7 @@ impl Intent {
             instance,
             digest,
             transfer: false,
+            promote: false,
             rename: None,
             gents_reorder: false,
             history_link: false,
@@ -75,6 +78,7 @@ impl Intent {
         let intent: Self = decode(json.as_bytes()).map_err(|_| io::ErrorKind::InvalidData)?;
         let markers = [
             intent.transfer,
+            intent.promote,
             intent.rename.is_some(),
             intent.gents_reorder,
             intent.history_link,
@@ -110,6 +114,7 @@ enum Transaction {
         operation: OperationId,
         digest: [u8; 32],
         transfer: bool,
+        promote: bool,
         rename: Option<(SpaceId, Revision)>,
         initial: bool,
         check_only: bool,
@@ -183,6 +188,7 @@ fn lookup(
         if intent.instance != expected.instance
             || intent.digest != expected.digest
             || intent.transfer != expected.transfer
+            || intent.promote != expected.promote
             || intent.rename != expected.rename
             || intent.gents_reorder != expected.gents_reorder
             || intent.history_link != expected.history_link
@@ -326,6 +332,19 @@ fn validate_receipt(result: &Outcome, intent: &Intent, operation: OperationId) -
                 && digest(&Action::TransferPane(request)) == intent.digest
         }
         _ if intent.transfer => false,
+        Outcome::PromotedScratch(receipt) => {
+            let request = receipt.request;
+            intent.promote
+                && request.target.instance == instance
+                && request.operation == operation
+                && request.expected.0 != 0
+                && request.expected.next() == Ok(receipt.revision)
+                && digest(&Action::PromoteScratch {
+                    request: Box::new(request),
+                    check: false,
+                }) == intent.digest
+        }
+        _ if intent.promote => false,
         Outcome::Opened(t) => t.instance == instance && intent.rescue.is_none(),
         Outcome::CreatedSpace(c) => {
             c.instance == instance && c.revision.0 > 0 && intent.rescue.is_none()
@@ -505,12 +524,23 @@ fn transact(
             operation,
             digest,
             transfer,
+            promote,
             rename,
             initial,
             check_only,
             project,
             edit,
         } => {
+            let intent = Intent {
+                transfer,
+                promote,
+                rename,
+                ..Intent::new(instance, digest)
+            };
+            // A later relocation must not hide an already decided binding.
+            if promote && !check_only && storage.db.contains(operation) {
+                return lookup(&mut storage.db, instance, operation, Some(&intent));
+            }
             if let Some((id, hash)) = project
                 && !storage
                     .projects
@@ -519,18 +549,7 @@ fn transact(
             {
                 return Ok(Decision::Known(Outcome::Refused(Refusal::Stale)));
             }
-            journal::admit(
-                storage,
-                operation,
-                Intent {
-                    transfer,
-                    rename,
-                    ..Intent::new(instance, digest)
-                },
-                initial,
-                check_only,
-                edit,
-            )
+            journal::admit(storage, operation, intent, initial, check_only, edit)
         }
         Transaction::HistoryLookup(operation, hash) => {
             history_link::prior(storage, instance, operation, hash)
@@ -879,10 +898,28 @@ impl Writer {
             {
                 return Err(Refusal::StorageBlocked);
             }
-            Action::Allocation { request, check } => {
-                request.validate()?;
-                let operation = request.launch.operation;
-                let instance = request.launch.instance;
+            Action::Allocation { check, .. } | Action::PromoteScratch { check, .. } => {
+                let (operation, instance, initial, project) = match &action {
+                    Action::Allocation { request, .. } => {
+                        request.validate()?;
+                        (
+                            request.launch.operation,
+                            request.launch.instance,
+                            request.origin == ShellOrigin::Initial,
+                            request
+                                .project
+                                .as_ref()
+                                .map(|p| (p.id, gentrix_local::project::fingerprint(p))),
+                        )
+                    }
+                    Action::PromoteScratch { request, .. } => (
+                        request.operation,
+                        request.target.instance,
+                        false,
+                        Some((request.project, request.pin)),
+                    ),
+                    _ => unreachable!(),
+                };
                 if instance != peer.instance {
                     return Err(Refusal::Stale);
                 }
@@ -890,13 +927,11 @@ impl Writer {
                     operation,
                     digest: digest(&action),
                     transfer: false,
+                    promote: matches!(action, Action::PromoteScratch { .. }),
                     rename: None,
-                    initial: request.origin == ShellOrigin::Initial,
+                    initial,
                     check_only: *check,
-                    project: request
-                        .project
-                        .as_ref()
-                        .map(|p| (p.id, gentrix_local::project::fingerprint(p))),
+                    project,
                     edit: None,
                 };
                 if *check {
@@ -933,6 +968,7 @@ impl Writer {
                         operation: launch.operation,
                         digest: digest(&action),
                         transfer: false,
+                        promote: false,
                         rename: None,
                         initial: matches!(action, Action::Initialize(_)),
                         check_only: false,
@@ -1000,6 +1036,7 @@ impl Writer {
                         operation: *operation,
                         digest: digest(&action),
                         transfer: matches!(action, Action::TransferPane(_)),
+                        promote: false,
                         rename: match &action {
                             Action::RenameSpace {
                                 space, expected, ..
@@ -1039,6 +1076,7 @@ impl Writer {
             | Outcome::MovedTabs(_)
             | Outcome::ParkedTabs(_)
             | Outcome::TransferredPane(_)
+            | Outcome::PromotedScratch(_)
             | Outcome::RenamedSpace(_)
             | Outcome::CreatedSpace(_) => {
                 let Outcome::Tabs { layout, .. } = call(peer, Action::Tabs {}, &[])? else {
@@ -1056,6 +1094,15 @@ impl Writer {
                 }
                 if let Outcome::TransferredPane(receipt) = &outcome
                     && (layout.retired.is_none() || layout.revision < receipt.layout)
+                {
+                    return Err(Refusal::Unknown);
+                }
+                if let Outcome::PromotedScratch(receipt) = &outcome
+                    && !layout.tasks.iter().any(|b| {
+                        b.task == receipt.request.task
+                            && b.run == receipt.request.target.run
+                            && b.project == Some(receipt.request.project)
+                    })
                 {
                     return Err(Refusal::Unknown);
                 }
@@ -1217,6 +1264,7 @@ fn main() -> io::Result<()> {
                     | Action::CreateFile { .. }
                     | Action::ReviewRelocation { .. }
                     | Action::RelocateProject(_)
+                    | Action::PromoteScratch { .. }
                     | Action::ReviewStop { .. }
                     | Action::ReviewEmergency(_)
                     | Action::EmergencyStop { .. }

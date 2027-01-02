@@ -240,6 +240,7 @@ pub(crate) fn start(
             task,
             purpose: setup.launch.purpose,
             starting: setup.launch.cwd,
+            directory: None,
             scratch: None,
             parked: RwLock::new(false),
             pid: ready.pid,

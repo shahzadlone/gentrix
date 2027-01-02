@@ -2169,6 +2169,154 @@ done
         self.assertEqual(os.readlink(f"/proc/{self.status(pane)['pid']}/cwd"), str(root))
         self.assertEqual(self.projects(), [])
 
+    def promotion_review(self, address, failure=None):
+        owner = address['target']['instance']
+        raw = self.cli('scratch', 'promote-review', 'task:' + address['task'], '--target', json.dumps(address['target']),
+                       '--instance', owner['boot'], owner['keeper'], failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def promote(self, plan, failure=None):
+        owner = plan['target']['instance']
+        raw = self.cli('scratch', 'promote', plan['review'], '--instance', owner['boot'], owner['keeper'],
+                       data=json.dumps(plan['request']).encode(), failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def test_promote_scratch_exact_tab_survives_lost_reply_and_restart_without_touching_jobs(self):
+        from events import Events
+        space = self.layout()['space']
+        source = self.scratch_source(self.root)
+        _, origin, root = source
+        pane = self.scratch_task(space, source)
+        address = json.loads(self.cli('address', pane))
+        sibling = self.scratch_task(space, source)
+        plain = self.cli('open', '--cwd', root, '--', '/bin/cat')
+        self.promotion_review(json.loads(self.cli('address', plain)), failure='Missing')
+        self.cli('send', pane, data=b'echo retained-draft')
+        self.cli('wait-output', pane, '3', '--screen', 'retained-draft')
+        note = self.root / os.path.basename(root) / 'not versioned'
+        note.write_text('work stays here')
+        before = self.layout()
+        first = self.promotion_review(address)
+        self.assertEqual((first['root'], first['origin']), (root, origin))
+        self.assertIsNone(first['request'])
+        self.assertIsNone(first['review'])
+        project = self.cli('project-add', root, first['projectReview']['review'], '--operation', first['operation'])
+        self.assertEqual(before, self.layout())
+        self.assertEqual(len(json.loads(self.cli('search-folders', '--scratch'))['results']), 2)
+        plan = self.promotion_review(address)
+        op = plan['operation']
+        self.assertEqual(plan['request']['project'], project)
+        self.assertNotEqual(first['operation'], op)
+        self.cli('inspect', op, failure='Missing')
+        self.promote(dict(plan, request=dict(plan['request'], tab='4' * 32)), failure='Stale')
+        guard = ['--instance', *[address['target']['instance'][k] for k in ('boot', 'keeper')]]
+        rpc = Events.connect(self, ['events.subscribe', 'run.inspect', 'tab.inspect', 'task.resolve', 'project.inspect'])
+        cursor = rpc(observe=dict(tab=address['tab']))['observation']['cursor']
+        stream = json.loads(self.cli('events', '--tab', address['tab']))['resume']
+        state = {p: self.status(p) for p in [pane, sibling, plain]}
+        with ThreadPoolExecutor(2) as pool:
+            replies = [pool.submit(self.promote, plan) for _ in range(2)]
+            replies = [reply.result() for reply in replies]
+        expected = dict(promoted_scratch=dict(request=plan['request'], revision='2'))
+        self.assertEqual(replies, [expected, expected])
+        self.assertNotIn(root, json.dumps(expected))
+        self.assertEqual(json.loads(self.cli('inspect', op)), expected)
+        self.assertEqual(json.loads(self.cli('receipt', op, *guard))['outcome'], expected)
+        self.assertEqual(rpc(events=dict(after=cursor, millis=0)), {'refused': 'unsupported'})
+        self.assertEqual(rpc(inspect=dict(operation=op)), {'refused': 'unsupported'})
+        page = json.loads(self.cli('events', '--after', stream, '--explain'))
+        promoted = [e for e in page['events'] if 'promoted' in e['activity']]
+        self.assertEqual([e['activity']['promoted'] for e in promoted], [dict(operation=op, revision='2')])
+        self.assertIn('Scratch tab bound to project', [e['title'] for e in page['explanations']])
+        self.assertNotIn(root, json.dumps(page))
+        self.assertEqual(json.loads(self.cli('address', pane)), dict(address, project=project, tabRevision='2'))
+        self.assertIn('echo retained-draft', self.cli('capture', pane))
+        for p, status in state.items():
+            now = self.status(p)
+            for k in ('target', 'pid', 'grants'):
+                self.assertEqual(now[k], status[k])
+        self.assertEqual(note.read_text(), 'work stays here')
+        self.assertFalse((note.parent / '.git').exists())
+        only, = json.loads(self.cli('search-folders', '--scratch'))['results']
+        self.assertEqual(only['target']['pane'], sibling)
+        self.promotion_review(address, failure='Stale')
+        self.restart()
+        self.assertEqual(self.promote(plan), expected)
+        self.assertEqual(json.loads(self.cli('address', pane))['project'], project)
+        self.cli('split', pane, 'right', '2', '--cwd', self.root, failure='inherits')
+        new = self.cli('split', pane, 'right', '2', '--', '/bin/cat')
+        child = json.loads(self.cli('address', new))
+        self.assertEqual(child['project'], project)
+        self.assertEqual(os.readlink(f"/proc/{self.status(new)['pid']}/cwd"), root)
+        self.restart(cold=True)
+        saved = json.loads(self.cli('saved'))['checkpoint']['layout']
+        self.assertEqual({b['task'] for b in saved['tasks'] if b.get('project') == project},
+                         {address['task'], child['task']})
+
+    def test_promote_scratch_requires_every_pinned_sibling_and_current_cut(self):
+        space = self.layout()['space']
+        source = self.scratch_source(self.root)
+        pane = self.scratch_task(space, source)
+        address = json.loads(self.cli('address', pane))
+        project = self.add(source[-1])
+        plan = self.promotion_review(address)
+        peer = self.cli('split', pane, 'below', '1', '--cwd', self.root, '--', '/bin/cat')
+        self.promote(plan, failure='Stale')
+        self.promotion_review(address, failure='Conflict')
+        for p in (pane, peer):
+            self.assertNotIn('project', json.loads(self.cli('address', p)))
+        fresh = self.scratch_task(space, source)
+        exact = json.loads(self.cli('address', fresh))
+        split = (fresh, 'right', '1', '--cwd', source[-1])
+        offer = json.loads(self.cli('directory-review', space, *split))
+        owner = offer['instance']
+        new = json.loads(self.cli('allocate', owner['boot'], owner['keeper'], space, offer['layout'], *split,
+                                  '--review', offer['review']))['target']['pane']
+        tab = self.promotion_review(exact)
+        self.assertEqual([m['target']['pane'] for m in tab['members']], [fresh, new])
+        self.promote(tab)
+        for p in (fresh, new):
+            current = json.loads(self.cli('address', p))
+            self.assertEqual((current['project'], current['tabRevision']), (project, '3'))
+        self.assertNotIn('project', json.loads(self.cli('address', pane)))
+
+    def test_promote_scratch_fences_replaced_folders_held_tabs_and_competing_bindings(self):
+        from events import Events
+        space = self.layout()['space']
+        source = self.scratch_source(self.root)
+        pane = self.scratch_task(space, source)
+        address = json.loads(self.cli('address', pane))
+        project = self.add(source[-1])
+        plan = self.promotion_review(address)
+        action = dict(request=plan['request'], check=False)
+        methods = ['project.promote', 'project.inspect', 'run.scratch']
+        for missing in methods:
+            with self.assertRaises(EOFError):
+                Events.connect(self, [m for m in methods if m != missing])(promote_scratch=action)
+        self.assertEqual(Events.connect(self, methods)(promote_scratch=action), {'refused': 'denied'})
+        self.cli('inspect', plan['operation'], failure='Missing')
+        path = self.root / os.path.basename(source[-1])
+        kept = path.rename(self.root / 'kept')
+        path.mkdir()
+        self.promote(plan, failure='Stale')
+        self.promotion_review(address, failure='Stale')
+        self.assertNotIn('project', json.loads(self.cli('address', pane)))
+        path.rmdir()
+        kept.rename(path)
+        attempt = self.promotion_review(address)
+        self.cli('park', address['tab'], '1', 'unlimited')
+        self.promote(attempt, failure='Stale')
+        self.promotion_review(address, failure='Stale')
+        self.assertNotIn('project', json.loads(self.cli('address', pane)))
+        other = self.scratch_task(space, source)
+        exact = json.loads(self.cli('address', other))
+        choices = [self.promotion_review(exact) for _ in range(2)]
+        self.promote(choices[1])
+        self.promote(choices[0], failure='Stale')
+        self.assertEqual(json.loads(self.cli('address', other))['project'], project)
+
     def clone_plan(self, project, dest, failure=None):
         owner = self.layout()['instance']
         raw = self.cli('project-clone', 'review', project, dest, '--instance', owner['boot'], owner['keeper'], failure=failure)

@@ -1,4 +1,5 @@
 //! A scratch folder is user work, not a cache, a checkout, or a shell launch.
+mod promotion;
 use super::*;
 use gentrix_local::project::{
     self,
@@ -244,6 +245,9 @@ fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {
         return Err(Refusal::Unsupported);
     }
     match args {
+        [cmd, ..] if matches!(cmd.as_str(), "promote-review" | "promote") => {
+            promotion::execute(client, args)
+        }
         [cmd, base] if cmd == "review" => {
             let (review, parent) = project::review(base.clone())?;
             if review.root != *base {

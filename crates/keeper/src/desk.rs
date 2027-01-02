@@ -25,6 +25,7 @@ enum Decision {
     Tab(Changed),
     Moved(MovedTabs),
     Transferred(Box<TransferredPane>),
+    Promoted(Box<PromotedScratch>),
     Parked(ParkedTabs),
     Space(CreatedSpace),
     Rename(RenamedSpace),
@@ -35,6 +36,7 @@ impl Decision {
             Self::Tab(changed) => Outcome::Changed(changed),
             Self::Moved(moved) => Outcome::MovedTabs(moved),
             Self::Transferred(receipt) => Outcome::TransferredPane(receipt),
+            Self::Promoted(receipt) => Outcome::PromotedScratch(receipt),
             Self::Parked(parked) => Outcome::ParkedTabs(parked),
             Self::Space(created) => Outcome::CreatedSpace(created),
             Self::Rename(renamed) => Outcome::RenamedSpace(renamed),
@@ -374,6 +376,60 @@ impl State {
         Ok(Outcome::ArrangementReview(Box::new(review)))
     }
 
+    // Splits and transfers preserve a common binding. Never silently include a
+    // sibling that started somewhere else, even if its current cwd now matches.
+    fn promote(
+        &mut self,
+        request: &ScratchPromotion,
+        project: &Project,
+        check: bool,
+    ) -> Result<Revision, Refusal> {
+        if self.pending.contains(&request.tab) {
+            return Err(Refusal::Conflict);
+        }
+        let layout = &mut self.layout;
+        let tab = layout
+            .tabs
+            .iter_mut()
+            .find(|t| t.id == request.tab)
+            .ok_or(Refusal::Stale)?;
+        if tab.revision != request.expected
+            || tab.space.unwrap_or(layout.space) != request.space
+            || tab.hold.is_some()
+            || tab.end.is_some()
+            || !tab.targets().any(|target| target == request.target)
+        {
+            return Err(Refusal::Stale);
+        }
+        let mut runs = BTreeSet::new();
+        for target in tab.targets() {
+            let job = &self.jobs[&target.pane];
+            if job.directory != Some(project.identity) || job.starting != project.root {
+                return Err(Refusal::Conflict);
+            }
+            runs.insert(target.run);
+        }
+        if layout
+            .tasks
+            .iter()
+            .any(|b| runs.contains(&b.run) && b.project.is_some())
+        {
+            return Err(Refusal::Stale);
+        }
+        let revision = tab.revision.next()?;
+        let next = layout.revision.next()?;
+        if !check {
+            for binding in &mut layout.tasks {
+                if runs.contains(&binding.run) {
+                    binding.project = Some(project.id);
+                }
+            }
+            tab.revision = revision;
+            layout.revision = next;
+        }
+        Ok(revision)
+    }
+
     fn rearrange(&mut self, request: Edit) -> Result<Changed, Refusal> {
         if self.pending.contains(&request.tab) {
             return Err(Refusal::Conflict);
@@ -536,6 +592,69 @@ impl Keeper {
             .decisions
             .insert(op, (fingerprint, result.clone().map(Decision::Moved)));
         result.map(Outcome::MovedTabs)
+    }
+
+    pub fn promote(&self, action: Action) -> Result<Outcome, Refusal> {
+        let Action::PromoteScratch { ref request, check } = action else {
+            unreachable!()
+        };
+        let op = request.operation;
+        let fingerprint = (!check).then(|| digest(&action));
+        // Compare the node's catalog fingerprint with the keeper's immutable
+        // launch evidence. No filesystem lookup while holding the desk lock.
+        let pinned = (|| {
+            let job = self.job(request.target).map_err(|_| Refusal::Stale)?;
+            if job.task != request.task || job.scratch != Some(request.origin) {
+                return Err(Refusal::Stale);
+            }
+            let project = Project {
+                id: request.project,
+                root: job.starting.clone(),
+                identity: job.directory.ok_or(Refusal::Stale)?,
+            };
+            if gentrix_local::project::fingerprint(&project) != request.pin {
+                return Err(Refusal::Stale);
+            }
+            let handle = gentrix_local::project::pin(&project).map_err(|_| Refusal::Stale)?;
+            Ok((project, handle))
+        })();
+        let mut state = self.state.lock().unwrap();
+        if let Some(previous) = state.previous(op, fingerprint) {
+            return if check {
+                Err(Refusal::Conflict)
+            } else {
+                previous
+            };
+        }
+        state.capacity()?;
+        let result = pinned
+            .as_ref()
+            .map_err(|e| *e)
+            .and_then(|(project, _)| state.promote(request, project, check));
+        let Some(fingerprint) = fingerprint else {
+            result?;
+            return Ok(Outcome::Unreserved {
+                operation: op,
+                instance: self.instance,
+            });
+        };
+        let receipt = result.map(|revision| {
+            self.feed.publish(
+                request.tab,
+                Activity::Promoted {
+                    operation: op,
+                    revision,
+                },
+            );
+            Box::new(PromotedScratch {
+                request: **request,
+                revision,
+            })
+        });
+        state
+            .decisions
+            .insert(op, (fingerprint, receipt.clone().map(Decision::Promoted)));
+        receipt.map(Outcome::PromotedScratch)
     }
 
     pub fn transfer(&self, request: TransferPane) -> Result<Outcome, Refusal> {

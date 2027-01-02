@@ -16,6 +16,7 @@
 #include "recovery.h"
 #include "saved_output.h"
 #include "scan_tabs.h"
+#include "scratch_promotion.h"
 #include "keys.h"
 #include "leader_result.h"
 #include "local_field.h"
@@ -874,7 +875,7 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-           TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks, WindowNames names,
+           TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks, ReviewLog record, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
         : QDialog(parent), switching(mode == TaskSearch::Switch), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
@@ -1112,6 +1113,21 @@ public:
         tabId = address("Tab ID", [](const Ticket &t) { return t.tab; });
         address("Space ID", [](const Ticket &t) { return t.space; });
         actions->addWidget(copy);
+        promote->setObjectName("promoteScratch");
+        promote->setAutoDefault(false);
+        promote->setEnabled(bool(record));
+        promote->hide();
+        actions->addWidget(promote);
+        choice.bind(promote, guide, [this, record = std::move(record)] {
+            const auto *entry = tasks.value(current.task);
+            if (!checkingScratch() || !entry || entry->folders.data.isEmpty()) return;
+            const auto data = entry->folders.data;
+            auto *layer = new ScratchPromotionDialog(this, current, data["operation"].toString(), data["starting"].toString(), record,
+                [this] { refresh->click(); });
+            connect(layer, &QDialog::finished, this, [this] {
+                if (QApplication::activeModalWidget() == this) query->setFocus();
+            });
+        });
         auto *cancel = new QPushButton("Cancel");
         cancel->setAutoDefault(false);
         actions->addWidget(cancel);
@@ -2099,7 +2115,7 @@ private:
         saved = {};
         removed = {};
         historyAddress.clear();
-        if (history->hasFocus() || hold->hasFocus() || recovery->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
+        if (history->hasFocus() || hold->hasFocus() || recovery->hasFocus() || promote->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
             observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
             query->setFocus();
         if (switching) {
@@ -2110,6 +2126,7 @@ private:
         history->hide();
         recovery->hide();
         hold->hide();
+        promote->hide();
         go->setEnabled(false);
         copy->setEnabled(false);
         resources->setEnabled(false);
@@ -2232,6 +2249,7 @@ private:
         }
         else {
             go->setEnabled(!tab.isEmpty() && !current.task.isEmpty() && !current.pane().isEmpty());
+            promote->setVisible(promote->isEnabled() && checkingScratch() && go->isEnabled() && entry->folders.data.contains("operation"));
             observer->setEnabled(go->isEnabled());
             if (!viewing() && go->isEnabled() && linked.isEmpty()) viewers->offer(current);
         }
@@ -2287,6 +2305,7 @@ private:
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");
     QPushButton *recovery = new QPushButton("Recovery details…");
+    QPushButton *promote = new QPushButton("Promote…");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool addressOffered = false;
     ListActivation activation{this, rows, go};
@@ -2359,10 +2378,11 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
                  TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks,
+                 ReviewLog record,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, instance, activeSpace, filter, mode, recent, questionLinks, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+    new Search(parent, instance, activeSpace, filter, mode, recent, questionLinks, std::move(record), std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
                std::move(parked), std::move(jump));
 }
 
@@ -2370,7 +2390,7 @@ void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonO
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, instance, {}, filter, TaskSearch::Browse, {}, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
+    new Search(parent, instance, {}, filter, TaskSearch::Browse, {}, {}, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 

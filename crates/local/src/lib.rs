@@ -476,6 +476,7 @@ fn method(action: &Action) -> &'static str {
         Action::Allocation { .. } => "operation.finish",
         Action::Projects {} | Action::ReviewProject { .. } => "project.inspect",
         Action::AdoptProject { .. } => "project.adopt",
+        Action::PromoteScratch { .. } => "project.promote",
         Action::ReviewRelocation { .. } | Action::RelocateProject(_) => "project.relocate",
         Action::CreateFile { .. } => "files.create",
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
@@ -801,6 +802,10 @@ impl Channel {
             return false;
         }
         match action {
+            Action::PromoteScratch { .. } => {
+                self.methods.iter().any(|m| m == "project.inspect")
+                    && self.methods.iter().any(|m| m == "run.scratch")
+            }
             Action::Allocation { request, .. } => {
                 let needs = match (request.origin, &request.project, &request.placement) {
                     (ShellOrigin::Initial, _, _) => "space.initialize",
@@ -1095,6 +1100,7 @@ impl Channel {
             }
             Outcome::Events { events, .. } => {
                 let arrange = supports("pane.arrange");
+                let promote = supports("project.promote");
                 let transfer = supports("pane.transfer");
                 let rename = supports("space.rename");
                 let stop = supports("run.stop");
@@ -1102,6 +1108,7 @@ impl Channel {
                 let emergency = supports("run.emergency");
                 let reviews = supports("events.review_due");
                 (!arrange
+                    || !promote
                     || !transfer
                     || !rename
                     || !stop
@@ -1112,6 +1119,7 @@ impl Channel {
                     && events.iter().any(|e| match e.activity {
                         Activity::Program(p) => !interruptions && p.owner_loss.is_some(),
                         Activity::Rearranged { .. } => !arrange,
+                        Activity::Promoted { .. } => !promote,
                         Activity::Transferred { .. } => !transfer,
                         Activity::SpaceRenamed { .. } => !rename,
                         Activity::Signal { .. } => !stop,
@@ -1138,6 +1146,11 @@ impl Channel {
                 !supports("project.relocate") || !self.review_client()?
             }
             Outcome::TransferredPane(_) => !supports("pane.transfer"),
+            Outcome::PromotedScratch(_) => {
+                !supports("project.promote")
+                    || !supports("project.inspect")
+                    || !supports("run.scratch")
+            }
             Outcome::RenamedSpace(_) => !supports("space.rename"),
             Outcome::MovedTabs(_) => !supports("tab.move_many"),
             Outcome::ParkedTabs(_) => !supports("tab.park_many"),
@@ -1311,6 +1324,7 @@ impl Peer {
                         | "viewport.image_notice"
                         | "run.folders"
                         | "run.scratch"
+                        | "project.promote"
                         | "run.resources"
                         | "run.memory"
                         | "run.pressure"

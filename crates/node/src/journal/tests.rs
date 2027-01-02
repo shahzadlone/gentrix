@@ -350,6 +350,74 @@ fn rename_receipt_cannot_substitute_a_creation_another_space_or_another_cut() {
 }
 
 #[test]
+fn promotion_receipts_cannot_substitute_another_tab_project_or_success() {
+    let (saved, _) = parked();
+    let tab = &saved.layout.tabs[0];
+    let request = ScratchPromotion {
+        operation: op(11),
+        origin: op(12),
+        target: tab.root,
+        task: TaskId::new(14).unwrap(),
+        tab: tab.id,
+        space: saved.layout.space,
+        expected: tab.revision,
+        project: ProjectId::new(15).unwrap(),
+        pin: [16; 32],
+    };
+    let intent = Intent {
+        promote: true,
+        ..Intent::new(
+            saved.layout.instance,
+            digest(&Action::PromoteScratch {
+                request: Box::new(request),
+                check: false,
+            }),
+        )
+    };
+    let valid = |r| {
+        validate_receipt(
+            &Outcome::PromotedScratch(Box::new(r)),
+            &intent,
+            request.operation,
+        )
+        .is_ok()
+    };
+    let receipt = PromotedScratch {
+        request,
+        revision: request.expected.next().unwrap(),
+    };
+    assert!(valid(receipt));
+    assert!(!valid(PromotedScratch {
+        revision: request.expected,
+        ..receipt
+    }));
+    for wrong in [
+        ScratchPromotion {
+            origin: op(13),
+            ..request
+        },
+        ScratchPromotion {
+            tab: TabId::new(14).unwrap(),
+            ..request
+        },
+        ScratchPromotion {
+            project: ProjectId::new(16).unwrap(),
+            ..request
+        },
+        ScratchPromotion {
+            pin: [17; 32],
+            ..request
+        },
+    ] {
+        assert!(!valid(PromotedScratch {
+            request: wrong,
+            ..receipt
+        }));
+    }
+    assert!(validate_receipt(&Outcome::Opened(tab.root), &intent, request.operation).is_err());
+}
+
+#[test]
 fn transfer_receipt_binds_both_cuts_and_the_exact_reserved_action() {
     let (saved, _) = parked();
     let tab = &saved.layout.tabs[0];
@@ -904,6 +972,7 @@ fn pending_reorder_is_never_dispatched_twice_or_reconciled() {
             operation,
             digest: binding,
             transfer: false,
+            promote: false,
             rename: None,
             initial: false,
             check_only: false,

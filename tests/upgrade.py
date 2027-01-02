@@ -152,6 +152,7 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('shell.first_slot', names)
         self.assertNotIn('shell.directory', names)
         self.assertNotIn('shell.scratch', names)
+        self.assertNotIn('project.promote', names)
         self.assertNotIn('run.scratch', names)
         self.assertEqual(json.loads(self.cli('search-folders', '--scratch', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertNotIn('shell.split_directory', names)
@@ -308,7 +309,7 @@ class Upgrade(runtime.LocalDesk):
             self.assertEqual(json.loads(self.cli('search-output', mode, data=b'preserved', failure='Unsupported')),
                              {'refused': 'unsupported'})
         for method in ('terminal.maintain', 'terminal.submit', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
-                       'shell.managed_project', 'shell.managed_project_split', 'shell.scratch', 'run.scratch',
+                       'shell.managed_project', 'shell.managed_project_split', 'shell.scratch', 'run.scratch', 'project.promote',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history',
                        'pane.arrange_group', 'viewport.image_notice'):
             with socket.socket(socket.AF_UNIX) as sock:
