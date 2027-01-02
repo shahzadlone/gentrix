@@ -5332,6 +5332,60 @@ with open('typed', 'wb', buffering=0) as out:
         for pane in peers[2:]:
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_parked_refresh_distinguishes_exec_missing_evidence_exit_and_drain(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        source = self.root / 'gx-park-first'
+        source.write_bytes(Path('/bin/sh').read_bytes())
+        source.chmod(0o700)
+        (self.root / 'observe.py').write_text('''
+import os, signal
+signal.signal(signal.SIGHUP, signal.SIG_IGN)
+print('second-program', flush=True)
+with open('exit') as gate:
+    gate.readline()
+    if os.fork():
+        os._exit(17)
+    with open('drain') as release:
+        release.readline()
+    print('last-child-output', flush=True)
+''')
+        signals = {}
+        for stage in ('exec', 'exit', 'drain'):
+            os.mkfifo(self.root / stage)
+            signals[stage] = os.open(self.root / stage, os.O_RDWR | os.O_NONBLOCK)
+            self.addCleanup(os.close, signals[stage])
+        leader = self.cli('open', '--', str(source), '-c', 'read next < exec; exec /usr/bin/python3 observe.py')
+        sibling = self.cli('split', leader, 'right', '1', '--', '/bin/cat')
+        neighbor = self.cli('open', '--', '/bin/cat')
+        for pane, revision in ((leader, '2'), (neighbor, '1')):
+            self.cli('park', json.loads(self.cli('address', pane))['tab'], revision, '600')
+        before = json.loads(self.cli('parked'))['layout']['tabs']
+        controls = {p: self.status(p)['grants'] for p in (leader, sibling, neighbor)}
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--shelf-programs', origin, leader, sibling],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        for stage in signals:
+            runtime.until(ui.stdout.fileno(), b'shelf-' + stage.encode())
+            os.write(signals[stage], b'go\n')
+            if stage == 'exec':
+                self.cli('wait-output', leader, '3', '--screen', 'second-program')
+            elif stage == 'exit':
+                status = json.loads(self.cli('wait', leader, '3', '--exit'))
+                self.assertEqual((status['exit'], status['eof']), (17, False))
+            else:
+                self.cli('wait', leader, '3')
+                self.cli('wait-output', leader, '3', '--screen', 'last-child-output')
+            (self.root / ('done-' + stage)).touch()
+        tail, _ = ui.communicate(timeout=10)
+        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual((self.root / 'proof').read_text(), 'still-typing\n')
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'], before)
+        self.assertEqual({p: self.status(p)['grants'] for p in controls}, controls)
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_open_shelf_retires_only_changed_holds_and_stops_on_disconnect(self):
         panes = [self.cli('open', '--', '/bin/cat') for _ in range(3)]
         for pane in panes:

@@ -20298,6 +20298,112 @@ private slots:
         QTRY_VERIFY(QFile::exists("returned"));
     }
 
+    void shelfPrograms()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
+        QTRY_VERIFY(shelf->isVisible() && shelf->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "echo still-");
+        shelf->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "shelfDialog");
+        auto *rows = dialog->findChild<QTreeWidget *>("shelfResults");
+        auto *query = dialog->findChild<QLineEdit *>("shelfQuery");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("shelfPreview");
+        auto *refresh = dialog->findChild<QPushButton *>("shelfRefresh");
+        auto *status = dialog->findChild<QLabel *>("shelfProgramState");
+        auto *recover = dialog->findChild<QPushButton *>("shelfRecover");
+        auto *end = dialog->findChild<QPushButton *>("shelfEnd");
+        auto *focus = dialog->findChild<QComboBox *>("shelfFocusPane");
+        auto *split = rows->topLevelItem(0);
+        auto *other = rows->topLevelItem(1);
+        QTRY_VERIFY(refresh->isEnabled() && recover->isEnabled() && query->hasFocus());
+        QVERIFY(split->text(1).contains("gx-park-first") && split->text(1).contains("cat"));
+        QVERIFY(status->text().contains("UTC"));
+        focus->setCurrentIndex(2);
+        QCOMPARE(focus->currentData().toString(), panes[3]);
+        QInputMethodEvent compose("に", {}), clear;
+        QApplication::sendEvent(query, &compose);
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(refresh->isEnabled());
+        QApplication::sendEvent(query, &clear);
+        QTest::mousePress(recover, Qt::LeftButton);
+        QTest::keyClick(query, Qt::Key_F5);
+        QVERIFY(!refresh->isEnabled() && !recover->isEnabled() && !end->isEnabled() && !focus->isEnabled());
+        QVERIFY(detail->toPlainText().contains("Previous check"));
+        int readers = 0;
+        bool dropped = false;
+        for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
+            if (client->arguments().value(0) != "jobs" || client->state() == QProcess::NotRunning) continue;
+            ++readers;
+            if (client->arguments().value(1) == panes[2]) {
+                client->closeReadChannel(QProcess::StandardOutput);
+                dropped = true;
+            }
+        }
+        QVERIFY(dropped && readers == 2);
+        QTRY_VERIFY(refresh->isEnabled() && status->text().contains("unavailable"));
+        QVERIFY(!recover->isEnabled() && !end->isEnabled() && !focus->isEnabled());
+        QVERIFY(detail->toPlainText().contains("Terminal evidence unavailable"));
+        QVERIFY(!detail->toPlainText().contains("gx-park-first") && split->text(1) == "cat");
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && recover->isEnabled() && end->isEnabled());
+        QTest::mouseRelease(recover, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QCOMPARE(focus->currentData().toString(), panes[3]);
+        query->setText("gx-park-first");
+        QCOMPARE(rows->currentItem(), split);
+        QVERIFY(other->isHidden());
+        puts("shelf-exec");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("done-exec"));
+        QVERIFY(detail->toPlainText().contains("gx-park-first"));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        QVERIFY(!rows->currentItem() && split->isHidden() && other->isHidden());
+        QVERIFY(!recover->isEnabled() && !end->isEnabled());
+        QVERIFY(!split->text(1).contains("gx-park-first") && split->text(1).contains("python"));
+        query->setText("cat");
+        QVERIFY(!split->isHidden() && !other->isHidden() && recover->isEnabled());
+        focus->setCurrentIndex(1);
+        rows->setFocus();
+        QTRY_VERIFY(rows->hasFocus());
+        puts("shelf-exit");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("done-exit"));
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && recover->isEnabled());
+        QCOMPARE(split->text(1), "cat");
+        QCOMPARE(split->text(2), "1 exited");
+        QVERIFY(detail->toPlainText().contains("Leader exited (17) · Output still open"));
+        QVERIFY(rows->hasFocus() && rows->currentItem() == split && focus->currentData().toString() == panes[2]);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".shelf-programs.png", "PNG"));
+        puts("shelf-drain");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("done-drain"));
+        QTest::mousePress(end, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && end->isEnabled());
+        QTest::mouseRelease(end, Qt::LeftButton);
+        QCOMPARE(QApplication::activeModalWidget(), dialog);
+        QVERIFY(detail->toPlainText().contains("Leader exited (17) · Output drained"));
+        QVERIFY(!detail->toPlainText().contains("still open"));
+        QCOMPARE(focus->currentData().toString(), panes[2]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "typing > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void shelfPeers()
     {
         auto desk = makeDesk({}, false);
@@ -41615,6 +41721,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfQuestions"});
     if (test.panes.size() == 6 && test.panes.first() == "--shelf-visits")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfVisits"});
+    if (test.panes.size() == 4 && test.panes.first() == "--shelf-programs")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "shelfPrograms"});
     if (test.panes.size() == 3 && test.panes.first() == "--shelf-peers")
         return QTest::qExec(&test, QStringList{app.applicationName(), "shelfPeers"});
     if (test.panes.size() == 4 && test.panes.first() == "--shelf") {

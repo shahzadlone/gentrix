@@ -11,6 +11,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QCoreApplication>
+#include <QDateTime>
 #include <QDialog>
 #include <QDir>
 #include <QHash>
@@ -39,15 +40,23 @@
 
 namespace {
 
+struct ProgramSample {
+    QStringList panes, programs;
+    QString observed;
+    int exited = 0;
+    bool verified = true;
+};
+
 struct Parked final : QTreeWidgetItem {
     using QTreeWidgetItem::QTreeWidgetItem;
     QJsonObject tab;
     QString path, terms, notice;
-    QStringList panes, programs, addresses, windowNames;
+    QStringList panes, addresses, windowNames;
+    ProgramSample sample, reading;
     QSet<QString> questions;
     quint64 deadline = 0;
-    bool here = false, verified = true, due = false;
-    int pending = 0, exited = 0;
+    bool here = false, identified = true, due = false;
+    int pending = 0;
 };
 
 struct Lookup {
@@ -91,6 +100,17 @@ public:
         scope->addItems({"This space", "All parked", "Needs review · all spaces"});
         search->addWidget(scope);
         box->addLayout(search);
+        auto *programs = new QHBoxLayout;
+        refresh->setObjectName("shelfRefresh");
+        refresh->setAutoDefault(false);
+        refresh->setToolTip("Check programs and terminal status for the original parked tabs · F5");
+        activation.bind(refresh, [this] { samplePrograms(true); });
+        programs->addWidget(refresh);
+        progress->setObjectName("shelfProgramState");
+        progress->setTextFormat(Qt::PlainText);
+        progress->setWordWrap(true);
+        programs->addWidget(progress, 1);
+        box->addLayout(programs);
         rows->setObjectName("shelfResults");
         rows->setAccessibleName("Parked tabs on this machine");
         rows->setHeaderLabels({"Space / Tab", "Programs", "Terminals", "Duration", "Review", "Needs you"});
@@ -236,9 +256,7 @@ public:
             restoreTop();
         }
         checkHolds();
-        // Limit concurrent process observations, even for a large split tree.
-        next();
-        next();
+        samplePrograms(false);
     }
 
 private:
@@ -249,9 +267,14 @@ private:
             if (event->type() == QEvent::FocusIn) blurredRange.reset();
         }
         if (activation.filter(object, event, qobject_cast<QPushButton *>(object))) return true;
-        if (object == query && !activation.composing() && event->type() == QEvent::KeyPress) {
+        if (!activation.composing() && event->type() == QEvent::KeyPress) {
             const auto *key = static_cast<QKeyEvent *>(event);
-            if (key->key() == Qt::Key_Down && !key->modifiers() && !layoutCommit(*key)) {
+            if (key->modifiers() || layoutCommit(*key)) return false;
+            if (key->key() == Qt::Key_F5) {
+                if (!key->isAutoRepeat()) refresh->click();
+                return true;
+            }
+            if (object == query && key->key() == Qt::Key_Down) {
                 auto *item = selected();
                 if (!item) item = firstVisible();
                 if (item) {
@@ -291,6 +314,9 @@ private:
     void disconnected()
     {
         offline = true;
+        pending.clear();
+        refresh->setEnabled(false);
+        progress->setText("Desk unavailable · Previous program observations only.");
         holdNotice = "Could not verify holds. Refresh the desk and reopen Parked.";
         if (countdown) countdown->stop();
         for (int i = 0; i < rows->topLevelItemCount(); ++i) {
@@ -364,6 +390,7 @@ private:
                 activation.cancel();
                 describe();
             }
+            if (!watching) refresh->setEnabled(false);
             if (watching)
                 watcher.arm(owner["keeper"].toString(), revision, unavailable.size(), [this](bool changed) {
                     if (!isVisible()) return;
@@ -396,7 +423,6 @@ private:
             const auto owner = tab["space"].toString(home);
             const auto name = names.value(owner);
             auto *row = new Parked(rows);
-            ++checking;
             row->tab = tab;
             row->setData(0, Qt::UserRole, holdAddress(hold["operation"].toString(), id));
             row->here = owner == space;
@@ -423,10 +449,9 @@ private:
                 const auto pane = target["pane"].toString();
                 const auto run = target["run"].toString();
                 const auto task = tasks.value(run);
-                row->verified &= !task.isEmpty() && target["instance"] == layout["instance"];
+                row->identified &= !task.isEmpty() && target["instance"] == layout["instance"];
                 row->addresses << "pane:" + pane << "run:" + run << "task:" + task;
                 if (!task.isEmpty()) byTask.insert(task, row);
-                pending.enqueue({row, row->pending++, target});
                 row->panes << "Pane: " + pane + " · " + (task.isEmpty() ? "Task unavailable" : "task:" + task);
                 if (const auto *report = localNames.report(target); report && !report->alias.isEmpty()) {
                     row->panes.last() += "\n  Pane alias in this window: " + report->alias;
@@ -481,11 +506,38 @@ private:
         scope->setItemText(2, QString("Needs review · all spaces (%1)").arg(due));
     }
 
+    void samplePrograms(bool manual)
+    {
+        if (checking || offline) return;
+        refreshing = manual;
+        revealedFrom.reset();
+        activation.cancel();
+        refresh->setEnabled(false);
+        failures = 0;
+        for (int i = 0; i < rows->topLevelItemCount(); ++i) {
+            auto *row = static_cast<Parked *>(rows->topLevelItem(i));
+            if (!row->notice.isEmpty()) continue;
+            ++checking;
+            row->reading = {row->panes};
+            row->reading.verified = row->identified;
+            pending.enqueue({row, row->pending++, row->tab["root"].toObject()});
+            for (const auto &split : row->tab["splits"].toArray())
+                pending.enqueue({row, row->pending++, split.toObject()["target"].toObject()});
+            row->setText(2, "Checking…");
+        }
+        progress->setText(checking ? "Checking programs · Previous results remain visible until each tab is checked." :
+                                     "No original holds left to check.");
+        describe();
+        // At most two readers, shared across every split in the shelf.
+        next();
+        next();
+    }
+
     // Unlike `list`, `jobs` supplies keeper-observed executable basenames
     // alongside Status. Never read a terminal, argv or a bare PID from /proc.
     void next()
     {
-        if (pending.isEmpty() || !isVisible())
+        if (pending.isEmpty() || offline)
             return;
         const auto job = pending.dequeue();
         auto *proc = new QProcess(QCoreApplication::instance());
@@ -517,21 +569,21 @@ private:
 
     void observed(const Lookup &job, const QJsonObject &data)
     {
-        if (!isVisible())
-            return;
+        if (!isVisible() || offline) return;
         auto *row = job.row;
-        auto &detail = row->panes[job.index];
+        auto &sample = row->reading;
+        auto &detail = sample.panes[job.index];
         const auto status = data["status"].toObject();
         const auto grants = status["grants"].toObject();
         const auto exit = status["exit"];
         const auto pid = status["pid"].toInt();
         if (status["target"] != job.target || pid <= 0 || !status["eof"].isBool() ||
             (!exit.isNull() && exit.toInteger(LLONG_MIN) != exit.toInt())) {
-            row->verified = false;
+            sample.verified = false;
             detail += "\n  Terminal evidence unavailable";
         } else {
             if (!exit.isNull()) {
-                ++row->exited;
+                ++sample.exited;
                 detail += "\n  " + leaderResult(exit)
                     + (status["eof"].toBool() ? " · Output drained" : " · Output still open")
                     + " · Recover does not restart this program.";
@@ -550,30 +602,47 @@ private:
                     + (programs.isEmpty() ? "Program unavailable" : programs.join(", "));
                 if (data["incomplete"].toBool())
                     detail += " · Incomplete observation";
-                row->programs.append(programs);
-                row->terms += "\n" + programs.join('\n');
+                sample.programs.append(programs);
             }
             if (status["eof"].toBool() && exit.isNull())
                 detail += " · Output closed";
             if (!grants["writer"].toObject()["owner"].isNull()
                 || !grants["size"].toObject()["owner"].isNull()) {
-                row->verified = false;
+                sample.verified = false;
                 detail += " · Terminal state changed";
             }
         }
         if (--row->pending == 0) {
             --checking;
-            row->programs.removeDuplicates();
-            row->setText(1, row->programs.isEmpty() ? "—" : row->programs.join(", "));
-            row->setText(2, !row->verified ? "Unavailable" : row->exited ? QString("%1 exited").arg(row->exited)
+            sample.programs.removeDuplicates();
+            sample.observed = QDateTime::currentDateTimeUtc().toString(Qt::ISODate);
+            const bool refilter = sample.programs != row->sample.programs && !query->text().isEmpty();
+            if (!sample.verified) ++failures;
+            // Publish all members of a split together. Never leave the old
+            // program name searchable after a failed or changed observation.
+            row->sample = std::move(sample);
+            const auto &cut = row->sample;
+            row->setText(1, cut.programs.isEmpty() ? "—" : cut.programs.join(", "));
+            row->setText(2, !cut.verified ? "Unavailable" : cut.exited ? QString("%1 exited").arg(cut.exited)
                 : QString("%1 pane%2").arg(row->panes.size()).arg(row->panes.size() == 1 ? "" : "s"));
-            if (row == selected())
-                describe();
-            else if (row->isHidden() && !query->text().isEmpty())
+            if (refilter) {
+                const auto place = TreePlace::capture(rows);
                 applyFilter(false);
-            else if (!checking && !selected())
-                describe();
-            if (!checking) restoreTop();
+                if (!selected()) rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+                const QScopedValueRollback guard(restoring, true);
+                place.restore(rows);
+            }
+            if (row == selected() || (!checking && !selected())) describe();
+            if (!checking) {
+                restoreTop();
+                const auto when = QDateTime::currentDateTimeUtc().toString("HH:mm:ss 'UTC'");
+                progress->setText("Program check finished · " + when +
+                    (failures ? QString(" · %1 tab(s) unavailable").arg(failures) : QString()));
+                refresh->setEnabled(std::any_of(byTask.cbegin(), byTask.cend(), [](const Parked *hold) {
+                    return hold->notice.isEmpty();
+                }));
+                if (refreshing) announce(progress, progress->text());
+            }
         }
         next();
     }
@@ -659,6 +728,8 @@ private:
             }
             if (!typed && !exact) {
                 if (row->terms.contains(term, Qt::CaseInsensitive)) return true;
+                for (const auto &name : row->sample.programs)
+                    if (name.contains(term, Qt::CaseInsensitive)) return true;
                 for (const auto &name : row->windowNames)
                     if (name.contains(term, Qt::CaseInsensitive)) return true;
             }
@@ -699,7 +770,7 @@ private:
 
     bool available(const Parked *row) const
     {
-        return editable && holdNotice.isEmpty() && row && row->notice.isEmpty() && !row->pending && row->verified;
+        return editable && holdNotice.isEmpty() && row && row->notice.isEmpty() && !row->pending && row->sample.verified;
     }
 
     QString destination() const
@@ -762,11 +833,14 @@ private:
         } else {
             text += "Hold " + row->tab["hold"].toObject()["operation"].toString() + '\n';
         }
-        text += row->panes.join('\n');
-        if (row->pending)
+        if (!row->sample.observed.isEmpty()) {
+            text += (row->pending ? "Previous check · " : "Program check · ") + row->sample.observed + '\n';
+            text += row->sample.panes.join('\n');
+        } else text += row->panes.join('\n');
+        if (row->pending && !offline)
             text += "\nChecking terminal identities…";
-        else if (!row->verified)
-            text += "\nCould not verify the entire tab. Refresh the desk and reopen Parked.";
+        else if (!row->sample.verified)
+            text += "\nCould not verify the entire tab. Refresh programs to check again.";
         preview->setPlainText(text);
     }
 
@@ -808,7 +882,10 @@ private:
     QLabel *questionState = new QLabel("Gents not checked · Separate from deadline review");
     QObject *questionRead = nullptr;
     bool sampled = false, offline = false;
-    int checking = 0;
+    QPushButton *refresh = new QPushButton("Refresh programs");
+    QLabel *progress = new QLabel;
+    int checking = 0, failures = 0;
+    bool refreshing = false;
     QList<Parked *> timed;
     const bool editable;
     QTimer *countdown = nullptr;
