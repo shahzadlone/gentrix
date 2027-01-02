@@ -27048,7 +27048,7 @@ private slots:
             QTest::keyClick(button, Qt::Key_Space);
             QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
             QTRY_COMPARE(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText(), facts);
-            QVERIFY(modal()->findChild<QPushButton *>("ownerSavedText")->isEnabled());
+            QVERIFY(modal()->findChild<QPushButton *>("checkRecoverySnapshots")->isEnabled());
             QVERIFY(modal()->findChild<QPushButton *>("inspectRecoveryFolder")->isEnabled());
             QTest::keyClick(modal(), Qt::Key_Escape);
             QTRY_COMPARE(modal(), list);
@@ -27080,7 +27080,7 @@ private slots:
         QVERIFY(recovery && recovery->isVisible());
         recovery->click();
         QCOMPARE(modal()->objectName(), "ownerRecovery");
-        QVERIFY(!modal()->findChild<QPushButton *>("ownerSavedText")->isEnabled());
+        QVERIFY(!modal()->findChild<QPushButton *>("checkRecoverySnapshots")->isEnabled());
         QVERIFY(!modal()->findChild<QPushButton *>("ownerCopyTask")->isEnabled());
         modal()->close();
         QTRY_COMPARE(modal(), search);
@@ -27092,7 +27092,7 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
         QTRY_VERIFY(modal()->findChild<QLabel *>("ownerStatus")->text().contains("Could not verify"));
         QVERIFY(modal()->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText().isEmpty());
-        for (const auto *name : {"linkedHistory", "ownerCopyTask", "ownerSavedText", "inspectRecoveryFolder"})
+        for (const auto *name : {"linkedHistory", "ownerCopyTask", "checkRecoverySnapshots", "checkRecoveryCopy", "inspectRecoveryFolder"})
             QVERIFY(!modal()->findChild<QPushButton *>(name)->isEnabled());
         modal()->close();
         QTRY_COMPARE(modal(), search);
@@ -27298,7 +27298,7 @@ private slots:
         QVERIFY(facts.contains("No exit observed") && facts.contains("Cause · Unknown") && !facts.contains("ready-to-interrupt"));
         if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-evidence.png", "PNG"));
         QApplication::clipboard()->setText("prior");
-        for (const auto name : {"ownerSavedText", "inspectRecoveryFolder", "linkedHistory", "ownerCopyTask"}) {
+        for (const auto name : {"checkRecoverySnapshots", "checkRecoveryCopy", "inspectRecoveryFolder", "linkedHistory", "ownerCopyTask"}) {
             coverConfirmation(card, card->findChild<QPushButton *>(name));
             QCOMPARE(modal(), card);
         }
@@ -27312,10 +27312,60 @@ private slots:
         QVERIFY(!modal()->findChild<QPushButton *>("gentsReadMessage")->isEnabled());
         modal()->close();
         QTRY_COMPARE(modal(), card);
-        card->findChild<QPushButton *>("ownerSavedText")->click();
-        QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
-        modal()->close();
+        auto *checks = card->findChild<QTabWidget *>("pastRecoveryChecks");
+        QVERIFY(checks->isHidden());
+        card->findChild<QPushButton *>("inspectRecoveryFolder")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
+        auto *check = modal()->findChild<QPushButton *>("checkFolderNow");
+        auto *report = modal()->findChild<QPushButton *>("showFolderEvidence");
+        QTRY_VERIFY(check->isVisible());
+        QVERIFY(report && !report->isEnabled() && !modal()->findChild<QPushButton *>("reviewFolderNow")->isVisible());
+        check->click();
+        QTRY_VERIFY(report->isEnabled());
+        coverConfirmation(modal(), report);
+        QVERIFY(checks->isHidden());
+        QTest::keyClick(report, Qt::Key_Space);
         QTRY_COMPARE(modal(), card);
+        auto *past = card->findChild<QPlainTextEdit *>("recoveryFolderObservation");
+        const auto observation = past->toPlainText();
+        QVERIFY(past->isReadOnly() && past->isVisible() && observation.contains(task) && observation.contains("Checked: "));
+        QVERIFY(observation.contains("original location") && observation.contains("Different directory at the saved path"));
+        QCOMPARE(evidence->toPlainText(), facts);
+        auto *local = card->findChild<QLabel *>("recoverySnapshotStatus");
+        auto *external = card->findChild<QLabel *>("recoveryCopyStatus");
+        QVERIFY(local->text().contains("No snapshot selected") && external->text().contains("Not checked"));
+        card->findChild<QPushButton *>("checkRecoverySnapshots")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "savedOutput");
+        const auto saved = qEnvironmentVariable("GENTRIX_TEST_DIRECT");
+        if (saved.isEmpty()) modal()->close();
+        else {
+            auto *show = modal()->findChild<QPushButton *>("showSnapshotEvidence");
+            QTRY_VERIFY(show && show->isEnabled());
+            QTest::keyClick(show, Qt::Key_Space);
+            QTRY_COMPARE(modal(), card);
+            const auto selected = local->text();
+            QVERIFY(selected.startsWith("Saved text checked ") && selected.contains(saved) && selected.contains(task));
+            QVERIFY(!selected.contains("ready-to-interrupt") && external->text().contains("Not checked"));
+            card->findChild<QPushButton *>("checkRecoveryCopy")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "verifySnapshotCopy");
+            QVERIFY(!modal()->findChild<QPushButton *>("restoreCopy"));
+            auto *path = modal()->findChild<QLineEdit *>("copyFile");
+            path->setText(QDir::home().filePath("gentrix-saved-text.json"));
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY(external->text().contains("Readable copy · Saved "));
+            QVERIFY(!external->text().contains(path->text()) && !external->text().contains("ready-to-interrupt"));
+            QVERIFY(!modal()->findChild<QPlainTextEdit *>("snapshotScreen"));
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), card);
+            QCOMPARE(local->text(), selected);
+            if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".owner-checks.png", "PNG"));
+        }
+        QTRY_COMPARE(modal(), card);
+        QCOMPARE(past->toPlainText(), observation);
+        QCOMPARE(evidence->toPlainText(), facts);
+        card->findChild<QPushButton *>("clearFolderEvidence")->click();
+        QVERIFY(checks->isHidden() && past->toPlainText().isEmpty());
+        QCOMPARE(QApplication::clipboard()->text(), "task:" + task);
         card->close();
         QTRY_VERIFY(!modal());
         inspectHealth(desk.get(), location["target"].toObject()["instance"].toObject());

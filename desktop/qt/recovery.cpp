@@ -101,6 +101,90 @@ static bool sameLossPlacement(const QJsonObject &layout, const Ticket &ticket)
     return false;
 }
 
+// Each observation belongs to this card. A fresh process check never reopens
+// a file, folder, snapshot or conversation, nor clears an earlier observation.
+static auto addPastChecks(QVBoxLayout *box, QPlainTextEdit *details, ButtonActivation &activation)
+{
+    auto *checks = new QTabWidget;
+    checks->setObjectName("pastRecoveryChecks");
+    checks->setAccessibleName("Past checks on this card only");
+    checks->setTabBarAutoHide(true);
+    checks->hide();
+    box->addWidget(checks, 1);
+    QObject::connect(checks, &QTabWidget::currentChanged, &activation, &ButtonActivation::cancel);
+    return [details, checks, &activation](const QString &kind) {
+        auto *page = new QWidget(checks);
+        page->hide();
+        auto *line = new QHBoxLayout(page);
+        auto *past = new QPlainTextEdit;
+        past->setObjectName("recovery" + kind + "Observation");
+        past->setAccessibleName("Past " + kind.toLower() + " check, independent of process evidence");
+        past->setReadOnly(true);
+        past->setTabChangesFocus(true);
+        past->setMinimumHeight(5 * past->fontMetrics().lineSpacing() + 30);
+        past->hide();
+        auto *clear = new QPushButton("Clear " + kind.toLower() + " check");
+        clear->setObjectName("clear" + kind + "Evidence");
+        clear->setAutoDefault(false);
+        clear->hide();
+        line->addWidget(past, 1);
+        line->addWidget(clear);
+        page->setFocusProxy(past);
+        activation.bind(clear, [details, checks, page, past, clear] {
+            past->clear();
+            past->hide();
+            clear->hide();
+            checks->removeTab(checks->indexOf(page));
+            if (checks->count()) checks->currentWidget()->setFocus();
+            else {
+                checks->hide();
+                details->setFocus();
+            }
+        });
+        return [checks, page, kind, past, clear](const QString &result) {
+            past->setPlainText(result);
+            if (checks->indexOf(page) < 0) checks->addTab(page, kind);
+            checks->setCurrentWidget(page);
+            past->show();
+            clear->show();
+            checks->show();
+            past->setFocus();
+        };
+    };
+}
+
+static QWidget *textChecks(QDialog *card, ButtonActivation &activation, const QString &task,
+                           const QJsonObject &target, const OutputAnchor &anchor = {})
+{
+    auto *group = new QWidget(card);
+    auto *box = new QVBoxLayout(group);
+    box->setContentsMargins(0, 0, 0, 0);
+    auto observation = [&](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
+        auto *line = new QHBoxLayout;
+        auto *last = new QLabel(initial);
+        last->setObjectName(name);
+        last->setTextFormat(Qt::PlainText);
+        last->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
+        last->setWordWrap(true);
+        line->addWidget(last, 1);
+        button->setAutoDefault(false);
+        line->addWidget(button);
+        box->addLayout(line);
+        activation.bind(button, [card, last, task, target, anchor, inspect] {
+            inspect(card, task, target, anchor, [last](const QString &result) { last->setText(result); });
+        });
+    };
+    auto *local = new QPushButton("Saved text…");
+    local->setObjectName("checkRecoverySnapshots");
+    local->setToolTip("Check this run’s saved and restored snapshots. The login keyring may ask for access.");
+    observation("recoverySnapshotStatus", "Saved text · No snapshot selected for this card.", local, inspectSavedOutput);
+    auto *check = new QPushButton("Check text copy…");
+    check->setObjectName("checkRecoveryCopy");
+    check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
+    observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy);
+    return group;
+}
+
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
 {
     if (ticket.task.isEmpty() || (!program.isEmpty() && (ticket.target != program["target"] || !program["ownerLoss"].isObject()))) return;
@@ -108,7 +192,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     dialog->setObjectName("ownerRecovery");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Terminal owner unavailable · Local · Read only");
-    dialog->resize(690, 415);
+    dialog->resize(745, 560);
     auto *box = new QVBoxLayout(dialog);
     auto *summary = new QLabel("Checking the original task, tab and terminal owner…");
     summary->setObjectName("ownerStatus");
@@ -120,43 +204,43 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     details->setObjectName("ownerEvidence");
     details->setAccessibleName("Last verified terminal evidence");
     const auto instance = ticket.target["instance"].toObject();
-    box->addWidget(details);
-    auto *buttons = new QHBoxLayout;
-    auto *output = new QPushButton("Saved text…");
-    output->setObjectName("ownerSavedText");
-    output->setToolTip("Read separately saved text for this exact run. The keyring may prompt for access.");
-    auto *copy = new QPushButton("Copy task reference");
-    copy->setObjectName("ownerCopyTask");
+    box->addWidget(details, 1);
     auto *activation = new ButtonActivation(dialog);
     activation->setParent(dialog);
+    const auto pastCheck = addPastChecks(box, details, *activation);
+    auto *output = textChecks(dialog, *activation, ticket.task, ticket.target);
+    box->addWidget(output);
+    auto *buttons = new QHBoxLayout;
+    auto *copy = new QPushButton("Copy task reference");
+    copy->setObjectName("ownerCopyTask");
     auto *close = new QPushButton("Close");
     auto *history = new QPushButton("Linked history…");
     history->setObjectName("linkedHistory");
-    for (auto *button : {output, history, copy, close}) button->setAutoDefault(false);
-    buttons->addWidget(output);
+    for (auto *button : {history, copy, close}) button->setAutoDefault(false);
     buttons->addWidget(history);
     auto *folder = new QPushButton("Recovery folder…");
     folder->setObjectName("inspectRecoveryFolder");
     folder->setAutoDefault(false);
     buttons->addWidget(folder);
-    activation->bind(folder, [dialog, instance, ticket] {
-        inspectRecoveryFolder(dialog, instance, ticket);
+    activation->bind(folder, [dialog, instance, ticket, report = pastCheck("Folder")] {
+        inspectRecoveryFolder(dialog, instance, ticket, {}, report);
     });
-    activation->bind(history, [dialog, instance, ticket] {
-        inspectGentsLink(dialog, instance, ticket.task, ticket.target);
+    activation->bind(history, [dialog, instance, ticket, report = pastCheck("Request")] {
+        inspectGentsLink(dialog, instance, ticket.task, ticket.target, report);
     });
     buttons->addWidget(copy);
     buttons->addStretch();
     buttons->addWidget(close);
     box->addLayout(buttons);
-    activation->bind(output, [dialog, ticket] {
-        inspectSavedOutput(dialog, ticket.task, ticket.target);
-    });
     activation->bind(copy, [task = ticket.task] {
         QApplication::clipboard()->setText("task:" + task);
     });
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
-    const auto display = [summary, details, ticket, instance, output, history, folder, copy](const QJsonObject &record) {
+    const auto enableChecks = [output, history, folder, copy](bool enabled) {
+        output->setEnabled(enabled);
+        for (auto *button : {history, folder, copy}) button->setEnabled(enabled);
+    };
+    const auto display = [summary, details, ticket, instance, enableChecks](const QJsonObject &record) {
         const auto code = record["exit"].toInteger();
         const auto leader = record["exit"].isNull() ? QString("Unknown · No exit observed") :
                             code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
@@ -166,12 +250,13 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
             "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
             "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
             "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
-            "\n\nFiles and conversation history have not been checked. Verify pending operations and external effects before repeating work.");
-        for (auto *button : {output, history, folder, copy}) button->setEnabled(true);
+            "\n\nCheck the recovery folder and linked request separately. Backup freshness is unknown. "
+            "Verify pending operations and external effects before repeating work.");
+        enableChecks(true);
     };
     if (!program.isEmpty()) display(program);
     else {
-        for (auto *button : {output, history, folder, copy}) button->setEnabled(false);
+        enableChecks(false);
         fetch(dialog, {"tabs", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
               [dialog, ticket, summary, display](const QJsonObject &data) {
             if (!dialog->isVisible()) return;
@@ -717,79 +802,8 @@ public:
         details->setReadOnly(true);
         details->setTabChangesFocus(true);
         box->addWidget(details, 1);
-        auto *checks = new QTabWidget;
-        checks->setObjectName("pastRecoveryChecks");
-        checks->setAccessibleName("Past checks on this card only");
-        checks->setTabBarAutoHide(true);
-        checks->hide();
-        box->addWidget(checks, 1);
-        connect(checks, &QTabWidget::currentChanged, this, [this] { activation.cancel(); });
-        // Each independent observation keeps its own time and selection.
-        // Rechecking the checkpoint never reopens a file, path or issuer.
-        auto pastCheck = [this, checks](const QString &kind) {
-            auto *page = new QWidget(checks);
-            page->hide();
-            auto *line = new QHBoxLayout(page);
-            auto *past = new QPlainTextEdit;
-            past->setObjectName("recovery" + kind + "Observation");
-            past->setAccessibleName("Past " + kind.toLower() + " check, independent of launch evidence");
-            past->setReadOnly(true);
-            past->setTabChangesFocus(true);
-            past->setMinimumHeight(5 * past->fontMetrics().lineSpacing() + 30);
-            past->hide();
-            auto *clear = new QPushButton("Clear " + kind.toLower() + " check");
-            clear->setObjectName("clear" + kind + "Evidence");
-            clear->setAutoDefault(false);
-            clear->hide();
-            line->addWidget(past, 1);
-            line->addWidget(clear);
-            page->setFocusProxy(past);
-            activation.bind(clear, [this, checks, page, past, clear] {
-                past->clear();
-                past->hide();
-                clear->hide();
-                checks->removeTab(checks->indexOf(page));
-                if (checks->count()) checks->currentWidget()->setFocus();
-                else {
-                    checks->hide();
-                    details->setFocus();
-                }
-            });
-            return [checks, page, kind, past, clear](const QString &result) {
-                past->setPlainText(result);
-                if (checks->indexOf(page) < 0) checks->addTab(page, kind);
-                checks->setCurrentWidget(page);
-                past->show();
-                clear->show();
-                checks->show();
-                past->setFocus();
-            };
-        };
-        const auto anchor = item.position(checkpoint["recoveryFocus"].toObject());
-        auto observation = [this, box, anchor](const QString &name, const QString &initial, QPushButton *button, auto inspect) {
-            auto *line = new QHBoxLayout;
-            auto *last = new QLabel(initial);
-            last->setObjectName(name);
-            last->setTextFormat(Qt::PlainText);
-            last->setTextInteractionFlags(Qt::TextSelectableByKeyboard | Qt::TextSelectableByMouse);
-            last->setWordWrap(true);
-            line->addWidget(last, 1);
-            button->setAutoDefault(false);
-            line->addWidget(button);
-            box->addLayout(line);
-            activation.bind(button, [this, last, anchor, inspect] {
-                inspect(this, key["task"].toString(), key["target"].toObject(), anchor,
-                        [last](const QString &result) { last->setText(result); });
-            });
-        };
-        auto *local = new QPushButton("Saved text…");
-        local->setObjectName("checkRecoverySnapshots");
-        local->setToolTip("Check this run’s saved and restored snapshots. The login keyring may ask for access.");
-        observation("recoverySnapshotStatus", "Saved text · No snapshot selected for this card.", local, inspectSavedOutput);
-        auto *check = new QPushButton("Check text copy…");
-        check->setObjectName("checkRecoveryCopy");
-        check->setToolTip("Check one encrypted copy for this exact run with the original keyring. No text opened or restored.");
-        observation("recoveryCopyStatus", "Separate text copy · Not checked in this window.", check, checkSavedCopy);
+        const auto pastCheck = addPastChecks(box, details, activation);
+        box->addWidget(textChecks(this, activation, item.task, item.target, item.position(checkpoint["recoveryFocus"].toObject())));
         auto *lookups = new QHBoxLayout;
         lookupNote->setTextFormat(Qt::PlainText);
         lookupNote->setWordWrap(true);

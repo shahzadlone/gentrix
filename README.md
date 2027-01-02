@@ -746,6 +746,8 @@ In **Search** or **All tabs**, choose **Refresh** or press F5 in the query or re
 
 **Owner unavailable** means the desk lost the original terminal connection. The pane stays listed with its tab state but cannot be visited live. In **Search**, **All tabs**, **Projects** or **Resource overview**, choose **Recovery details…** to check the last observed exit and output state without leaving the list. If the original run or tab placement can’t be verified, refresh the list. If the owner disappears after preview, a jump shows **Recovery details** instead of switching to that pane.
 
+On the same card, use **Recovery folder… → Check now** or **Linked history… → Check request**, then **Show on card**. Each dated check stays separate from the terminal’s last known state. **Saved text… → Show on card** adds snapshot details without opening the text. **Check text copy…** checks a separate encrypted file for that exact run. None of these checks restores files, resumes a conversation or restarts the job. Close the card to forget the checks.
+
 In `browse`, `lost` keeps the address available with `i`. With `task.search_losses`, `gentrix search` includes `ownerUnavailable: true` on affected rows. Absence of this flag is not a reachability check.
 
 Choose **Processes**, select a space and tab state, then choose **Read processes**. Only open or parked tasks in that scope are checked. Moving through the list of search types doesn’t read jobs. Text filters the observed names and PIDs without another read. Switching type, space or state discards the sample, as does refreshing the desk. **Refresh processes** checks the same scope again. The preview distinguishes a matching background job from the foreground group. Jump opens the task, not the PID.

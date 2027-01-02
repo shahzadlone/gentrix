@@ -922,20 +922,49 @@ x = bytearray(40 * 1024 * 1024)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_original_pane_keeps_recovery_and_neighbor_draft(self):
-        pane = self.launch('--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
+        self.owner_card(False)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE') and os.environ.get('GENTRIX_TEST_KEYRING'),
+                         'requires native Qt test binary and an isolated test keyring')
+    def test_lost_owner_card_keeps_only_checked_snapshot_metadata_separate_from_folder_identity(self):
+        self.owner_card(True)
+
+    def owner_card(self, protected):
+        folder = self.root / 'original location'
+        folder.mkdir()
+        pane = self.launch('--cwd', folder, '--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
         neighbor = self.cli('split', pane, 'right', '1', '--', '/usr/bin/python3', '-c',
                             'print(input()[::-1], flush=True); input()')
         address = json.loads(self.cli('address', pane))
         owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
         other = self.status(neighbor)
+        target = address['target']
+        scope = ('task:' + address['task'], '--target', json.dumps(target))
+        guard = ('--instance', target['instance']['boot'], target['instance']['keeper'])
+        link = json.loads(self.cli('recovery-folder', 'review', *scope, *guard))
+        self.cli('recovery-folder', 'save', link['review'], *guard, data=json.dumps(link['request']).encode())
+        if protected:
+            from archive import isolated_keyring
+            isolated_keyring(self)
+            self.cli('wait-output', pane, '3', '--screen', 'ready-to-interrupt')
+            plan = json.loads(self.cli('archive', 'review', *scope))
+            saved = json.loads(self.cli('archive', 'save', *scope, data=plan['review'].encode()))['id']
+            plan = json.loads(self.cli('archive', 'export', 'review', saved, self.root))
+            self.cli('archive', 'export', 'save', saved, self.root, data=plan['review'].encode())
+            self.env['GENTRIX_TEST_DIRECT'] = saved
         env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
         ui = sp.Popen([BIN / 'gentrix-qt-test', '--owner-loss', json.dumps(address), neighbor],
                       cwd=self.root, env=env, stdout=sp.PIPE)
         self.addCleanup(stop, ui)
         until(ui.stdout.fileno(), b'owner-visible')
+        folder.rename(self.root / 'moved')
+        folder.mkdir()
         self.kill_unit('owner', address['target'], [owner])
         output = ui.communicate(timeout=20)[0]
         self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(list(folder.iterdir()), [])
+        if protected:
+            self.assertEqual([e['id'] for e in json.loads(self.cli('archive', 'list'))['entries']], [saved])
         survivor, = json.loads(self.cli('list'))['partial_inventory']['live']
         self.assertEqual((other['pid'], other['target']), (survivor['pid'], survivor['target']))
 

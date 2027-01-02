@@ -65,27 +65,32 @@ class WithoutService(ArchiveDesk):
         self.assertFalse(list(self.area.iterdir()))
 
 
+def isolated_keyring(desk):
+    desk.assertTrue(Path(KEYRING).is_absolute())
+    env = dict(desk.env, XDG_DATA_HOME=str(desk.root / 'data'), GSETTINGS_BACKEND='memory')
+    env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+    if libs := os.environ.get('GENTRIX_TEST_KEYRING_LIBS'):
+        env['LD_LIBRARY_PATH'] = libs
+    # Never borrow the caller's session, keyring or autolaunch address.
+    bus = sp.Popen(['dbus-daemon', '--session', '--nofork', '--print-address=1',
+                    '--address=unix:path=' + str(desk.root / 'bus')], env=env, cwd=desk.root,
+                   stdin=sp.DEVNULL, stdout=sp.PIPE)
+    desk.addCleanup(stop, bus)
+    address = bus.stdout.readline().decode().strip()
+    desk.assertTrue(address.startswith('unix:path=' + str(desk.root / 'bus')))
+    env['DBUS_SESSION_BUS_ADDRESS'] = desk.env['DBUS_SESSION_BUS_ADDRESS'] = address
+    for mode in ('--unlock', '--start'):
+        sp.run([KEYRING, mode, '--components=secrets'], input=os.urandom(16).hex().encode() if mode == '--unlock' else b'',
+               env=env, cwd=desk.root, timeout=5, stdout=sp.DEVNULL, check=True)
+    sp.run(['gdbus', 'wait', '--session', '--timeout', '4', 'org.freedesktop.secrets'],
+           env=env, cwd=desk.root, timeout=5, check=True)
+
+
 @unittest.skipUnless(KEYRING, 'set GENTRIX_TEST_KEYRING to an absolute gnome-keyring-daemon executable')
 class Protected(ArchiveDesk):
     def setUp(self):
         super().setUp()
-        self.assertTrue(Path(KEYRING).is_absolute())
-        env = dict(self.env, XDG_DATA_HOME=str(self.root / 'data'), GSETTINGS_BACKEND='memory')
-        if libs := os.environ.get('GENTRIX_TEST_KEYRING_LIBS'):
-            env['LD_LIBRARY_PATH'] = libs
-        # Never borrow the caller's session, keyring or autolaunch address.
-        bus = sp.Popen(['dbus-daemon', '--session', '--nofork', '--print-address=1',
-                        '--address=unix:path=' + str(self.root / 'bus')], env=env, cwd=self.root,
-                       stdin=sp.DEVNULL, stdout=sp.PIPE)
-        self.addCleanup(stop, bus)
-        address = bus.stdout.readline().decode().strip()
-        self.assertTrue(address.startswith('unix:path=' + str(self.root / 'bus')))
-        env['DBUS_SESSION_BUS_ADDRESS'] = self.env['DBUS_SESSION_BUS_ADDRESS'] = address
-        for mode in ('--unlock', '--start'):
-            sp.run([KEYRING, mode, '--components=secrets'], input=os.urandom(16).hex().encode() if mode == '--unlock' else b'',
-                   env=env, cwd=self.root, timeout=5, stdout=sp.DEVNULL, check=True)
-        sp.run(['gdbus', 'wait', '--session', '--timeout', '4', 'org.freedesktop.secrets'],
-               env=env, cwd=self.root, timeout=5, check=True)
+        isolated_keyring(self)
 
     def files(self):
         return {path.name: path.read_bytes() for path in self.area.iterdir()}
