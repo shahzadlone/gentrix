@@ -4242,18 +4242,18 @@ private:
                 }
             }
         }
-        // Owner loss does not change the layout revision. A jump reviewed
-        // before the loss must not move focus away from a surviving writer.
-        if ((route.direction == Direction::Jump || route.direction == Direction::Pane || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
+        // An owner can disappear without a layout revision. Keep positions
+        // stable, but visit evidence instead of seating the disconnected pane.
+        QJsonObject loss;
+        if (unavailable.isEmpty() && !ticket.tab.isEmpty()) {
             for (const auto &value : snapshot["unavailable"].toArray()) {
                 const auto program = value.toObject();
                 if (program["target"] != ticket.target) continue;
-                present(snapshot, {}, {}, false);
-                inspectOwnerLoss(search->window(), ticket, program);
-                return;
+                loss = program;
+                break;
             }
         }
-        if (route.direction == Direction::Pane) {
+        if (route.direction == Direction::Pane && loss.isEmpty()) {
             // Keep projection, reading positions and Back/Forward intact.
             present(snapshot, {}, {}, false);
             if (!unavailable.isEmpty() || found != ticket || !currentTarget(ticket.space, route.from.ticket) ||
@@ -4283,13 +4283,14 @@ private:
             past.removeLast();
         if (route.direction == Direction::Forward)
             future.removeLast();
-        if (!unavailable.isEmpty()) {
+        if (!unavailable.isEmpty() || !loss.isEmpty()) {
             present(snapshot, {}, {}, false);
             if (ticket.tab.isEmpty()) {
                 notice->setText(unavailable);
                 notice->show();
             } else {
-                showEvidence(search->window(), ticket, unavailable, route.to.reading.held);
+                if (!loss.isEmpty()) inspectOwnerLoss(search->window(), found, loss);
+                else showEvidence(search->window(), ticket, unavailable, route.to.reading.held);
                 if (route.direction == Direction::Recent)
                     recent.removeIf([&](const Visit &point) { return point.ticket == ticket; });
                 last->setEnabled(previousTask());

@@ -26376,6 +26376,69 @@ private slots:
         }
     }
 
+    void interruptedHistory()
+    {
+        const auto location = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto target = location["target"].toObject();
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *last = desk->findChild<QPushButton *>("lastTask");
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        // Visit the same managed task on either side of the current visit.
+        for (int i = 0; i < 2; ++i) {
+            QTest::keyClick(origin, Qt::Key_J, Qt::AltModifier);
+            QTRY_VERIFY(desk->findChild<QWidget *>(target["pane"].toString()));
+            auto *peer = desk->findChild<QWidget *>(target["pane"].toString())->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(peer->hasFocus() && back->isEnabled());
+            if (i == 0) QTest::keyClick(peer, Qt::Key_1, Qt::AltModifier);
+            else back->click();
+            QTRY_VERIFY(origin->hasFocus() && last->isEnabled());
+        }
+        QVERIFY(back->isEnabled() && forward->isEnabled());
+        puts("jump-reviewed");
+        fflush(stdout);
+        QTRY_VERIFY(QFile::exists("loss-observed"));
+        const auto evidence = [&] {
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *dialog = QApplication::activeModalWidget();
+            QCOMPARE(dialog->objectName(), "ownerRecovery");
+            const auto facts = dialog->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText();
+            QVERIFY(facts.contains(location["task"].toString()) && facts.contains(target["run"].toString()));
+            QVERIFY(!facts.contains(panes[3]));
+            QVERIFY(origin->isVisible());
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".owner-return.png", "PNG"));
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus());
+        };
+        for (const auto key : {Qt::Key_J, Qt::Key_2}) {
+            QTest::keyClick(origin, key, Qt::AltModifier);
+            evidence();
+            QVERIFY(last->isEnabled() && back->isEnabled() && forward->isEnabled());
+        }
+        last->click();
+        evidence();
+        QVERIFY(!last->isEnabled() && back->isEnabled() && forward->isEnabled());
+        back->click();
+        evidence();
+        QVERIFY(forward->isEnabled());
+        forward->click();
+        evidence();
+        QVERIFY(!forward->isEnabled());
+        QTest::keyClicks(origin, "-intact");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-intact"));
+    }
+
     void interruptedJump()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -38370,6 +38433,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "groupedRecovery"});
     if (test.panes.size() == 2 && test.panes.first() == "--health-loss")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedHealth"});
+    if (test.panes.size() == 4 && test.panes.first() == "--owner-history")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedHistory"});
     if (test.panes.size() == 4 && test.panes.first() == "--owner-jump")
         return QTest::qExec(&test, QStringList{app.applicationName(), "interruptedJump"});
     if (test.panes.size() == 3 && test.panes.first() == "--owner-loss")

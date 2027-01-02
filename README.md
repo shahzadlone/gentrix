@@ -846,6 +846,8 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 **Last task** (leader then `T`, action `task.last`) toggles between the two most recent tasks in this window. After a jump, it brings back that task’s own Search and Projects filters, split zoom and saved reading position, just like **Back** and **Forward**. A preview doesn’t count as a visit. Returning to a parked, ended or removed pane opens its read-only output when available, never a new run. **Activity → Retained output** reaches the same view. Page through earlier rows or return to **Screen**. A gap means older output was discarded or could not be verified at the original frame.
 
+If the terminal owner of an open task was lost, **Back**, **Forward** and **Last task** show that task’s read-only recovery details and leave your current pane in place. The return point is used, not replaced with a visit to another pane. Task positions and **Next open task** or **Previous open task** still count the interrupted task. Choosing it shows the same evidence without changing your history.
+
 If you hold **Back**, **Forward** or **Last task** and the destination changes, release and press again. Folding the sidebar, opening a dialog or switching windows also cancels the press. Keyboard shortcuts still work with the sidebar folded.
 
 If a jump is still checking its destination, you can keep typing, open **Search** or **All tabs**, or switch windows. This cancels the pending visit without consuming a return point. It does not cancel a confirmed Park, Recover or move.

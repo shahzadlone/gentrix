@@ -816,6 +816,16 @@ x = bytearray(40 * 1024 * 1024)
 
     @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
     def test_search_projection_and_project_jump_do_not_replace_a_lost_owner(self):
+        self.interrupted_visit('--owner-jump')
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_QT_CAPTURE'), 'requires native Qt test binary')
+    def test_lost_owner_return_points_and_task_positions_show_evidence_without_switching(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[bindings]\n"alt+j"="task.next"\n"alt+1"="task.1"\n"alt+2"="task.2"\n')
+        self.interrupted_visit('--owner-history')
+
+    def interrupted_visit(self, mode):
         origin = self.cli('open', '--', '/bin/cat')
         space = self.cli('space-new', 'Other')
         pane = self.launch('--space', space, '--purpose', 'Twin', '--', '/bin/cat')
@@ -824,7 +834,7 @@ x = bytearray(40 * 1024 * 1024)
         owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
         before = json.loads(self.cli('tabs'))['layout']
         env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_QT_CAPTURE=str(Path(os.environ['GENTRIX_QT_CAPTURE']).resolve()))
-        ui = sp.Popen([BIN / 'gentrix-qt-test', '--owner-jump', origin, json.dumps(address), live['task']],
+        ui = sp.Popen([BIN / 'gentrix-qt-test', mode, origin, json.dumps(address), live['task']],
                       cwd=self.root, env=env, stdout=sp.PIPE)
         self.addCleanup(stop, ui)
         until(ui.stdout.fileno(), b'jump-reviewed')
