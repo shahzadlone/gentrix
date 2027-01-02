@@ -54,7 +54,7 @@ Members members(const QJsonObject &tab)
 class MoveDialog final : public QDialog {
 public:
     MoveDialog(QWidget *parent, const QJsonObject &layout, const QString &sourceId, const QString &moving,
-               const QString &initial, const QHash<QString, QString> &tabs, PreviewMap diagram,
+               const QString &initial, const QList<TransferTab> &tabs, PreviewMap diagram,
                std::function<void(PaneTransfer)> apply, const SplitPlan &split)
         : QDialog(parent), layout(layout), source(findTab(layout, sourceId)), pane(moving), diagram(std::move(diagram)), split(split)
     {
@@ -95,10 +95,9 @@ public:
             destination->addItem("New tab in this space", QString());
         destination->setMinimumContentsLength(24);
         destination->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
-        for (const auto &tab : transferPeers(layout, sourceId, tabs)) {
-            const auto id = tab["id"].toString();
-            if (!staged || id == initial)
-                destination->addItem(tabs.value(id), id);
+        for (const auto &tab : tabs) {
+            if (!staged || tab.id == initial)
+                destination->addItem(tab.label, tab.id);
         }
         destination->setEnabled(!staged);
         if (!initial.isEmpty())
@@ -323,28 +322,8 @@ bool PaneTransfer::matches(const QJsonObject &layout) const
            findTab(layout, source) == after["source"].toObject() && findTab(layout, dest["id"].toString()) == dest;
 }
 
-QList<QJsonObject> transferPeers(const QJsonObject &layout, const QString &id, const QHash<QString, QString> &names)
-{
-    const auto fixed = findTab(layout, id);
-    QHash<QString, QString> projects;
-    for (const auto &value : layout["tasks"].toArray()) {
-        const auto task = value.toObject();
-        projects.insert(task["run"].toString(), task["project"].toString());
-    }
-    const auto project = projects.value(fixed["root"].toObject()["run"].toString());
-    QList<QJsonObject> peers;
-    for (const auto &value : layout["tabs"].toArray()) {
-        const auto tab = value.toObject();
-        const auto other = tab["id"].toString();
-        if (other != id && names.contains(other) && tab["space"] == fixed["space"] &&
-            projects.value(tab["root"].toObject()["run"].toString()) == project)
-            peers.append(tab);
-    }
-    return peers;
-}
-
 QDialog *reviewPaneTransfer(QWidget *parent, const QJsonObject &layout, const QString &source, const QString &pane,
-                            const QString &destination, const QHash<QString, QString> &tabs, PreviewMap diagram,
+                            const QString &destination, const QList<TransferTab> &tabs, PreviewMap diagram,
                             std::function<void(PaneTransfer)> apply, const SplitPlan &split)
 {
     return new MoveDialog(parent, layout, source, pane, destination, tabs, std::move(diagram), std::move(apply), split);

@@ -182,14 +182,18 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {pane + " · Destination tab pending", {"pane.transfer"}, "transferred for each tab under one operation. The same job continues.",
                 "Reposition with a new review. A retired tab ID cannot be reused.", "pane.transfer"};
     if (id.startsWith("split.")) {
+        const bool window = id == "split.window";
+        const auto edge = window ? QString("Float here · Check the shared dock side in Split") : "Incoming side: " + splitSide(id);
+        const auto anchor = "Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project) + "\n" + edge;
+        if (!scope.hostAllowed)
+            return {anchor, {"pane.transfer"}, "transferred for both tabs after review. No new shell. Choose the source in Open here → Existing tab.",
+                    "Moving back needs another review; retired tabs cannot be restored."};
         QStringList choices{"pane.transfer", "pane.split"};
         if (scope.project.isEmpty())
             choices << "shell.split_directory" << "shell.managed" << "run.managed";
         else
             choices << "project.open";
-        const bool window = id == "split.window";
-        const auto edge = window ? QString("Float here · Check the shared dock side in Split") : "Incoming side: " + splitSide(id);
-        return {"Anchor: " + pane + (scope.project.isEmpty() ? QString() : " · Project " + scope.project) + "\n" + edge, choices,
+        return {anchor, choices,
                 "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
                 launch + " Moving back needs another review; retired tabs cannot be restored.", window ? "" : "pane.split"};
     }

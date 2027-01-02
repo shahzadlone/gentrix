@@ -404,7 +404,7 @@ private slots:
 
     void splitExisting()
     {
-        const bool stay = panes.size() == 6;
+        const bool stay = panes[5] == "stay", restricted = panes[6] != "host";
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
         const QSize wide(1580, 940);
@@ -426,6 +426,33 @@ private slots:
         auto *place = desk->findChild<QPushButton *>("splitPane");
         auto *pin = all.at(2)->findChild<QAction *>("pinTab");
         pin->trigger();
+        if (restricted) {
+            QVERIFY(place->isEnabled() && !desk->findChild<QPushButton *>("newTab")->isEnabled());
+            const auto modal = [] { return QApplication::activeModalWidget(); };
+            desk->findChild<QPushButton *>("searchTasks")->click();
+            QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            auto *palette = modal();
+            auto *query = palette->findChild<QLineEdit *>("paletteQuery");
+            query->setText("Split left");
+            QVERIFY(palette->findChild<QPushButton *>("paletteOpen")->isEnabled());
+            QTest::keyClick(query, Qt::Key_F1);
+            QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+            auto *details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+            QTRY_VERIFY(details->toPlainText().contains("pane.transfer"));
+            QVERIFY(details->toPlainText().contains("Incoming side: left"));
+            QVERIFY(!details->toPlainText().contains("pane.split") && !details->toPlainText().contains("shell.managed"));
+            QVERIFY(!modal()->findChild<QPushButton *>("explainCopy")->isEnabled());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), palette);
+            QTest::keyClick(query, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "splitPlacement");
+            QVERIFY(!modal()->findChild<QPushButton *>("splitOpen")->isEnabled());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        }
         source->click();
         QTRY_VERIFY(remote->testAttribute(Qt::WA_InputMethodEnabled));
         remote->setFocus();
@@ -446,17 +473,34 @@ private slots:
             QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         };
         const auto stage = [&] {
-            QTest::keyClick(terminal, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
+            // A rejected startup file supplies no terminal shortcuts.
+            if (panes[6] == "rejected")
+                place->click();
+            else
+                QTest::keyClick(terminal, Qt::Key_Left, Qt::AltModifier | Qt::ShiftModifier);
             auto *dialog = QApplication::activeModalWidget();
             QVERIFY(dialog && dialog->objectName() == "splitPlacement");
+            if (panes[6] == "rejected") dialog->findChild<QToolButton *>("left")->click();
             auto *content = dialog->findChild<QPushButton *>("splitContent");
             QVERIFY(content && content->isEnabled());
+            if (restricted) {
+                QVERIFY(!dialog->findChild<QPushButton *>("splitOpen")->isEnabled());
+                QVERIFY(!dialog->findChild<QPushButton *>("copyLayoutPreview")->isVisible());
+                QVERIFY(dialog->findChild<QLabel *>("splitChoice")->text().contains("Existing tab"));
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".move-only-split.png", "PNG"));
+            }
             QTest::keyClick(content, Qt::Key_Space);
             auto *picker = QApplication::activeModalWidget();
             QVERIFY(picker && picker->objectName() == "toolPicker");
             auto *query = picker->findChild<QLineEdit *>("toolQuery");
             auto *rows = picker->findChild<QTreeWidget *>("toolRows");
             QTRY_VERIFY(query->hasFocus());
+            if (restricted) {
+                query->setText("plain shell");
+                QVERIFY(!picker->findChild<QPushButton *>("toolOpen")->isEnabled());
+                query->setText("choose folder");
+                QVERIFY(!picker->findChild<QPushButton *>("toolOpen")->isEnabled());
+            }
             query->setText("existing");
             auto *peers = rows->findItems("Existing tab", Qt::MatchStartsWith).value(0);
             QVERIFY(peers && !peers->isHidden());
@@ -483,8 +527,10 @@ private slots:
             // with the same target ID and a covered parent dialog.
             query->setText("e");
             const auto full = picker->size();
+            const int minimum = rows->minimumHeight(), maximum = rows->maximumHeight();
             picker->resize(full.width(), 270);
             rows->setCurrentItem(second);
+            oneVisibleRow(rows);
             QTRY_VERIFY(rows->verticalScrollBar()->maximum() > 0);
             rows->scrollToTop();
             QVERIFY(!rows->viewport()->rect().contains(rows->visualItemRect(second).center()));
@@ -493,11 +539,14 @@ private slots:
             QCOMPARE(rows->currentItem(), second);
             QVERIFY(rows->viewport()->rect().contains(rows->visualItemRect(second).center()));
             QVERIFY(!dialog->findChild<QLabel *>("splitChoice")->text().contains(panes[3]));
+            rows->setMinimumHeight(minimum);
+            rows->setMaximumHeight(maximum);
             picker->resize(full);
             query->setText("move pane");
             rows->setFocus();
             QTest::keyClick(rows, Qt::Key_End);
             QCOMPARE(rows->currentItem(), second);
+            QTRY_VERIFY(rows->viewport()->rect().contains(rows->visualItemRect(second).center()));
             if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".split-tools.png", "PNG"));
             QTest::keyClick(rows, Qt::Key_Return);
             QCOMPARE(QApplication::activeModalWidget(), dialog);
@@ -614,8 +663,9 @@ private slots:
         share->setValue(50);
         pickTool(panes[2], "Move pane");
         QCOMPARE(QApplication::activeModalWidget(), dialog);
-        QVERIFY(dialog->findChild<QLabel *>("splitChoice")->text().startsWith("New pane"));
-        QVERIFY(dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled());
+        QCOMPARE(dialog->findChild<QLabel *>("splitChoice")->text().startsWith("New pane"), !restricted);
+        QCOMPARE(dialog->findChild<QPushButton *>("copyLayoutPreview")->isEnabled(), !restricted);
+        QCOMPARE(dialog->findChild<QPushButton *>("splitOpen")->isEnabled(), !restricted);
         content->click();
         pickTool(panes[2], "Move pane");
         dialog->findChild<QPushButton *>("splitOpen")->click();
@@ -635,6 +685,16 @@ private slots:
         QCOMPARE(tabs->findChildren<QPushButton *>().size(), 3);
         QCOMPARE(pair->sizes(), shares);
         QCOMPARE(terminal->document()->firstBlock().text(), stay ? "local-kept" : "local");
+        if (restricted) {
+            // Only a pinned last pane, a foreign project and hidden peers remain.
+            QTRY_VERIFY(!place->isEnabled());
+            pin->trigger();
+            QTRY_VERIFY(place->isEnabled());
+            pin->trigger();
+            QTRY_VERIFY(!place->isEnabled());
+            QVERIFY(!desk->findChild<QPushButton *>("newTab")->isEnabled());
+            return;
+        }
         QTRY_VERIFY(place->isEnabled());
         place->click();
         dialog = QApplication::activeModalWidget();
@@ -38513,7 +38573,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "temporaryShell"});
     if (test.panes.size() == 3 && test.panes.first() == "--move-only")
         return QTest::qExec(&test, QStringList{app.applicationName(), "retireWithoutFollowing"});
-    if ((test.panes.size() == 6 || (test.panes.size() == 7 && test.panes.last() == "stay")) && test.panes.first() == "--split-existing") {
+    if (test.panes.size() == 8 && test.panes.first() == "--split-existing") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitExisting"});
     }

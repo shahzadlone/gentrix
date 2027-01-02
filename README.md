@@ -1603,6 +1603,8 @@ In Actions, **F1** on a directional split offers a `split-review` command for th
 
 To bring an existing job here, pick a side or **Window**, then choose **Open here… → Existing tab**. Select a pane, choose **Use here**, then **Review move…**. Only other open tabs in this space and project are eligible. Unpin a tab before moving its last pane. Cancel the review to change the placement, share or source. Confirming moves the same pane without launching a shell. The move affects all windows; only this one applies the chosen floating or tiled view.
 
+If the profile selects Bay or can’t be loaded, **Split** is available only when another eligible pane can move here. **Open here…** lists existing work only. **F1** in Actions explains the transfer instead of offering a new-shell preview. Moving a pane doesn’t change its environment or repair the profile.
+
 Drag a divider to resize this window’s layout. Both the tab and space maps follow the drag; Escape before release undoes it. Press `F6`, then `R` on a tab to focus the divider beside its active pane. Use axis arrows, Shift for finer steps, Home/End for limits and Enter or double-click to center that pair. Escape returns to the pane. Right-click a divider for sizing controls.
 
 Dividers expose their current position and reachable limits in pixels from the left or top, including in right-to-left layouts. Assistive adjustments use the same limits as the keyboard. Losing capture, changing layout direction or resizing the split during a drag cancels the preview. Widening the window restores the preferred proportions, not the temporary minimum sizes.

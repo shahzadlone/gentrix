@@ -12,7 +12,9 @@ struct PaneTransfer {
     bool matches(const QJsonObject &layout) const;
 };
 
-QList<QJsonObject> transferPeers(const QJsonObject &layout, const QString &tab, const QHash<QString, QString> &names);
+struct TransferTab {
+    QString id, label;
+};
 QDialog *reviewPaneTransfer(QWidget *parent, const QJsonObject &layout, const QString &source, const QString &pane,
-                            const QString &destination, const QHash<QString, QString> &tabs, PreviewMap diagram,
+                            const QString &destination, const QList<TransferTab> &tabs, PreviewMap diagram,
                             std::function<void(PaneTransfer)> apply, const SplitPlan &split);

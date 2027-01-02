@@ -58,19 +58,20 @@ public:
         return size;
     }
 
-    QSize minimumSizeHint() const override { return sizeHint() - QSize(0, full.height() - 32); }
+    QSize minimumSizeHint() const override { return sizeHint() - QSize(0, full.height() - minimumPreview); }
 
 protected:
     void resizeEvent(QResizeEvent *event) override
     {
         QToolButton::resizeEvent(event);
         const auto room = full.height() - qMax(0, sizeHint().height() - height());
-        const auto fitted = full.scaled(full.width(), qMax(1, room), Qt::KeepAspectRatio);
+        const auto fitted = full.scaled(full.width(), qMax(minimumPreview, room), Qt::KeepAspectRatio);
         if (fitted != iconSize()) setIconSize(fitted);
     }
 
 private:
     static constexpr QSize full{136, 74};
+    static constexpr int minimumPreview = 32;
 };
 
 class SplitContent final : public QPushButton {
@@ -360,7 +361,7 @@ QString splitSide(const QString &action)
 }
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
-                     const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
+                     bool hostAllowed, const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
                      const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
                      const QString &selected, const KeyTable &keys)
 {
@@ -398,8 +399,8 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     share->setSuffix("%");
     share->setValue(50);
     share->setMinimumWidth(80);
-    share->setAccessibleName("New pane share in this window");
-    auto *name = new QLabel("New pane (+) &share");
+    share->setAccessibleName(hostAllowed ? "New pane share in this window" : "Moved pane share in this window");
+    auto *name = new QLabel(hostAllowed ? "New pane (+) &share" : "Moved pane (+) &share");
     name->setBuddy(share);
     options->addWidget(name);
     options->addWidget(share);
@@ -409,10 +410,12 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     auto *handoff = new QHBoxLayout;
     box->addLayout(handoff);
     const QString dockNote = "Copy: dock side and IDs only. Minimum pane sizes may limit the local share.";
-    auto *boundary = new QLabel(dockNote);
+    const QString restrictedNote = "Existing panes only · Host launches unavailable.";
+    auto *boundary = new QLabel(hostAllowed ? dockNote : restrictedNote);
     boundary->setWordWrap(true);
     handoff->addWidget(boundary, 1);
     auto *copy = new LayoutPreview(dialog->activation);
+    copy->setVisible(hostAllowed);
     handoff->addWidget(copy);
     auto *content = new SplitContent;
     auto *choice = label("Select a side or Window to continue.");
@@ -424,7 +427,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     auto *cancel = new QPushButton("Cancel");
     cancel->setDefault(true);
     actions->addWidget(cancel);
-    auto *open = new QPushButton("Open host shell");
+    auto *open = new QPushButton(hostAllowed ? "Open host shell" : "Review move…");
     open->setAutoDefault(false);
     open->setEnabled(false);
     open->setObjectName("splitOpen");
@@ -461,7 +464,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
         if (selected == side)
             item->setChecked(true);
     }
-    const auto describe = [dialog, group, content, choice, open, path, best, project, copy, boundary, dockNote, target] {
+    const auto describe = [dialog, group, content, choice, open, path, best, project, copy, boundary, dockNote, restrictedNote, target, hostAllowed] {
         dialog->changed();
         copy->reset();
         auto *button = group->checkedButton();
@@ -469,25 +472,30 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
         const auto side = button->objectName();
         content->setEnabled(true);
         const bool moving = !content->source.tab.isEmpty();
-        copy->setVisible(!moving);
-        boundary->setText(moving ? "Copy the transfer request in Review move." : dockNote);
-        if (!moving) {
+        const bool launch = hostAllowed && !moving;
+        copy->setVisible(launch);
+        boundary->setText(moving ? "Copy the transfer request in Review move." : launch ? dockNote : restrictedNote);
+        if (launch) {
             copy->verified(LayoutPreview::single(target.target["instance"].toObject(), target.tab, target.revision, "pane.split",
                 {{"kind", "split"}, {"anchor", target.pane()}, {"side", side == "window" ? best : side}}));
         }
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
         const auto pending = project.isEmpty() ? QString("Folder pending review") : path + " · Limits pending review";
-        choice->setText(moving ? "Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell." :
-                        "New pane · " + where + " · " + (content->folder ? pending : path));
-        open->setText(moving ? "Review move…" : !content->folder ? "Open host shell" :
+        if (moving)
+            choice->setText("Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell.");
+        else if (launch)
+            choice->setText("New pane · " + where + " · " + (content->folder ? pending : path));
+        else
+            choice->setText("Choose a pane in Open here → Existing tab · " + where);
+        open->setText(!launch ? "Review move…" : !content->folder ? "Open host shell" :
                       project.isEmpty() ? "Review folder…" : "Review limits…");
-        open->setEnabled(true);
+        open->setEnabled(moving || launch);
         if (dialog->isVisible()) dialog->adjustSize();
     };
     QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
     QObject::connect(share, &QSpinBox::valueChanged, dialog, &SplitDialog::changed);
     dialog->activation.bind(content,
-                     [dialog, parent, space, pane, project, group, share, content, existing, describe, keys = keys.listKeys("palette")] {
+                     [dialog, parent, space, pane, project, group, share, content, existing, describe, hostAllowed, keys = keys.listKeys("palette")] {
         const auto side = group->checkedButton()->objectName();
         const auto percent = share->value();
         const auto select = [content, describe, dialog, offered = dialog->intent](const SplitSource &source, bool folder) {
@@ -496,7 +504,9 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
             content->folder = folder;
             describe();
         };
-        QList<ToolGroup> groups{terminalTools(project, true, [select] { select({}, false); }, [select] { select({}, true); })};
+        QList<ToolGroup> groups;
+        if (hostAllowed)
+            groups.append(terminalTools(project, true, [select] { select({}, false); }, [select] { select({}, true); }));
         if (!existing.isEmpty()) {
             ToolGroup peers{"Existing tab", "Reuse a running job from another tab in this space and project. No new shell.", {}};
             for (const auto &source : existing) {

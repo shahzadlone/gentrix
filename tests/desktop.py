@@ -3263,7 +3263,13 @@ with open('typed', 'wb', buffering=0) as record:
     def test_split_existing_filters_and_seats_the_reviewed_peer_without_launching(self):
         self.split_existing(False)
 
-    def split_existing(self, stay):
+    def test_bay_split_can_move_existing_work_without_host_fallback(self):
+        self.split_existing(True, 'bay')
+
+    def test_rejected_profile_allows_only_existing_split_sources(self):
+        self.split_existing(False, 'rejected')
+
+    def split_existing(self, stay, policy='host'):
         first = self.cli('open', '--', '/bin/cat')
         anchor = self.cli('split', first, 'below', '1', '--', '/bin/cat')
         other = self.cli('open', '--', '/bin/cat')
@@ -3285,8 +3291,15 @@ with open('typed', 'wb', buffering=0) as record:
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
-        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-existing', *panes, *(['stay'] if stay else [])],
+        if policy != 'host':
+            profile = self.root / '.config/gentrix/gentrix.toml'
+            profile.parent.mkdir(parents=True, exist_ok=True)
+            source = 'schema=1\n[workspace]\nenvironment="Bay"\n' if policy == 'bay' else 'schema=99\n'
+            profile.write_text(source)
+        sp.run([runtime.BIN / 'gentrix-qt-test', '--split-existing', *panes, 'stay' if stay else 'follow', policy],
                cwd=self.root, env=env, timeout=35, check=True)
+        if policy != 'host':
+            self.assertEqual(profile.read_text(), source)
         after = json.loads(self.cli('tabs'))['layout']
         self.assertEqual(after['tasks'], initial['tasks'])
         self.assertEqual(int(after['revision']), int(initial['revision']) + 5)

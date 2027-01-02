@@ -563,6 +563,12 @@ public:
     }
 
     QStringList members() const { return leaves.keys(); }
+    // Both pages belong to the open tabs of the current space. A pinned
+    // source may send a pane only if the tab will still have another one.
+    bool canSendTo(const Page *receiver) const
+    {
+        return this != receiver && projectId == receiver->projectId && button && (leaves.size() > 1 || !button->pinned);
+    }
     void interrupt(const Ticket &ticket, const QJsonObject &program)
     {
         if (auto *leaf = leaves.value(ticket.pane()))
@@ -901,7 +907,7 @@ public:
         }
     }
 
-    void updateTree(const QJsonObject &tab, const QHash<QString, QString> &bindings, bool detailedMaps,
+    void updateTree(const QJsonObject &tab, const QHash<QString, QJsonObject> &bindings, bool detailedMaps,
                     bool claimAll, const QString &claimPane, const Arrival &arrival, bool cold, const QJsonArray &remembered)
     {
         const auto &plan = arrival.split;
@@ -961,9 +967,10 @@ public:
                 explicitZoom = false;
         }
 
+        projectId = bindings.value(root["run"].toString())["project"].toString();
         const auto ensure = [&](const QJsonObject &target) {
             const auto id = paneId(target);
-            tasks.insert(id, bindings.value(target["run"].toString()));
+            tasks.insert(id, bindings.value(target["run"].toString())["task"].toString());
             auto *leaf = leaves.value(id);
             auto *tile = leaf ? seat(leaf) : add(target, claimAll || id == claimPane, cold);
             // The removal control changes the tile minimum. Include it
@@ -1282,7 +1289,7 @@ public:
         return QIcon(map);
     }
 
-    QString id, revision, current;
+    QString id, revision, current, projectId;
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
@@ -2475,7 +2482,7 @@ public:
         create->setFocusPolicy(Qt::TabFocus);
         split = actions->add("Split", !readOnly);
         split->setObjectName("splitPane");
-        split->setToolTip("Preview a new pane beside the current terminal");
+        split->setToolTip("Preview a new or existing pane beside the current terminal");
         park = actions->add("Park tab", !readOnly);
         park->setObjectName("parkTab");
         connect(park, &QPushButton::clicked, this, [this] { reviewTab(active()); });
@@ -3114,7 +3121,8 @@ private:
         }
         for (const auto &side : {QString("left"), QString("right"), QString("above"), QString("below"), QString("window")}) {
             const auto id = "split." + (side == "above" ? QString("up") : side == "below" ? QString("down") : side);
-            const auto detail = side == "window" ? QString("Preview a floating pane and its shared dock position. Nothing starts until confirmed.") :
+            const auto detail = !hostAllowed ? QString("Move an existing pane from another tab in this space and project. Host launches unavailable.") :
+                                side == "window" ? QString("Preview a floating pane and its shared dock position. Nothing starts until confirmed.") :
                                 "Preview a new or existing pane " + side + " of this pane. Nothing starts until confirmed.";
             items.append({id, "Split " + side, detail,
                           fence.keys->shortcut(id), split->isEnabled(), true, [this, current, side] {
@@ -3131,7 +3139,7 @@ private:
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
         auto explain = [layout, ticket, space, order, tabPanes = std::move(tabPanes), observer = readOnly, last = previous ? previous->ticket : Ticket{},
-                        inspectorPin = panel ? panel->pinnedProject() : QString{},
+                        inspectorPin = panel ? panel->pinnedProject() : QString{}, host = hostAllowed,
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
                        (QWidget *parent, const DeskCommand &command, bool setting) {
@@ -3176,7 +3184,7 @@ private:
                 }
             }
             explainCommand(parent, command, setting, {layout["instance"].toObject(), layout["revision"].toString(),
-                                                       target, project, observer, inspectorPin});
+                                                       target, project, observer, inspectorPin, host});
         };
         openPalette(dialog, fence.keys->installedKeys(), context, std::move(items), recentCommands,
                     std::move(route), std::move(explain));
@@ -3242,29 +3250,22 @@ private:
             return;
         const auto layout = snapshot["layout"].toObject();
         const auto target = locate(layout, page->current);
-        QString project;
-        for (const auto &v : layout["tasks"].toArray()) {
-            const auto binding = v.toObject();
-            if (binding["task"].toString() == target.task) {
-                project = binding["project"].toString();
-                break;
-            }
-        }
-        const auto names = tabNames();
+        const auto project = page->projectId;
         QList<SplitSource> existing;
-        for (const auto &tab : transferPeers(layout, page->id, names)) {
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
             const auto id = tab["id"].toString();
+            const auto *source = byId.value(id);
+            if (!source || !source->canSendTo(page)) continue;
             const auto branches = tab["splits"].toArray();
-            if (branches.isEmpty() && byId.value(id)->button->pinned)
-                continue;
-            const auto label = names.value(id);
+            const auto label = source->button->fullTitle();
             existing.append({id, paneId(tab["root"]), label});
             for (const auto &branch : branches)
                 existing.append({id, paneId(branch.toObject()["target"]), label});
         }
         const auto best = page->bestSplit();
         page->placement = chooseSplit(page, rows.value(currentSpace)->data(Qt::UserRole + 1).toString(),
-                    target, project, best,
+                    target, hostAllowed, project, best,
                     [page, best](const QString &side, int percent) {
                         return page->preview(side == "window" ? best : side, percent, side == "window");
                     }, existing,
@@ -3275,7 +3276,7 @@ private:
             }
             const auto current = [this, page = QPointer<Page>(page), layout, target] {
                 const auto now = snapshot["layout"].toObject();
-                if (page && page == active() && split->isEnabled() && !fence.composing &&
+                if (page && page == active() && hostAllowed && split->isEnabled() && !fence.composing &&
                     currentSpace == target.space && page->id == target.tab && page->revision == target.revision &&
                     now["instance"] == layout["instance"] && now["revision"] == layout["revision"] &&
                     locate(now, page->current) == target)
@@ -3297,14 +3298,6 @@ private:
         }, selected, *fence.keys);
     }
 
-    QHash<QString, QString> tabNames() const
-    {
-        QHash<QString, QString> names;
-        for (auto *tab : strip.ordered())
-            names.insert(tab->id, tab->fullTitle());
-        return names;
-    }
-
     void reviewTransfer(const QString &id, const QString &pane, const QString &destination, const SplitPlan &plan = {})
     {
         auto *page = byId.value(id);
@@ -3321,8 +3314,15 @@ private:
         } else if (!page->transferPane->isEnabled()) {
             return;
         }
-        auto *review = reviewPaneTransfer(stage ? stage.data() : page->window(), snapshot["layout"].toObject(),
-            id, pane, destination, tabNames(), [this, destination, pane, plan](const QJsonObject &tab, const QString &focus) {
+        const auto layout = snapshot["layout"].toObject();
+        QList<TransferTab> destinations;
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto *other = byId.value(value.toObject()["id"].toString());
+            if (other && page->canSendTo(other))
+                destinations.append({other->id, other->button->fullTitle()});
+        }
+        auto *review = reviewPaneTransfer(stage ? stage.data() : page->window(), layout,
+            id, pane, destination, destinations, [this, destination, pane, plan](const QJsonObject &tab, const QString &focus) {
                 if (!plan.anchor.isEmpty() && tab["id"] == destination && focus == pane)
                     return byId.value(destination)->preview(plan.side, plan.percent, plan.floating);
                 return Page::diagram(pages->window()->palette(), tab, true, byId.value(tab["id"].toString()),
@@ -3955,7 +3955,9 @@ private:
         move->setEnabled(home && list->count() > 1);
         if (spaceDrop)
             spaceDrop->setSource(move->isEnabled() ? currentSpace : QString());
-        split->setEnabled(home && hostAllowed && !active()->collapsed());
+        const auto *receiver = active();
+        split->setEnabled(home && !receiver->collapsed() && (hostAllowed ||
+            std::any_of(byId.cbegin(), byId.cend(), [receiver](Page *source) { return source->canSendTo(receiver); })));
         const bool pinned = active() && active()->button && active()->button->pinned;
         park->setEnabled(home && !pinned);
         park->setToolTip(pinned ? "Unpin this tab before parking it · F6 then P" :
@@ -4937,10 +4939,10 @@ private:
         const bool initialInput = first && !passiveStartup && !data.contains("directory") && focus.isEmpty();
         QList<quint64> deadlines;
         QSet<QString> activeIds, retainedIds;
-        QHash<QString, QString> bindings;
+        QHash<QString, QJsonObject> bindings;
         for (const auto &v : layout["tasks"].toArray()) {
             const auto binding = v.toObject();
-            bindings.insert(binding["run"].toString(), binding["task"].toString());
+            bindings.insert(binding["run"].toString(), binding);
         }
         for (const auto &v : tabs) {
             const auto tab = v.toObject();
