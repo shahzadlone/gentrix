@@ -503,6 +503,7 @@ fn method(action: &Action) -> &'static str {
         Action::OpenProject { .. } | Action::SplitProject { .. } => "project.open",
         Action::OpenIn { .. } => "space.open",
         Action::ProgramTab { .. } => "program.tab",
+        Action::ProgramSplit(_) => "program.split",
         Action::CreateSpace { .. } => "space.create",
         Action::RenameSpace { .. } => "space.rename",
         Action::MoveTabs(_) => "tab.move_many",
@@ -889,6 +890,13 @@ impl Channel {
             Action::ProgramTab { .. } => {
                 self.methods.iter().any(|m| m == "space.open")
                     && self.methods.iter().any(|m| m == "shell.directory")
+            }
+            Action::ProgramSplit(request) => {
+                ["program.tab", "space.open", "shell.directory", "pane.split"]
+                    .into_iter()
+                    .all(|name| self.methods.iter().any(|m| m == name))
+                    && (request.project.is_none()
+                        || self.methods.iter().any(|m| m == "project.open"))
             }
             Action::OpenManaged { launch, space, .. } => {
                 (space.is_none() || self.methods.iter().any(|m| m == "space.open"))
@@ -1328,6 +1336,7 @@ impl Peer {
                         | "shell.first_slot"
                         | "shell.directory"
                         | "program.tab"
+                        | "program.split"
                         | "program.script"
                         | "shell.scratch"
                         | "shell.split_directory"

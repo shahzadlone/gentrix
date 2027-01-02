@@ -898,25 +898,35 @@ impl Writer {
             {
                 return Err(Refusal::StorageBlocked);
             }
-            Action::Allocation { check, .. } | Action::PromoteScratch { check, .. } => {
-                let (operation, instance, initial, project) = match &action {
-                    Action::Allocation { request, .. } => {
+            Action::Allocation { .. } | Action::ProgramSplit(_) | Action::PromoteScratch { .. } => {
+                let pin = |p: &Project| (p.id, gentrix_local::project::fingerprint(p));
+                let (operation, instance, initial, project, check) = match &action {
+                    Action::Allocation { request, check } => {
                         request.validate()?;
                         (
                             request.launch.operation,
                             request.launch.instance,
                             request.origin == ShellOrigin::Initial,
-                            request
-                                .project
-                                .as_ref()
-                                .map(|p| (p.id, gentrix_local::project::fingerprint(p))),
+                            request.project.as_ref().map(pin),
+                            *check,
                         )
                     }
-                    Action::PromoteScratch { request, .. } => (
+                    Action::ProgramSplit(request) => {
+                        request.validate()?;
+                        (
+                            request.launch.operation,
+                            request.launch.instance,
+                            false,
+                            request.project.as_ref().map(pin),
+                            false,
+                        )
+                    }
+                    Action::PromoteScratch { request, check } => (
                         request.operation,
                         request.target.instance,
                         false,
                         Some((request.project, request.pin)),
+                        *check,
                     ),
                     _ => unreachable!(),
                 };
@@ -930,11 +940,11 @@ impl Writer {
                     promote: matches!(action, Action::PromoteScratch { .. }),
                     rename: None,
                     initial,
-                    check_only: *check,
+                    check_only: check,
                     project,
                     edit: None,
                 };
-                if *check {
+                if check {
                     let answer = catalog_only(tx)?;
                     if answer
                         != (Outcome::Unreserved {
@@ -1266,6 +1276,7 @@ fn main() -> io::Result<()> {
                     }
                     | Action::CreateFile { .. }
                     | Action::ProgramTab { .. }
+                    | Action::ProgramSplit(_)
                     | Action::ReviewRelocation { .. }
                     | Action::RelocateProject(_)
                     | Action::PromoteScratch { .. }

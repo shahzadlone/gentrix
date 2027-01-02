@@ -328,7 +328,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix scratch retained TAB REV --target JSON --instance BOOT KEEPER  (private top-level names; no file contents or cleanup)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
-  gentrix program-review SPACE LAYOUT_REV --stdin --instance BOOT KEEPER  (private JSON: program, args, cwd)\n\
+  gentrix program-review SPACE LAYOUT_REV --stdin --instance BOOT KEEPER  (private JSON: program, args, cwd; add placement from split-review for a split, use project instead of cwd on bound splits)\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV --program OPERATION --review TOKEN  (same JSON on stdin)\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
       FOLDER = --cwd PATH or --scratch OPERATION ABSOLUTE_PATH or --preferred REV or --from task:ID --target JSON or --foreground task:ID --target JSON\n\

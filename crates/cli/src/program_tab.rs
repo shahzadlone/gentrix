@@ -1,4 +1,4 @@
-//! User-selected program tab, never a remembered shell or a restart recipe.
+//! User-selected terminal programs, never remembered shells or restart recipes.
 use super::*;
 use gentrix_local::project::{
     self, executable,
@@ -11,17 +11,84 @@ use serde::{Deserialize, Serialize};
 struct Source {
     program: String,
     args: Vec<String>,
-    cwd: String,
     #[serde(
         default,
-        deserialize_with = "version",
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    cwd: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
         skip_serializing_if = "Option::is_none"
     )]
     expected_version: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    placement: Option<Placement>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    project: Option<ProjectId>,
 }
 
-fn version<'de, D: serde::Deserializer<'de>>(input: D) -> Result<Option<String>, D::Error> {
-    String::deserialize(input).map(Some)
+// An explicit null placement must not turn a malformed split into a tab.
+fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
+    input: D,
+) -> Result<Option<T>, D::Error> {
+    T::deserialize(input).map(Some)
+}
+
+fn destination(
+    client: &mut Client,
+    layout: &Layout,
+    space: SpaceId,
+    source: &Source,
+) -> Result<(String, DirectoryIdentity), Refusal> {
+    if let Some(at) = source.placement {
+        if !client.supports("program.split") || !client.supports("pane.split") {
+            return Err(Refusal::Unsupported);
+        }
+        let tab = layout
+            .tabs
+            .iter()
+            .find(|tab| tab.id == at.tab)
+            .ok_or(Refusal::Stale)?;
+        gentrix_core::layout::check_split(tab, at)?;
+        if tab.space.unwrap_or(layout.space) != space
+            || at.anchor.instance != layout.instance
+            || !layout
+                .tasks
+                .iter()
+                .any(|b| b.run == at.anchor.run && b.project == source.project)
+        {
+            return Err(Refusal::Stale);
+        }
+        if let Some(id) = source.project {
+            if source.cwd.is_some() {
+                return Err(Refusal::Invalid);
+            }
+            if !client.supports("project.open") {
+                return Err(Refusal::Unsupported);
+            }
+            let binding = projects::resolve(client, id).map_err(|_| Refusal::Stale)?;
+            project::pin(&binding)?;
+            return Ok((binding.root, binding.identity));
+        }
+    } else if source.project.is_some() {
+        return Err(Refusal::Invalid);
+    }
+    let cwd = source.cwd.as_ref().ok_or(Refusal::Invalid)?;
+    if !cwd.starts_with('/') || cwd.chars().any(display_control) {
+        return Err(Refusal::Invalid);
+    }
+    let (folder, directory) = project::review(cwd.clone())?;
+    Ok((folder.root, directory))
 }
 
 #[derive(Serialize)]
@@ -46,7 +113,7 @@ struct Review<'a> {
 }
 
 fn prepare<'a>(
-    client: &Client,
+    client: &mut Client,
     layout: &'a Layout,
     space: SpaceId,
     operation: OperationId,
@@ -62,10 +129,7 @@ fn prepare<'a>(
         .ok_or(Refusal::Stale)?
         .1;
     let source: Source = programs::source()?;
-    if !programs::valid_args(&source.args)
-        || !source.cwd.starts_with('/')
-        || source.cwd.chars().any(display_control)
-    {
+    if !programs::valid_args(&source.args) {
         return Err(Refusal::Invalid);
     }
     let program = executable::pin(&source.program)?;
@@ -79,19 +143,23 @@ fn prepare<'a>(
     {
         return Err(Refusal::Stale);
     }
-    let (folder, directory) = project::review(source.cwd.clone())?;
-    if folder.root.chars().any(display_control) {
+    let (cwd, directory) = destination(client, layout, space, &source)?;
+    if cwd.chars().any(display_control) {
         return Err(Refusal::Invalid);
     }
     let review = hash((
-        "gentrix.program.tab.v1",
+        if source.placement.is_some() {
+            "gentrix.program.split.v1"
+        } else {
+            "gentrix.program.tab.v1"
+        },
         operation,
         layout.instance,
         space,
         layout.revision,
         &source,
         &program.version,
-        &folder.root,
+        &cwd,
         directory,
     ))?;
     Ok(Review {
@@ -104,7 +172,7 @@ fn prepare<'a>(
         executable: program.path,
         format: program.format,
         interpreters: program.interpreters,
-        cwd: folder.root,
+        cwd,
         directory,
         version: program.version,
         review,
@@ -131,7 +199,7 @@ pub(super) fn review(client: &mut Client, id: &str, expected: &str) -> io::Resul
 }
 
 pub(super) fn confirm(
-    client: &Client,
+    client: &mut Client,
     layout: &Layout,
     space: SpaceId,
     operation: OperationId,
@@ -141,17 +209,34 @@ pub(super) fn confirm(
     if token != plan.review {
         return Err(Refusal::Stale);
     }
+    let launch = Launch {
+        operation,
+        instance: plan.instance,
+        program: plan.source.program,
+        args: plan.source.args,
+        cwd: plan.cwd,
+        size: Size::DEFAULT,
+        purpose: None,
+        cell_pixels: None,
+    };
+    if let Some(placement) = plan.source.placement {
+        let project = plan.source.project.map(|id| Project {
+            id,
+            root: launch.cwd.clone(),
+            identity: plan.directory,
+        });
+        return Ok(Action::ProgramSplit(Box::new(ProgramSplit {
+            launch,
+            layout: plan.layout,
+            space,
+            directory: plan.directory,
+            executable: plan.version,
+            placement,
+            project,
+        })));
+    }
     Ok(Action::ProgramTab {
-        launch: Launch {
-            operation,
-            instance: plan.instance,
-            program: plan.source.program,
-            args: plan.source.args,
-            cwd: plan.cwd,
-            size: Size::DEFAULT,
-            purpose: None,
-            cell_pixels: None,
-        },
+        launch,
         layout: plan.layout,
         space,
         directory: plan.directory,

@@ -121,6 +121,14 @@ impl Keeper {
                 Some(*directory),
                 None,
             ),
+            Action::ProgramSplit(request) => {
+                request.validate()?;
+                (
+                    Some((request.layout, ShellOrigin::Manual, request.space)),
+                    Some(request.directory),
+                    None,
+                )
+            }
             _ => (None, None, None),
         };
         let mut version = None;
@@ -145,6 +153,18 @@ impl Keeper {
             } => {
                 version = Some(executable);
                 (launch, None, Some(space), None)
+            }
+            Action::ProgramSplit(request) => {
+                let ProgramSplit {
+                    launch,
+                    space,
+                    placement,
+                    project,
+                    executable,
+                    ..
+                } = *request;
+                version = Some(executable);
+                (launch, Some(placement), Some(space), project)
             }
             Action::OpenManaged { launch, space, .. } => (launch, None, space, None),
             Action::OpenProject {
@@ -440,6 +460,7 @@ impl Keeper {
             | Action::Allocation { .. }
             | Action::OpenIn { .. }
             | Action::ProgramTab { .. }
+            | Action::ProgramSplit(_)
             | Action::OpenProject { .. }
             | Action::SplitProject { .. }
             | Action::Initialize(_)

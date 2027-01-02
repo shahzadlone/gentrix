@@ -78,11 +78,17 @@ input()
         self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
         self.assertFalse(self.record.exists())
 
-    def _program_started(self, launch):
+    def _program_started(self, launch, anchor=None):
         target = launch['target']
         pane = target['pane']
         self.cli('wait-output', pane, '3', '--screen', 'reported-start')
-        status, = json.loads(self.cli('list'))
+        jobs = json.loads(self.cli('list'))
+        if anchor is not None:
+            original, = [job for job in jobs if job['target'] == anchor['target']]
+            self.assertEqual(original['pid'], anchor['pid'])
+            self.assertEqual(original['grants'], anchor['grants'])
+            jobs.remove(original)
+        status, = jobs
         self.assertEqual(status['target'], target)
         self.assertEqual(status['grants']['writer']['generation'], '0')
         address = json.loads(self.cli('address', pane))
@@ -134,6 +140,151 @@ input()
         self._program_private(result.stdout, result.stderr, receipt.encode(), reminders.encode(),
                               (self.root / 'state/gentrix-desktop/reminders').read_bytes(),
                               self.cli('jobs', launch['target']['pane']).encode(), self.cli('events').encode())
+
+    def _program_split_fixture(self, project=False):
+        self._program_fixture()
+        if project:
+            token = json.loads(self.cli('project-review', self.folder))['review']
+            key = self.cli('project-add', self.folder, token)
+            pane = self.cli('project-open', key, self.space)
+            del self.source['cwd']
+            self.source['project'] = key
+        else:
+            pane = self.cli('open', '--space', self.space, '--', '/bin/cat')
+        self.anchor = self.status(pane)
+        self.layout = json.loads(self.cli('tabs'))['layout']
+        tab, = self.layout['tabs']
+        self.source['placement'] = dict(tab=tab['id'], anchor=self.anchor['target'],
+                                        side='right', expected=tab['revision'])
+        self.body = json.dumps(self.source).encode()
+        self.preview = ('program-review', self.space, self.layout['revision'], '--stdin', *self.guard)
+
+    def _program_split_ticket(self, plan):
+        reminders = self.cli('reminders')
+        ticket, = json.loads(reminders)['reminders']
+        for key in ('operation', 'instance', 'space', 'layout'):
+            self.assertEqual(ticket[key], plan[key])
+        self.assertEqual(ticket['placement'], self.source['placement'])
+        self.assertEqual(ticket.get('project'), self.source.get('project'))
+        raw = (self.root / 'state/gentrix-desktop/reminders').read_bytes()
+        self._program_private(reminders.encode(), raw)
+        for report in (reminders.encode(), raw):
+            self.assertNotIn(plan['review'].encode(), report)
+        return reminders
+
+    def _open_program_split(self):
+        self.env['SHELL'] = 'invalid relative shell'
+        plan = self._program_plan()
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertFalse(self.record.exists())
+        result = self._program_call(*self._program_command(plan, '--announce'), data=self.body)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        launch = json.loads(result.stdout)
+        op = plan['operation']
+        self.assertEqual(launch['operation'], op)
+        self.assertEqual(json.loads(result.stderr), dict(launchPending=dict(
+            operation=op, instance=plan['instance'], space=self.space, kind='split')))
+        self._program_started(launch, self.anchor)
+        target = launch['target']
+        placement = self.source['placement']
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual((tab['id'], tab['root']), (placement['tab'], placement['anchor']))
+        split, = tab['splits']
+        self.assertEqual((split['anchor'], split['side'], split['target']),
+                         (placement['anchor']['pane'], placement['side'], target))
+        address = json.loads(self.cli('address', target['pane']))
+        self.assertEqual(address.get('project'), self.source.get('project'))
+        receipt = self.cli('receipt', op, *self.guard)
+        self.assertEqual(json.loads(receipt)['outcome'], dict(opened=target))
+        self.assertEqual(json.loads(self.cli('inspect', op)), dict(opened=target))
+        self._program_private(result.stdout, result.stderr, receipt.encode())
+        self._program_split_ticket(plan)
+
+    def test_program_split_preserves_script_arguments_and_anchor(self):
+        self._program_split_fixture()
+        self._open_program_split()
+
+    def test_program_project_split_requires_exact_binding_and_uses_root(self):
+        other = self.root / 'other project'
+        other.mkdir()
+        key = self.cli('project-add', other, json.loads(self.cli('project-review', other))['review'])
+        self._program_split_fixture(project=True)
+        plan = self._program_plan()
+        tab = dict(self.source, cwd=str(self.folder))
+        del tab['placement']
+        self._program_denied(*self.preview, data=json.dumps(tab).encode())
+        unbound = self.source.copy()
+        del unbound['project']
+        for source in (unbound, dict(unbound, cwd=str(self.folder)), dict(self.source, project=key),
+                       dict(self.source, project=None), dict(self.source, cwd=str(self.folder)),
+                       dict(self.source, cwd=None)):
+            with self.subTest(source=source):
+                body = json.dumps(source).encode()
+                self._program_denied(*self.preview, data=body)
+                self._program_denied(*self._program_command(plan), data=body)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self._open_program_split()
+
+    def test_program_split_refuses_invalid_or_changed_placement_and_stale_review(self):
+        self._program_split_fixture()
+        plan = self._program_plan()
+        place = self.source['placement']
+        anchor = place['anchor']
+        for placement in (None, [], {}, dict(place, extra=True), dict(place, expected=1),
+                          dict(place, anchor=None), dict(place, side='top'), dict(place, tab=None),
+                          dict(place, anchor=dict(anchor, run='f' * 32)), dict(place, expected='2')):
+            with self.subTest(placement=placement):
+                body = json.dumps(dict(self.source, placement=placement)).encode()
+                self._program_denied(*self.preview, data=body)
+                self._program_denied(*self._program_command(plan), data=body)
+        tab = self.source.copy()
+        del tab['placement']
+        for source in (dict(self.source, project=None),
+                       {k: v for k, v in self.source.items() if k != 'cwd'}):
+            self._program_denied(*self.preview, data=json.dumps(source).encode())
+        for source in (tab, dict(self.source, placement=dict(place, side='left')),
+                       dict(self.source, cwd=str(self.root))):
+            self._program_denied(*self._program_command(plan), data=json.dumps(source).encode())
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.cli('space-new', 'Changed layout')
+        current = json.loads(self.cli('tabs'))['layout']
+        self._program_denied(*self.preview, data=self.body)
+        for revision in (plan['layout'], current['revision']):
+            self._program_denied(*self._program_command(dict(plan, layout=revision)), data=self.body)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], current)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertFalse(self.record.exists())
+
+    def test_program_split_owner_refuses_a_replaced_project_root_after_announcement(self):
+        from storage import blocked_dispatch
+        self._program_split_fixture(project=True)
+        plan = self._program_plan()
+        with blocked_dispatch(self, *self._program_command(plan, '--announce'), data=self.body) as (client, read, size):
+            self.folder.rename(self.root / 'previous')
+            self.folder.mkdir()
+            self.assertEqual(len(os.read(read, size)), size)
+            self.assertNotEqual(client.wait(timeout=5), 0)
+            self.assertEqual(client.stdout.read(), b'')
+            self.assertIn(b'launchPending', os.read(read, size))
+        self._program_denied('inspect', plan['operation'])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertEqual([job['target'] for job in json.loads(self.cli('list'))], [self.anchor['target']])
+        self.assertFalse(self.record.exists())
+
+    def test_program_undispatched_project_split_cannot_finish_as_shell(self):
+        from storage import blocked_dispatch
+        self._program_split_fixture(project=True)
+        plan = self._program_plan()
+        op = plan['operation']
+        with blocked_dispatch(self, *self._program_command(plan, '--announce'), data=self.body):
+            reminders = self._program_split_ticket(plan)
+        for folder in [(), ('--cwd', self.folder)]:
+            self._program_denied('finish-review', op, *folder)
+            self._program_denied('finish', op, plan['review'], *folder)
+        self._program_denied('inspect', op)
+        self.assertEqual(self.cli('reminders'), reminders)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertFalse(self.record.exists())
 
     def test_program_env_reviews_the_wrapper_not_its_delegate(self):
         self._program_fixture()

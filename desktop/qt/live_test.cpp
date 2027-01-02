@@ -13362,6 +13362,123 @@ private slots:
         QCOMPARE(origin->document()->firstBlock().text(), "untouched");
     }
 
+    void programSplit()
+    {
+        const auto &mode = panes[1], &anchor = panes[2], &tab = panes[3], &program = panes[4], &root = panes[5];
+        const bool agent = mode == "agent", project = mode == "project", floating = mode == "float";
+        auto desk = makeDesk({}, false);
+        // Wide enough that Window's best-fit dock seat is to the right.
+        desk->resize(2040, 680);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(anchor));
+        auto *source = desk->findChild<QWidget *>(anchor);
+        auto *origin = source->findChild<QPlainTextEdit *>();
+        auto *split = desk->findChild<QPushButton *>("splitPane");
+        QTRY_VERIFY(split->isEnabled() && origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        if (project) {
+            // The anchor's shell is no longer in the saved project folder.
+            QTest::keyClicks(origin, "cd / && echo moved-ok");
+            QTest::keyClick(origin, Qt::Key_Return);
+            QTRY_VERIFY(origin->toPlainText().contains("\nmoved-ok"));
+        }
+        QTest::keyClicks(origin, "kept-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("kept-draft"));
+
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        split->click();
+        auto *placement = modal();
+        QVERIFY(placement && placement->objectName() == "splitPlacement");
+        placement->findChild<QToolButton *>(floating ? "window" : "right")->click();
+        placement->findChild<QSpinBox *>("splitShare")->setValue(38);
+        placement->findChild<QPushButton *>("splitContent")->click();
+        if (agent) pickTool("Start agent", "Start agent…");
+        else pickTool("Run program", "Run program…");
+        QCOMPARE(modal(), placement);
+        auto *choose = placement->findChild<QPushButton *>("splitOpen");
+        QCOMPARE(choose->text(), agent ? "Choose agent…" : "Choose program…");
+        choose->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "availablePrograms");
+        auto *inventory = modal();
+        auto *use = inventory->findChild<QPushButton *>("useProgram");
+        if (agent) {
+            auto *rows = inventory->findChild<QTreeWidget *>("programList");
+            QTRY_VERIFY(rows->isEnabled() && !rows->findItems("OMP", Qt::MatchExactly).isEmpty());
+            auto *omp = rows->findItems("OMP", Qt::MatchExactly).first();
+            QCOMPARE(omp->text(1), "Executable");
+            rows->setCurrentItem(omp);
+            QVERIFY(inventory->findChild<QPlainTextEdit *>("programDetail")->toPlainText().contains(program));
+        } else {
+            auto *command = inventory->findChild<QLineEdit *>("programCommand");
+            QTRY_VERIFY(command->hasFocus());
+            QTest::keyClicks(command, program);
+            QTest::keyClick(command, Qt::Key_Return);
+        }
+        QTRY_VERIFY(use->isEnabled());
+        use->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "programTab");
+        auto *form = modal();
+        QVERIFY(!form->findChild<QCheckBox *>("backgroundTab"));
+        auto *folder = form->findChild<QLineEdit *>("programFolder");
+        if (project) {
+            QVERIFY(!folder || !folder->isVisible() || !folder->isEnabled() || folder->isReadOnly());
+        } else {
+            QVERIFY(folder && folder->isVisible() && folder->isEnabled() && !folder->isReadOnly());
+            folder->setText(root);
+        }
+        auto *open = form->findChild<QPushButton *>("programOpen");
+        QCOMPARE(open->text(), "Open split");
+        QVERIFY(!open->isEnabled());
+        form->findChild<QPlainTextEdit *>("programArguments")->setPlainText(
+            R"json(["two words","","$HOME","*","$(touch injected)","--offline"])json");
+        form->findChild<QPushButton *>("programReview")->click();
+        QTRY_VERIFY2_WITH_TIMEOUT(open->isEnabled(), qPrintable(form->findChild<QLabel *>("programTabStatus")->text()), 10000);
+        const auto summary = form->findChild<QPlainTextEdit *>("programDetails")->toPlainText();
+        QCOMPARE(summary.contains("Float here"), floating);
+        QVERIFY2(summary.contains("Split right") && summary.contains(anchor) && summary.contains(tab) &&
+                 summary.contains("38%") && summary.contains(root) && summary.contains(program) &&
+                 summary.contains("$(touch injected)") && (!project || summary.contains(panes[6])), qPrintable(summary));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(form->grab().save(capture + ".program-split-" + mode + ".png", "PNG"));
+        if (mode == "cancel") {
+            QTest::keyClick(form, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), inventory);
+            QTest::keyClick(inventory, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(origin->hasFocus() && split->isEnabled());
+            QVERIFY(!holdClient(qApp, "allocate"));
+            return;
+        }
+
+        QTest::mouseClick(open, Qt::LeftButton);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        if (floating) {
+            QTRY_VERIFY_WITH_TIMEOUT(desk->findChild<QWidget *>("paneFloat"), 10000);
+            auto *frame = desk->findChild<QWidget *>("paneFloat");
+            auto *view = frame->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(view && view->hasFocus() && view->toPlainText().contains("<--offline>"));
+            QVERIFY(origin->isVisible());
+            frame->findChild<QToolButton *>("floatDock")->click();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(qobject_cast<QSplitter *>(source->parentWidget()), 10000);
+        auto *pair = qobject_cast<QSplitter *>(source->parentWidget());
+        QCOMPARE(pair->orientation(), Qt::Horizontal);
+        QCOMPARE(pair->count(), 2);
+        QCOMPARE(pair->widget(0), source);
+        auto *incoming = pair->widget(1)->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(incoming && incoming->hasFocus() && incoming->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(incoming->toPlainText().contains("<--offline>"));
+        const auto sizes = pair->sizes();
+        QCOMPARE(qRound(100.0 * sizes[1] / (sizes[0] + sizes[1])), 38);
+        QCOMPARE(desk->findChild<QStackedWidget *>()->count(), 1);
+        QVERIFY(origin->isVisible() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(!holdClient(qApp, "reminders"));
+    }
+
     void programTab()
     {
         auto desk = makeDesk({}, false);
@@ -47337,6 +47454,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 5 && test.panes.first() == "--agent-choices") ||
         (test.panes.size() == 4 && test.panes.first() == "--agent-omp"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "agentChoices"});
+    if (test.panes.size() == 7 && test.panes.first() == "--program-split")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "programSplit"});
     if (test.panes.size() == 4 && test.panes.first() == "--program-tab")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programTab"});
     if (test.panes.size() == 5 && (test.panes.first() == "--manage-program-presets" || test.panes.first() == "--run-program-preset"))

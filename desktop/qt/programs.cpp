@@ -140,6 +140,20 @@ struct Destination {
     bool hasTab = false;
     StartProgram start;
     AgentChoices *agents = nullptr;
+    ProgramSplit split;
+
+    bool isSplit() const { return !split.placement.isEmpty(); }
+
+    QString splitDetails() const
+    {
+        const auto &placement = split.placement;
+        auto text = split.floating ? QStringLiteral("Float here · Dock seat: ") : QString{};
+        text += "Split " + visibleMessage(placement["side"].toString()) + " · New pane " +
+                QString::number(split.percent) + "% · Tab " + quotedLiteral(placement["tab"]) +
+                " · Anchor " + quotedLiteral(placement["anchor"].toObject()["pane"]);
+        if (!split.project.isEmpty()) text += "\nProject " + quotedLiteral(split.project) + " · Uses the project root";
+        return text;
+    }
 };
 
 class ProgramTab final : public QDialog {
@@ -149,7 +163,7 @@ public:
         : QDialog(picker), instance(instance), destination(destination), path(path), expectedVersion(expectedVersion)
     {
         setObjectName("programTab");
-        setWindowTitle("Run program · New tab");
+        setWindowTitle(destination.isSplit() ? "Run program · New split" : "Run program · New tab");
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         resize(qBound(340, picker->width(), 740), qBound(400, picker->height() + 60, 650));
@@ -167,7 +181,11 @@ public:
             line->setWordWrap(true);
             box->addWidget(line);
         };
-        label("Host · New terminal tab · Uses the keeper’s environment, not a shell profile. "
+        if (destination.isSplit())
+            label(destination.splitDetails() + "\nOpen split starts the program immediately in a new Host terminal. "
+                  "The anchor stays open. No fallback shell.");
+        label(QString(destination.isSplit() ? "Host · New terminal pane" : "Host · New terminal tab") +
+              " · Uses the keeper’s environment, not a shell profile. "
               "Terminal only, not a native session. Account, model, cost and privileges are unknown.");
         if (!expectedVersion.isEmpty())
             label("Independent draft · Changes here won’t update the saved program. The program and any interpreters must still match.");
@@ -176,11 +194,16 @@ public:
         program->setAccessibleName("Selected program · Quoted path");
         program->setCursorPosition(0);
         box->addWidget(program);
-        label("Working folder · Absolute path");
-        folder->setObjectName("programFolder");
-        folder->setAccessibleName("Absolute working folder");
-        folder->setText(QDir::homePath());
-        box->addWidget(folder);
+        if (destination.split.project.isEmpty()) {
+            label("Working folder · Absolute path");
+            folder = new LocalField;
+            folder->setObjectName("programFolder");
+            folder->setAccessibleName("Absolute working folder");
+            folder->setText(QDir::homePath());
+            box->addWidget(folder);
+            folder->installEventFilter(this);
+            connect(folder, &QLineEdit::textChanged, this, &ProgramTab::invalidate);
+        }
         label("Literal arguments · JSON array of up to 256 strings, e.g. [\"two words\", \"\"]. "
               "Gentrix does not expand arguments. Programs can interpret them. "
               "Avoid secrets: other processes or terminal output may expose them.");
@@ -200,13 +223,14 @@ public:
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         outer->addWidget(status);
-        auto *background = destination.hasTab ? new BackgroundTab(activation) : nullptr;
+        auto *background = destination.hasTab && !destination.isSplit() ? new BackgroundTab(activation) : nullptr;
         if (background) outer->addWidget(background);
         auto *buttons = new QHBoxLayout;
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("programCancel");
         review->setObjectName("programReview");
         create->setObjectName("programOpen");
+        if (destination.isSplit()) create->setText("Open split");
         buttons->addWidget(review);
         buttons->addStretch();
         buttons->addWidget(cancel);
@@ -217,9 +241,7 @@ public:
             button->installEventFilter(this);
         }
         picker->installEventFilter(this);
-        folder->installEventFilter(this);
         arguments->installEventFilter(this);
-        connect(folder, &QLineEdit::textChanged, this, &ProgramTab::invalidate);
         connect(arguments, &QPlainTextEdit::textChanged, this, &ProgramTab::invalidate);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
         activation.bind(review, [this, scroll] {
@@ -237,7 +259,8 @@ public:
         });
         invalidate();
         open();
-        folder->setFocus();
+        if (folder) folder->setFocus();
+        else arguments->setFocus();
     }
 
 private:
@@ -283,22 +306,27 @@ private:
 
     bool unchanged() const
     {
-        return folder->text() == directory && arguments->document()->toRawText() == raw;
+        return (!folder || folder->text() == directory) && arguments->document()->toRawText() == raw;
     }
 
     void inspect()
     {
         invalidate();
-        directory = folder->text();
-        if (!programPath(directory))
-            return report("Enter an absolute working folder up to 4095 UTF-8 bytes without control or direction marks.");
+        if (folder) {
+            directory = folder->text();
+            if (!programPath(directory))
+                return report("Enter an absolute working folder up to 4095 UTF-8 bytes without control or direction marks.");
+        }
         if (arguments->document()->characterCount() > 32769)
             return report("Shorten the arguments. The request must fit in 32 KiB.");
         raw = arguments->document()->toRawText();
         QJsonArray args;
         const auto error = ProgramInput::parseArguments(raw, args);
         if (!error.isEmpty()) return report(error);
-        QJsonObject source{{"program", path}, {"args", args}, {"cwd", directory}};
+        QJsonObject source{{"program", path}, {"args", args}};
+        if (destination.isSplit()) source.insert("placement", destination.split.placement);
+        if (folder) source.insert("cwd", directory);
+        else source.insert("project", destination.split.project);
         if (!expectedVersion.isEmpty()) source.insert("expectedVersion", expectedVersion);
         const auto input = QJsonDocument(source).toJson(QJsonDocument::Compact);
         if (input.size() > 32768) return report("Shorten the arguments or paths. The request must fit in 32 KiB.");
@@ -321,30 +349,39 @@ private:
                 data["space"] != destination.space || data["layout"] != destination.revision || data["source"] != source ||
                 !safeText(name) || executable.isEmpty() || !programPath(cwd)) {
                 if (data["refused"] == "unsupported")
-                    return report("Review failed. Check the executable format. Scripts need a complete #! line within 256 bytes and up to four interpreters without loops. Nothing started.");
+                    return report((destination.isSplit() ? QString("Check program.split support on this host and the executable format. ") :
+                                                          QString("Review failed. Check the executable format. ")) +
+                                  "Scripts need a complete #! line within 256 bytes and up to four interpreters without loops. Nothing started.");
                 if (data["refused"] == "invalid")
                     return report("Review failed. Check the folder and arguments. Each #! line needs an absolute interpreter path. Nothing started.");
                 if (data["refused"] == "missing")
                     return report("Review failed. Check for a missing program, interpreter or working folder. Nothing started.");
+                if (destination.isSplit())
+                    return report("Review failed. Check the program, interpreters and working folder, then reopen Split to refresh the destination. "
+                                  "If a saved program changed, review it in Saved programs and make a new draft. Nothing started.");
                 return report(expectedVersion.isEmpty()
                     ? "Review failed. Check the program, interpreters and folder, or reopen New tab to refresh the destination. Nothing started."
                     : "Review failed. Check the folder and destination. If the program or an interpreter changed, review it in Saved programs and make a new draft. Nothing started.");
             }
-            details->setPlainText("Host · New tab in " + quotedLiteral(name) + " · Space " + destination.space +
+            const auto target = destination.isSplit() ? destination.splitDetails() + "\nSpace: " : QStringLiteral("New tab in ");
+            details->setPlainText("Host · " + target + quotedLiteral(name) + " · Space " + destination.space +
                 "\nProgram: " + quotedLiteral(path) + "\n" + executable +
                 (expectedVersion.isEmpty() ? QString{} : "\nSaved version: " + expectedVersion) +
-                "\nWorking folder: " + quotedLiteral(directory) + "\nResolved folder: " + quotedLiteral(cwd) +
+                (folder ? "\nWorking folder: " + quotedLiteral(directory) : QString{}) +
+                "\nResolved folder: " + quotedLiteral(cwd) +
                 "\nLiteral arguments: " + quotedLiteral(source["args"]));
             body = input;
             create->setEnabled(true);
-            report("Review ready · Check the details. Open new tab rechecks the program, folder and destination.");
+            report(destination.isSplit()
+                ? "Review ready · Open split rechecks the program, folder and destination, then starts the program immediately."
+                : "Review ready · Check the details. Open new tab rechecks the program, folder and destination.");
         }, input);
     }
 
     const QJsonObject instance;
     const Destination destination;
     const QString path, expectedVersion;
-    LocalField *folder = new LocalField;
+    LocalField *folder = nullptr;
     QPlainTextEdit *arguments = new QPlainTextEdit;
     QPlainTextEdit *details = new QPlainTextEdit;
     QLabel *status = new QLabel;
@@ -363,6 +400,7 @@ public:
     {
         setObjectName("availablePrograms");
         setWindowTitle(agents() ? "Start agent · Host terminal" : "Available programs");
+        if (this->destination.isSplit()) setWindowTitle(windowTitle() + " · New split");
         if (agents() && agents()->owner == instance) {
             order = agents()->recent;
             recentCount = order.size();
@@ -777,8 +815,9 @@ void showPrograms(QWidget *parent, const QJsonObject &instance)
     new Programs(parent, instance);
 }
 
-void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
-                   StartProgram start, AgentChoices *agents)
+QDialog *chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
+                       StartProgram start, AgentChoices *agents, const ProgramSplit &split)
 {
-    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), hasTab, std::move(start), agents});
+    return new Programs(parent, layout["instance"].toObject(),
+                        {space, layout["revision"].toString(), hasTab, std::move(start), agents, split});
 }

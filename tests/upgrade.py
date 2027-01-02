@@ -120,12 +120,16 @@ class Upgrade(runtime.LocalDesk):
                              {'refused': 'unsupported'})
         self.assertNotIn('program.reporter', names)
         self.assertNotIn('program.tab', names)
+        self.assertNotIn('program.split', names)
         self.assertNotIn('program.script', names)
         old_layout = json.loads(self.cli('tabs'))['layout']
-        self.assertEqual(json.loads(self.cli('program-review', old_layout['space'], old_layout['revision'], '--stdin',
-                                             '--instance', original['boot'], original['keeper'], failure='Unsupported',
-                                             data=json.dumps(dict(program='/bin/true', args=[], cwd=str(self.root))).encode())),
-                         {'refused': 'unsupported'})
+        tab, = old_layout['tabs']
+        placement = dict(tab=tab['id'], expected=tab['revision'], anchor=initial['target'], side='right')
+        source = dict(program='/bin/true', args=[], cwd=str(self.root))
+        for request in [source, dict(source, placement=placement)]:
+            self.assertEqual(json.loads(self.cli('program-review', old_layout['space'], old_layout['revision'], '--stdin',
+                                                 '--instance', original['boot'], original['keeper'], failure='Unsupported',
+                                                 data=json.dumps(request).encode())), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], old_layout)
         self.assertNotIn('program.report', names)
         self.assertEqual(json.loads(self.cli('reports', pane, '--reporter', failure='Unsupported')), {'refused': 'unsupported'})

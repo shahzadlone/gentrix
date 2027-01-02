@@ -7,6 +7,7 @@
 #include <QString>
 #include <functional>
 
+class QDialog;
 class QWidget;
 
 // Only built-in labels and command names, never paths, arguments or grants.
@@ -21,5 +22,11 @@ struct AgentChoices {
 
 void showPrograms(QWidget *parent, const QJsonObject &instance);
 using StartProgram = std::function<void(QString operation, QString review, QByteArray body, TabDelivery delivery)>;
-void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
-                   StartProgram start, AgentChoices *agents);
+struct ProgramSplit {
+    QJsonObject placement;
+    QString project;
+    int percent = 50;
+    bool floating = false;
+};
+QDialog *chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
+                       StartProgram start, AgentChoices *agents, const ProgramSplit &split = {});

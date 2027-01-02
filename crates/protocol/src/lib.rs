@@ -438,6 +438,33 @@ impl Launch {
     }
 }
 
+/// A reviewed program beside one exact occupant, never a shell allocation.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ProgramSplit {
+    pub launch: Launch,
+    pub space: SpaceId,
+    pub layout: Revision,
+    pub directory: DirectoryIdentity,
+    pub executable: String,
+    pub placement: Placement,
+    pub project: Option<Project>,
+}
+
+impl ProgramSplit {
+    pub fn validate(&self) -> Result<(), Refusal> {
+        self.launch.validate()?;
+        if self.directory.created_nanos >= 1_000_000_000
+            || self.project.as_ref().is_some_and(|project| {
+                project.root != self.launch.cwd || project.identity != self.directory
+            })
+        {
+            return Err(Refusal::Invalid);
+        }
+        Ok(())
+    }
+}
+
 /// A remembered desktop shell, not a general command replay. The operation
 /// and every property of the original allocation are part of its identity.
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -808,6 +835,7 @@ pub enum Action {
         directory: DirectoryIdentity,
         executable: String,
     },
+    ProgramSplit(Box<ProgramSplit>),
     CreateSpace {
         operation: OperationId,
         instance: Instance,

@@ -625,18 +625,27 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             Ok(action) => action,
             Err(reason) => return print_outcome(Outcome::Refused(reason)),
         };
-        // Persist only the receipt address. In particular, a missing ACK
-        // must never offer a program retry or a substitute home shell.
+        // Keep the original seat for inspection, never enough to replay
+        // the command or authorize a substitute shell after a missing ACK.
+        let (placement, project, kind) = match &action {
+            Action::ProgramSplit(request) => (
+                Some(request.placement),
+                request.project.as_ref().map(|project| project.id),
+                "split",
+            ),
+            Action::ProgramTab { .. } => (None, None, "tab"),
+            _ => return Err(invalid()),
+        };
         Store::save(Reminder {
             operation,
             instance,
             space,
             layout: layout.revision,
-            placement: None,
-            project: None,
+            placement,
+            project,
             proof: None,
         })?;
-        return dispatch_open(client, action, operation, instance, space, "tab", progress);
+        return dispatch_open(client, action, operation, instance, space, kind, progress);
     }
     let mut launch = tabs::home_shell(instance, Client::operation_id()?)?;
     let (placement, project) = match rest {

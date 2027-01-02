@@ -266,7 +266,7 @@ private:
 ToolGroup terminalTools(const QString &project, bool hasPane, std::function<void()> plain,
                         std::function<void()> folder)
 {
-    ToolGroup group{"Terminal", "Start a new Host shell. No existing input or program is copied.", {}};
+    ToolGroup group{"Terminal", "Start a new Host shell or review a program and its arguments. No existing input is copied.", {}};
     if (project.isEmpty()) {
         group.choices.append({"Plain shell at Home", "Start a Host shell in your home directory.", "Open shell", std::move(plain)});
         group.choices.append({"Choose folder…", hasPane ? "Review the current pane’s directory or choose another folder. Optionally limit memory for the new Host shell."
@@ -278,6 +278,19 @@ ToolGroup terminalTools(const QString &project, bool hasPane, std::function<void
                               "Review limits…", std::move(folder)});
     }
     return group;
+}
+
+ToolChoice programTool(const QString &project, std::function<void()> choose)
+{
+    const auto where = project.isEmpty() ? QString("the folder") : "the root of project " + project;
+    return {"Run program…", "Choose a Host executable. Review " + where + " and literal arguments before opening a terminal.",
+            "Choose program…", std::move(choose)};
+}
+
+ToolGroup agentTool(std::function<void()> choose)
+{
+    return {"Start agent…", "Check local agent commands. Review the program and arguments before opening a terminal. No automatic sign-in or session resume.",
+            {}, std::move(choose)};
 }
 
 void chooseTool(QWidget *window, const QString &title, const QString &destination, QList<ToolGroup> groups,

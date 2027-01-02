@@ -1647,6 +1647,30 @@ assert os.read(0, 1) == b'q'
         self.cli('inspect', OP, failure='Missing')
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
 
+    def test_program_split_needs_the_installed_client_and_all_launch_authorities(self):
+        self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        tab, = layout['tabs']
+        launch = dict(operation=OP, instance=layout['instance'], program='/bin/true', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        directory = dict(device='1', inode='2', createdSecs='3', createdNanos=0)
+        placement = dict(tab=tab['id'], expected=tab['revision'], anchor=tab['root'], side='right')
+        request = dict(launch=launch, space=layout['space'], layout=layout['revision'], executable='sha256:' + 'a' * 64,
+                       directory=directory, placement=placement)
+        methods = ['program.split', 'program.tab', 'space.open', 'shell.directory', 'pane.split']
+        project = dict(id='2' * 32, root=launch['cwd'], identity=directory)
+        for binding, required in [(None, methods), (project, methods + ['project.open'])]:
+            split = dict(request, project=binding)
+            for missing in required:
+                with self.assertRaises(EOFError):
+                    self.connect([m for m in required if m != missing])(program_split=split)
+            self.assertEqual(self.connect(required)(program_split=split), {'refused': 'denied'})
+        for invalid in [dict(request, placement=None), dict(request, check=True)]:
+            with self.assertRaises(EOFError):
+                self.connect(methods)(program_split=invalid)
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+
     def test_scratch_launch_cannot_shed_directory_or_manual_open_authority(self):
         layout = json.loads(self.cli('tabs'))['layout']
         launch = dict(operation=OP, instance=layout['instance'], program='/bin/sh', args=[],

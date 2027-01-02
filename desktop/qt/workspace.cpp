@@ -3293,7 +3293,6 @@ private:
         }, [this, layout, space, ticket, current] {
             if (current()) chooseFolder(layout, space, ticket);
         });
-        terminals.detail = "Start a new Host shell or review a program and its arguments. No existing input is copied.";
         if (!ticket.tab.isEmpty()) {
             terminals.choices.append({"Background shell at Home", "Start one Host shell in your home directory. Keep this tab and input. Check Operations for the reminder.",
                                       "Open in background", [this, current] {
@@ -3312,10 +3311,8 @@ private:
                 if (current()) allocate({"--program", operation, "--review", review}, {}, body, delivery);
             }, agents);
         };
-        terminals.choices.append({"Run program…", "Choose a Host executable. Review the folder and literal arguments before opening one terminal tab.",
-                                  "Choose program…", [program] { program(nullptr); }});
-        ToolGroup agents{"Start agent…", "Check local agent commands. Review the program and arguments before opening a terminal. No automatic sign-in or session resume.",
-                         {}, [this, program] { program(&agentChoices); }};
+        terminals.choices.append(programTool({}, [program] { program(nullptr); }));
+        auto agents = agentTool([this, program] { program(&agentChoices); });
         ToolGroup places{"Places", "Organize the local workspace or inspect checkouts. Nothing starts on selection.", {}};
         places.choices.append({"New space…", "Review a new space on this machine. Enter it or create in the background.",
                                "Review space…", [this, current] {
@@ -3887,7 +3884,7 @@ private:
                     [page, best](const QString &side, int percent) {
                         return page->preview(side == "window" ? best : side, percent, side == "window");
                     }, existing,
-                    [this, page, layout, target, project](const SplitPlan &plan, const SplitSource &source, bool folder) {
+                    [this, page, layout, target, project](const SplitPlan &plan, const SplitSource &source, SplitTool tool) {
             if (!source.tab.isEmpty()) {
                 reviewTransfer(source.tab, source.pane, page->id, plan);
                 return;
@@ -3905,14 +3902,22 @@ private:
             };
             if (!current())
                 return;
-            if (!folder) {
+            if (tool == SplitTool::Shell) {
                 allocate({plan.anchor, plan.side, target.revision}, plan);
-                return;
+            } else if (tool == SplitTool::Folder) {
+                page->placement = newPaneInFolder(page, layout, target, plan, project, [this, current, plan](QStringList proposal, TabDelivery delivery) {
+                    if (current()) allocate(proposal, plan, {}, delivery);
+                });
+            } else {
+                const ProgramSplit destination{{{"tab", target.tab}, {"anchor", target.target}, {"side", plan.side}, {"expected", target.revision}},
+                                               project, plan.percent, plan.floating};
+                page->placement = chooseProgram(pages->window(), layout, target.space, false,
+                    [this, current, plan](QString operation, QString review, QByteArray body, TabDelivery delivery) {
+                        if (current() && delivery == TabDelivery::Enter)
+                            allocate({"--program", operation, "--review", review}, plan, body);
+                    }, tool == SplitTool::Agent ? &agentChoices : nullptr, destination);
+                connect(page->placement, &QDialog::rejected, page, [page] { page->setFocus(); });
             }
-            page->placement = newPaneInFolder(page, layout, target, plan, project, [this, current, plan](QStringList proposal, TabDelivery delivery) {
-                if (current())
-                    allocate(proposal, plan, {}, delivery);
-            });
         }, selected == "best" ? best : selected, *fence.keys, page->autoBalance);
     }
 

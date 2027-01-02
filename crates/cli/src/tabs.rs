@@ -52,6 +52,8 @@ pub fn checked(client: &mut Client, action: Action) -> io::Result<Outcome> {
             | Action::OpenIn { .. }
             | Action::SplitProject { .. }
             | Action::Split { .. }
+            | Action::ProgramTab { .. }
+            | Action::ProgramSplit(_)
             | Action::Allocation { .. }
             | Action::ParkTabs(_)
             | Action::MoveTabs(_)

@@ -219,13 +219,13 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         if (!scope.hostAllowed)
             return {anchor, {"pane.transfer"}, "transferred for both tabs after review. No new shell. Choose the source in Open here → Existing tab.",
                     "Moving back needs another review; retired tabs cannot be restored."};
-        QStringList choices{"pane.transfer", "pane.split"};
+        QStringList choices{"pane.transfer", "pane.split", "program.split", "program.tab", "program.script", "space.open", "shell.directory"};
         if (scope.project.isEmpty())
             choices << "shell.split_directory" << "shell.managed" << "run.managed";
         else
             choices << "project.open";
         return {anchor, choices,
-                "opened for a new shell, or transferred for both tabs when moving an existing pane. The source is chosen in review.",
+                "opened for a shell or reviewed program, or transferred for both tabs when moving an existing pane. Program arguments may be visible to other processes.",
                 launch + " Moving back needs another review; retired tabs cannot be restored.",
                 window || scope.incomingSide.isEmpty() ? "" : "pane.split"};
     }

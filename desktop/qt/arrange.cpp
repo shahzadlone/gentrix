@@ -87,7 +87,7 @@ public:
     }
 
     SplitSource source;
-    bool folder = false;
+    SplitTool tool = SplitTool::Shell;
 };
 
 // Only the private widget geometry changes. In particular no pointer move
@@ -455,7 +455,7 @@ QString splitSide(const QString &action)
 
 QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      bool hostAllowed, const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
-                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
+                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, SplitTool)> commit,
                      const QString &selected, const KeyTable &keys, bool autoBalance)
 {
     const auto pane = target.pane();
@@ -577,15 +577,31 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
                 {{"kind", "split"}, {"anchor", target.pane()}, {"side", side == "window" ? best : side}}));
         }
         const auto where = side == "window" ? "Float here · Other windows and recovery: tile " + best : side;
-        const auto pending = project.isEmpty() ? QString("Folder pending review") : path + " · Limits pending review";
-        if (moving)
-            choice->setText("Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell.");
-        else if (launch)
-            choice->setText("New pane · " + where + " · " + (content->folder ? pending : path));
-        else
-            choice->setText("Choose a pane in Open here → Existing tab · " + where);
-        open->setText(!launch ? "Review move…" : !content->folder ? "Open host shell" :
-                      project.isEmpty() ? "Review folder…" : "Review limits…");
+        if (launch) {
+            auto pending = path;
+            switch (content->tool) {
+            case SplitTool::Shell:
+                open->setText("Open host shell");
+                break;
+            case SplitTool::Folder:
+                pending = project.isEmpty() ? QString("Folder pending review") : path + " · Limits pending review";
+                open->setText(project.isEmpty() ? "Review folder…" : "Review limits…");
+                break;
+            case SplitTool::Program:
+            case SplitTool::Agent: {
+                const bool agent = content->tool == SplitTool::Agent;
+                pending = agent ? "Agent command pending review" : "Program pending review";
+                if (!project.isEmpty()) pending += " · " + path;
+                open->setText(agent ? "Choose agent…" : "Choose program…");
+                break;
+            }
+            }
+            choice->setText("New pane · " + where + " · " + pending);
+        } else {
+            choice->setText(moving ? "Move pane " + content->source.pane + " · " + where + " · Same job and folder. No new shell." :
+                                     "Choose a pane in Open here → Existing tab · " + where);
+            open->setText("Review move…");
+        }
         open->setEnabled(moving || launch);
         if (dialog->isVisible()) dialog->adjustSize();
     };
@@ -600,23 +616,27 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
                      [dialog, parent, space, pane, project, group, share, content, existing, describe, hostAllowed, keys = keys.listKeys("palette")] {
         const auto side = group->checkedButton()->objectName();
         const auto percent = share->value();
-        const auto select = [content, describe, dialog, offered = dialog->intent](const SplitSource &source, bool folder) {
+        const auto select = [content, describe, dialog, offered = dialog->intent](SplitTool tool, const SplitSource &source = {}) {
             if (offered != dialog->intent) return;
             content->source = source;
-            content->folder = folder;
+            content->tool = tool;
             describe();
         };
         QList<ToolGroup> groups;
-        if (hostAllowed)
-            groups.append(terminalTools(project, true, [select] { select({}, false); }, [select] { select({}, true); }));
+        if (hostAllowed) {
+            auto terminal = terminalTools(project, true, [select] { select(SplitTool::Shell); }, [select] { select(SplitTool::Folder); });
+            terminal.choices.append(programTool(project, [select] { select(SplitTool::Program); }));
+            groups.append(std::move(terminal));
+        }
         if (!existing.isEmpty()) {
             ToolGroup peers{"Existing tab", "Reuse a running job from another tab in this space and project. No new shell.", {}};
             for (const auto &source : existing) {
                 peers.choices.append({"Move pane " + source.pane.left(6) + " · " + source.label,
-                                      "Tab " + source.tab + "\nPane " + source.pane, {}, [source, select] { select(source, false); }});
+                                      "Tab " + source.tab + "\nPane " + source.pane, {}, [source, select] { select(SplitTool::Shell, source); }});
             }
             groups.append(std::move(peers));
         }
+        if (hostAllowed) groups.append(agentTool([select] { select(SplitTool::Agent); }));
         chooseTool(parent->window(), "Open here", space + " · " + side + " · " + QString::number(percent) +
                    "%\nBeside pane " + pane, std::move(groups), keys, dialog);
     });
@@ -630,12 +650,11 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
         const auto side = group->checkedButton()->objectName();
         const bool window = side == "window";
         const SplitPlan plan{pane, window ? best : side, share->value(), window, dialog->shareEdited};
-        if (!content->source.tab.isEmpty()) {
-            commit(plan, content->source, false);
-        } else {
-            const bool folder = content->folder;
-            if (acceptLayer(dialog)) commit(plan, {}, folder);
-        }
+        const auto tool = content->tool;
+        if (!content->source.tab.isEmpty())
+            commit(plan, content->source, tool);
+        else if (acceptLayer(dialog))
+            commit(plan, {}, tool);
     });
     dialog->open();
     return dialog;

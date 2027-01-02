@@ -20,6 +20,8 @@ struct SplitPlan {
     bool shareEdited = false;
 };
 
+enum class SplitTool { Shell, Folder, Program, Agent };
+
 struct SplitSource {
     QString tab, pane, label;
 };
@@ -28,5 +30,5 @@ struct Ticket;
 QString splitSide(const QString &action);
 QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      bool hostAllowed, const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
-                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
+                     const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, SplitTool)> commit,
                      const QString &selected, const class KeyTable &keys, bool autoBalance);

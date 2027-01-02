@@ -3839,12 +3839,8 @@ read draft'''
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('reminders')), dict(reminders=[]))
 
-    def test_run_program_tab_requires_fresh_review_and_preserves_literal_arguments_and_draft(self):
-        pane = self.cli('open', '--', '/bin/cat')
-        original = self.status(pane)
-        folder = self.root / 'here with spaces'
-        folder.mkdir()
-        program = self.root / 'show $arguments'
+    def literal_program(self, name):
+        program = self.root / name
         program.write_text(r'''#!/bin/sh
 echo $$ >> "$HOME/launches"
 pwd -P
@@ -3853,6 +3849,73 @@ printf '<%s>\n' "$@"
 exec /bin/cat
 ''')
         program.chmod(0o700)
+        return program
+
+    def test_run_program_split_preserves_literal_arguments_draft_and_share(self):
+        self.program_split('run')
+
+    def test_project_program_split_uses_saved_root_not_anchor_cwd(self):
+        self.program_split('project')
+
+    def test_start_agent_split_reviews_the_available_command(self):
+        self.program_split('agent')
+
+    def test_floating_program_split_retains_its_dock_side_and_share(self):
+        self.program_split('float')
+
+    def test_cancelling_reviewed_program_split_starts_nothing(self):
+        self.program_split('cancel')
+
+    def program_split(self, mode):
+        folder = self.root / 'here with spaces'
+        folder.mkdir()
+        project = None
+        if mode == 'project':
+            project = self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])
+            pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        else:
+            pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        before = json.loads(self.cli('tabs'))['layout']
+        tab, = before['tabs']
+        program = self.literal_program('omp' if mode == 'agent' else 'show $arguments')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', SHELL=str(self.root / 'missing shell'), PATH=str(self.root))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--program-split', mode, pane, tab['id'], program, folder, project or ''],
+               cwd=self.root, env=env, timeout=30, check=True)
+        jobs = json.loads(self.cli('list'))
+        anchor, = (job for job in jobs if job['target'] == original['target'])
+        self.assertEqual(anchor['pid'], original['pid'])
+        self.assertEqual(anchor['grants']['writer']['generation'], '1')
+        self.assertEqual(anchor['grants']['size'], original['grants']['size'])
+        self.assertTrue(self.cli('capture', pane).endswith('kept-draft'))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        layout = json.loads(self.cli('tabs'))['layout']
+        if mode == 'cancel':
+            self.assertEqual(jobs, [anchor])
+            self.assertEqual(layout, before)
+            self.assertFalse((self.root / 'launches').exists())
+            return
+
+        current, = layout['tabs']
+        self.assertEqual((current['id'], current['root']), (tab['id'], original['target']))
+        branch, = current['splits']
+        launched, = (job for job in jobs if job != anchor)
+        self.assertEqual((branch['anchor'], branch['side'], branch['target']), (pane, 'right', launched['target']))
+        child = launched['target']['pane']
+        self.assertEqual(json.loads(self.cli('address', child)).get('project'), project)
+        self.assertEqual((self.root / 'launches').read_text(), f"{launched['pid']}\n")
+        self.assertEqual(self.cli('capture', child).splitlines(),
+                         [str(folder), 'argc=6', '<two words>', '<>', '<$HOME>', '<*>', '<$(touch injected)>', '<--offline>'])
+        self.assertFalse((folder / 'injected').exists())
+
+    def test_run_program_tab_requires_fresh_review_and_preserves_literal_arguments_and_draft(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        folder = self.root / 'here with spaces'
+        folder.mkdir()
+        program = self.literal_program('show $arguments')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen', SHELL=str(self.root / 'missing shell'))
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
