@@ -32907,6 +32907,127 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
     }
 
+    void archiveInspection()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 770);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo private-draft");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo private-draft"));
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(tree && tree->topLevelItemCount() == 1 && tree->topLevelItem(0)->text(0) == "report.zip");
+        tree->setCurrentItem(tree->topLevelItem(0));
+        tree->setFocus();
+        QTest::keyClick(tree, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+        QTRY_VERIFY(modal()->findChild<QPushButton *>("previewArchive"));
+        auto *button = modal()->findChild<QPushButton *>("previewArchive");
+        button->setFocus();
+        QTest::keyClick(button, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "privateArchive");
+        QPointer<QWidget> archive = modal();
+        auto *rows = archive->findChild<QTreeWidget *>("archiveEntries");
+        auto *status = archive->findChild<QLabel *>("archiveStatus");
+        auto *read = archive->findChild<QPushButton *>("readArchiveMember");
+        auto *nested = archive->findChild<QPushButton *>("browseNested");
+        auto *back = archive->findChild<QPushButton *>("archiveBack");
+        auto *keep = archive->findChild<QPushButton *>("keepArchive");
+        auto *path = archive->findChild<QPlainTextEdit *>("archiveSelection");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QTRY_VERIFY2(rows->hasFocus() && rows->topLevelItemCount() == 5, qPrintable(status->text()));
+        QVERIFY(!back->isEnabled() && keep->isVisible());
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QFile watch;
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "archives/report.zip", IN_ACCESS | IN_OPEN) >= 0);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(path->toPlainText().contains("../outside") && !nested->isEnabled() && !read->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(path->toPlainText().contains("alias") && !nested->isEnabled() && !read->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(!read->isEnabled() && nested->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(read->isEnabled() && nested->isEnabled());
+        QTest::mousePress(nested, Qt::LeftButton);
+        QTest::keyClick(rows, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_Up);
+        QTest::mouseRelease(nested, Qt::LeftButton);
+        QVERIFY(rows->isEnabled() && status->text().startsWith("ZIP"));
+        inotify_event event{};
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        if (!capture.isEmpty()) QVERIFY(archive->grab().save(capture + ".archive.png", "PNG"));
+        nested->click();
+        QTRY_VERIFY2(rows->isEnabled() && status->text().startsWith("TAR.GZ"), qPrintable(status->text()));
+        QCOMPARE(rows->topLevelItemCount(), 2);
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(path->toPlainText().contains("#4 · report.tar.gz\n#1 · data/deep.zip"));
+        nested->click();
+        QTRY_VERIFY2(rows->isEnabled() && status->text().contains("Level 3"), qPrintable(status->text()));
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(!nested->isEnabled() && read->isEnabled());
+        read->click();
+        QTRY_VERIFY2(archive->findChild<QTextEdit *>("archiveText"), qPrintable(status->text()));
+        auto *body = archive->findChild<QTextEdit *>("archiveText");
+        QCOMPARE(body->toPlainText(), "東京\n⟨U+001B⟩[31m<b>raw</b>⟨U+202E⟩");
+        QVERIFY(body->isReadOnly() && body->find("raw"));
+        auto *format = archive->findChild<QComboBox *>("archiveDisplay");
+        format->setCurrentIndex(1);
+        auto *hex = archive->findChild<QTextEdit *>("privateHex");
+        QVERIFY(hex && hex->isVisible() && hex->toPlainText().contains("0a 1b 5b 33 31 6d"));
+        format->setCurrentIndex(0);
+        QCOMPARE(body->textCursor().selectedText(), "raw");
+        keep->click();
+        QTRY_VERIFY(!modal() && archive && archive->isVisible() && archive->parentWidget() == desk.get());
+        QVERIFY(QTest::qWaitForWindowActive(archive));
+        QCOMPARE(body->textCursor().selectedText(), "raw");
+        if (!capture.isEmpty()) QVERIFY(archive->grab().save(capture + ".nested-member.png", "PNG"));
+        back->click();
+        QTRY_VERIFY(rows->hasFocus());
+        QCOMPARE(rows->currentItem()->text(1), "cells.txt");
+        QTest::keyClick(rows, Qt::Key_Down);
+        QCOMPARE(rows->currentItem()->text(1), "bytes.bin");
+        QVERIFY(read->isVisible() && read->isEnabled());
+        read->setFocus();
+        QTest::keyClick(read, Qt::Key_Space);
+        QTRY_VERIFY2(archive->findChild<QTextEdit *>("privateHex"), qPrintable(status->text()));
+        QVERIFY(!format->isVisible());
+        QVERIFY(archive->findChild<QTextEdit *>("privateHex")->toPlainText().startsWith("0000  00 ff 1b"));
+        while (::read(fd, &event, sizeof(event)) > 0) {}
+        back->click();
+        QCOMPARE(rows->currentItem()->text(1), "bytes.bin");
+        back->click();
+        QCOMPARE(rows->currentItem()->text(1), "data/deep.zip");
+        back->click();
+        QCOMPARE(rows->currentItem()->text(1), "report.tar.gz");
+        QVERIFY(!back->isEnabled());
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        QFile changed("archives/report.zip");
+        QVERIFY(changed.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(changed.write("replaced"), 8);
+        changed.close();
+        QTest::keyClick(rows, Qt::Key_Down);
+        read->click();
+        QTRY_VERIFY2(status->text().contains("changed"), qPrintable(status->text()));
+        QVERIFY(rows->isVisible() && !archive->findChild<QTextEdit *>("archiveText"));
+        QCOMPARE(rows->currentItem()->text(1), "after.txt");
+        archive->close();
+        QTRY_VERIFY(!archive);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        files->click();
+        QTRY_VERIFY(terminal->hasFocus() && terminal->toPlainText().contains("echo private-draft"));
+    }
+
     void photograph()
     {
         auto desk = makeDesk({}, false);
@@ -43001,6 +43122,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--file-archive")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "archiveInspection"});
     if (test.panes.size() == 2 && test.panes.first() == "--file-photo")
         return QTest::qExec(&test, QStringList{app.applicationName(), "photograph"});
     if (test.panes.size() == 2 && test.panes.first() == "--file-table")

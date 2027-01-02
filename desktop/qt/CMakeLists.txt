@@ -54,7 +54,7 @@ file(CONFIGURE OUTPUT desk_swatches.inc CONTENT "@swatches@" @ONLY)
 
 add_library(desk OBJECT activity.cpp arrange.cpp colors.cpp copy_mode.cpp cursor_trace.cpp customize.cpp desk.cpp divider_review.cpp draft_request.cpp duration.cpp end.cpp find.cpp grip.cpp health.cpp history.cpp keys.cpp lifecycle.cpp list_editor.cpp operations.cpp palette.cpp pane_float.cpp pane_paths.cpp pane_transfer.cpp pane_tray.cpp park.cpp pattern.cpp pointer.cpp profile.cpp profile_conflict.cpp profile_watch.cpp projects.cpp rearrange.cpp recovery.cpp rectangle.cpp scene.cpp search.cpp selection.cpp setup.cpp shelf.cpp shortcuts.cpp sizing.cpp spaces.cpp tab_display.cpp temporary.cpp terminal.cpp theme_gallery.cpp watch.cpp workspace.cpp)
 target_sources(desk PRIVATE agent_rail.cpp alert_settings.cpp focus_desk.cpp local_field.cpp power.cpp question_delivery.cpp restart_impact.cpp zoom_cue.cpp)
-target_sources(desk PRIVATE delimited.cpp private_photo.cpp private_table.cpp)
+target_sources(desk PRIVATE delimited.cpp private_archive.cpp private_photo.cpp private_table.cpp)
 target_include_directories(desk PRIVATE "${CMAKE_CURRENT_BINARY_DIR}")
 target_link_libraries(desk PUBLIC Qt6::Widgets Qt6::Concurrent PkgConfig::PCRE2 gentrix-desktop)
 target_sources(desk PRIVATE action_explain.cpp cold_layout.cpp gents.cpp guide.cpp memory_strip.cpp methods.cpp new_folder.cpp output_search.cpp pressure.cpp private_copy.cpp profile_export.cpp profile_import.cpp profile_migration.cpp recovery_folder.cpp resource_overview.cpp saved_output.cpp session_map.cpp space_status.cpp terminal_controls.cpp tool_picker.cpp typography.cpp window_projection.cpp workspace_settings.cpp)

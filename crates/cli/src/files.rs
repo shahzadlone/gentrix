@@ -1,5 +1,6 @@
 //! Local file metadata and explicit private reads. Never interpret path bytes
 //! as a pathspec, a URL, a shell command or a path outside the saved root.
+mod archive;
 mod find;
 mod photo;
 pub(super) mod snapshot;
@@ -323,7 +324,7 @@ pub(super) fn bytes(client: &mut Client, id: &str, mode: ByteMode) -> io::Result
 
 // The CLI is a one-request process. Bound the decoder here, not in the
 // desktop or either service. Never relax a tighter inherited limit.
-fn photo_limits() -> Result<(), Refusal> {
+fn decoder_limits() -> Result<(), Refusal> {
     for (resource, ceiling) in [
         (libc::RLIMIT_CORE, 0),
         (libc::RLIMIT_CPU, 6),
@@ -345,6 +346,35 @@ fn photo_limits() -> Result<(), Refusal> {
     Ok(())
 }
 
+pub(super) fn inspect_archive(
+    client: &mut Client,
+    id: &str,
+    parts: &[String],
+    preview: bool,
+) -> io::Result<()> {
+    if preview && parts.is_empty() {
+        return Err(invalid());
+    }
+    if parts.len() > 2 + usize::from(preview) {
+        return print_outcome(Outcome::Refused(Refusal::Exhausted));
+    }
+    let route = parts
+        .iter()
+        .map(|part| {
+            if part.starts_with('0') || !part.bytes().all(|b| b.is_ascii_digit()) {
+                return Err(invalid());
+            }
+            part.parse::<usize>().map_err(|_| invalid())
+        })
+        .collect::<io::Result<Vec<_>>>()?;
+    let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
+    let result = observe(&project, |file, _| {
+        decoder_limits()?;
+        archive::read(&file.format_source()?, &route, preview)
+    });
+    publish(client, &project, result)
+}
+
 pub(super) fn photograph(client: &mut Client, id: &str) -> io::Result<()> {
     #[derive(Serialize)]
     struct Preview {
@@ -354,7 +384,7 @@ pub(super) fn photograph(client: &mut Client, id: &str) -> io::Result<()> {
     }
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
     let result = observe(&project, |file, _| {
-        photo_limits()?;
+        decoder_limits()?;
         let data = file.format_source()?;
         Ok(Preview {
             size: Revision(file.before.len()),

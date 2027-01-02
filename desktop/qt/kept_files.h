@@ -11,6 +11,7 @@
 #include <QMenu>
 #include <QPushButton>
 #include <QToolButton>
+#include <QWindow>
 
 class KeptFiles;
 
@@ -116,6 +117,10 @@ private:
             const auto number = QString::number(++serial);
             auto *desk = window();
             preview->hide();
+            // Reuse the reader and its selection, not the native modal
+            // surface. Otherwise Qt can still have that surface focused
+            // while no widget window owns the next keyboard action.
+            if (auto *surface = preview->windowHandle()) surface->destroy();
             preview->setParent(desk, Qt::Window);
             preview->setWindowModality(Qt::NonModal);
             preview->setAttribute(Qt::WA_QuitOnClose, false);

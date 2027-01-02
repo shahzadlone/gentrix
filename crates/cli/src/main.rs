@@ -138,6 +138,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix files-read PROJECT_ID [--bytes] [--instance BOOT KEEPER]  (key on stdin; private text or complete base64 bytes up to 64 KiB)\n\
   gentrix files-read PROJECT_ID --table-source [--instance BOOT KEEPER]  (key on stdin; complete base64 UTF-8 without NUL up to 8 MiB)\n\
   gentrix files-read PROJECT_ID --photo [--instance BOOT KEEPER]  (key on stdin; oriented RGB preview from a JPEG up to 8 MiB and 16 MP)\n\
+  gentrix files-read PROJECT_ID --archive [INDEX ...] [--instance BOOT KEEPER]  (key on stdin; list ZIP or tar, up to two nested archives)\n\
+  gentrix files-read PROJECT_ID --archive-member INDEX [INDEX ...] [--instance BOOT KEEPER]  (key on stdin; one-based indices, base64 up to 64 KiB)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
   gentrix working-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (path, version on stdin; private text)\n\
@@ -1102,6 +1104,11 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         }
         ("files-read", [id]) => files::preview(&mut client, id)?,
         ("files-read", [id, flag]) if flag == "--photo" => files::photograph(&mut client, id)?,
+        ("files-read", [id, flag, parts @ ..])
+            if matches!(flag.as_str(), "--archive" | "--archive-member") =>
+        {
+            files::inspect_archive(&mut client, id, parts, flag == "--archive-member")?
+        }
         ("files-read", [id, flag]) => {
             let mode = match flag.as_str() {
                 "--bytes" => files::ByteMode::Raw,

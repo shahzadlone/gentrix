@@ -2,6 +2,7 @@
 
 #include "fetch.h"
 #include "kept_files.h"
+#include "private_archive.h"
 #include "private_hex.h"
 #include "private_json.h"
 #include "private_markdown.h"
@@ -56,8 +57,8 @@ public:
         if (data["kind"] == "too_large") {
             const int bytes = data["size"].toString().toInt();
             if (type == File && bytes > 65536 && bytes <= (8 << 20))
-                return {size + "Over the 64 KiB text limit. Tables and photos require a separate read.", {}, {}, {}, 0, bytes};
-            return {size + (type == File ? "Over the 8 MiB table/photo and 64 KiB text limits. No partial preview." :
+                return {size + "Over the 64 KiB text limit. Choose a format for a separate read.", {}, {}, {}, 0, bytes};
+            return {size + (type == File ? "Over the 8 MiB format and 64 KiB text limits. No partial preview." :
                                           "Over the 64 KiB limit. No partial preview."), {}};
         }
         if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
@@ -145,6 +146,15 @@ public:
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
             if (file && (snapshot.largeSize || snapshot.binarySize > 0)) {
+                auto *archive = new QPushButton("Read archive…");
+                archive->setObjectName("previewArchive");
+                archive->setAutoDefault(false);
+                archive->setToolTip("Check this version and list ZIP, tar or gzip tar entries · 8 MiB maximum · Nothing extracted to disk");
+                archive->installEventFilter(search);
+                bar->insertWidget(bar->indexOf(find), archive);
+                connect(archive, &QPushButton::clicked, this, [=, this] {
+                    openPrivateArchive(this, {source, origin->text(), guard, id, selection, kept});
+                });
                 auto *photo = new QPushButton("Read JPEG photo…");
                 photo->setObjectName("previewPhoto");
                 photo->setAutoDefault(false);
@@ -157,7 +167,7 @@ public:
             }
             if (snapshot.largeSize || (mode != "120000" && snapshot.text && !snapshot.text->isEmpty())) {
                 if (snapshot.largeSize)
-                    note->setText("Read this exact version again, up to 8 MiB. Choose a UTF-8 table (no formulas run) or a JPEG photo (up to 16 MP).");
+                    note->setText("Read this exact version again, up to 8 MiB. Choose a UTF-8 table, JPEG (up to 16 MP) or archive listing. Nothing extracted to disk.");
                 for (const char separator : {',', '\t'}) {
                     const QString name = separator == ',' ? "CSV" : "TSV";
                     auto *table = new QPushButton((snapshot.largeSize ? "Read " : "") + name + "…");
@@ -176,7 +186,7 @@ public:
                 bytes->setObjectName("readPrivateBytes");
                 bytes->setAutoDefault(false);
                 bar->insertWidget(0, bytes);
-                note->setText("Binary contents are private. Read bytes or JPEG photo checks this exact file version again. Nothing is run or extracted.");
+                note->setText("Binary contents are private. Each format checks this exact version again. Nothing is run or extracted to disk.");
                 connect(bytes, &QPushButton::clicked, this, [=, this, size = snapshot.binarySize] {
                     bytes->setEnabled(false);
                     state->setText("Checking the selected version and reading private bytes…");

@@ -3,15 +3,40 @@ from concurrent.futures import ThreadPoolExecutor
 import base64
 import ctypes
 import fcntl
+import gzip
 import hashlib
+import io
 import json
 import os
+import stat
 import subprocess as sp
+import tarfile
 import unittest
+import warnings
+import zipfile
 
 from config import EXAMPLE
 from jpeg_fixture import gray_photo, photo
 from runtime import BIN, LocalDesk, OP, stop, until
+
+
+def _zip_bytes(*entries, compression=zipfile.ZIP_STORED):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, 'w') as archive:
+        for name, content in entries:
+            info = zipfile.ZipInfo(name) if isinstance(name, str) else name
+            archive.writestr(info, content, compress_type=compression)
+    return output.getvalue()
+
+
+def _tar_bytes(*entries):
+    output = io.BytesIO()
+    with tarfile.open(fileobj=output, mode='w', format=tarfile.USTAR_FORMAT, encoding='utf-8') as archive:
+        for name, content in entries:
+            info = tarfile.TarInfo(name) if isinstance(name, str) else name
+            info.size = len(content)
+            archive.addfile(info, io.BytesIO(content))
+    return output.getvalue()
 
 
 class Projects(LocalDesk):
@@ -317,6 +342,226 @@ class Projects(LocalDesk):
         self.addCleanup(os.close, watch)
         self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)  # IN_OPEN | IN_ACCESS
         return watch
+
+    def archive_key(self, project, source, content):
+        source.write_bytes(content)
+        return json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+
+    def archive_read(self, project, key, *route, member=False, owner=None, failure=None):
+        mode = '--archive-member' if member else '--archive'
+        guard = ['--instance', owner['boot'], owner['keeper']] if owner else []
+        reply = json.loads(self.cli('files-read', project, mode, *map(str, route), *guard,
+                                    data=json.dumps(key).encode(), failure=failure))
+        if failure:
+            self.assertEqual(reply, {'refused': failure.lower()})
+            return
+        self.assertEqual(reply.pop('project'), project)
+        self.assertEqual(reply.pop('selection'), key)
+        self.assertEqual(reply.pop('route'), list(route))
+        if member:
+            content = base64.b64decode(reply.pop('bytes'), validate=True)
+            self.assertEqual(reply, dict(size=str(len(content))))
+            return content
+        return reply
+
+    def test_files_archive_zip_selects_duplicate_ordinals_and_checks_crc_only_on_read(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        with warnings.catch_warnings():
+            warnings.filterwarnings('ignore', message='Duplicate name:', category=UserWarning)
+            original = _zip_bytes(('same', b'first'), ('broken', b'private'), ('same', b'\xff\0last'))
+        # Damage just the stored bytes, leaving both copies of the CRC intact.
+        key = self.archive_key(project, root / 'bundle', original.replace(b'private', b'changed', 1))
+        def row(name, size):
+            return dict(name=dict(display=name, bytes=base64.b64encode(name.encode()).decode()),
+                        kind='file', size=str(size))
+        self.assertEqual(self.archive_read(project, key),
+                         dict(kind='zip', entries=[row('same', 5), row('broken', 7), row('same', 6)]))
+        self.assertEqual(self.archive_read(project, key, 3, member=True), b'\xff\0last')
+        self.archive_read(project, key, 2, member=True, failure='Unsupported')
+        self.assertEqual(self.archive_read(project, key, 1, member=True), b'first')
+        self.archive_read(project, key, 4, member=True, failure='Missing')
+
+    def test_files_archive_keeps_raw_names_and_never_follows_or_extracts_entries(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'bundle'
+        odd = b'\xfe\tfile\n'
+        unsafe = ['../escape', str(self.root / 'absolute'), r'folder\escape', 'C:/escape', 'folder/../escape']
+        paths = [(name, b'blocked') for name in unsafe]
+        def zip_info(name, mode):
+            info = zipfile.ZipInfo(name)
+            info.external_attr = mode << 16
+            return info
+        def tar_info(name, kind, target=''):
+            info = tarfile.TarInfo(name)
+            info.type = kind
+            info.linkname = target
+            return info
+        zipped = _zip_bytes(('~\tfile\n', b'safe'), *paths, (zip_info('folder/', stat.S_IFDIR), b''),
+                            (zip_info('link', stat.S_IFLNK), b'safe'), (zip_info('pipe', stat.S_IFIFO), b''))
+        zipped = zipped.replace(b'~\tfile\n', odd)
+        tar = _tar_bytes((odd.decode('utf-8', 'surrogateescape'), b'safe'), *paths,
+                         (tar_info('folder/', tarfile.DIRTYPE), b''), (tar_info('link', tarfile.SYMTYPE, '../escape'), b''),
+                         (tar_info('pipe', tarfile.FIFOTYPE), b''), (tar_info('hard', tarfile.LNKTYPE, 'link'), b''))
+        before = set(self.root.iterdir())
+        for kind, content in [('zip', zipped), ('tar', tar)]:
+            with self.subTest(kind=kind):
+                key = self.archive_key(project, source, content)
+                result = self.archive_read(project, key)
+                self.assertEqual(result['kind'], kind)
+                entries = result['entries']
+                kinds = ['file'] + ['unsafe'] * len(paths) + ['directory', 'link', 'special']
+                if kind == 'tar':
+                    kinds.append('link')
+                self.assertEqual([e['kind'] for e in entries], kinds)
+                self.assertEqual(entries[0]['name'], dict(bytes=base64.b64encode(odd).decode(), display=r'\xfe\tfile\n'))
+                self.assertEqual([base64.b64decode(e['name']['bytes']) for e in entries[1:1 + len(paths)]],
+                                 [name.encode() for name in unsafe])
+                self.assertEqual(self.archive_read(project, key, 1, member=True), b'safe')
+                for index in range(2, len(entries) + 1):
+                    self.archive_read(project, key, index, member=True, failure='Denied')
+                self.archive_read(project, key, 2, failure='Denied')
+                self.assertEqual(list(root.iterdir()), [source])
+                self.assertEqual(set(self.root.iterdir()), before)
+                self.assertEqual(source.read_bytes(), content)
+
+    def test_files_archive_nested_routes_stop_after_two_containers(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        inner = _zip_bytes(('note', b'wrong'), ('deeper', _zip_bytes(('leaf', b'no'))), ('data', b'\x00yes'),
+                           compression=zipfile.ZIP_DEFLATED)
+        middle = gzip.compress(_tar_bytes(('note', b'other'), ('inner', inner)), mtime=0)
+        outer = _zip_bytes(('middle', middle), compression=zipfile.ZIP_DEFLATED)
+        key = self.archive_key(project, root / 'bundle', outer)
+        listing = self.archive_read(project, key, 1)
+        self.assertEqual(listing['kind'], 'tar.gz')
+        self.assertEqual([e['name']['display'] for e in listing['entries']], ['note', 'inner'])
+        self.assertEqual(self.archive_read(project, key, 1, 1, member=True), b'other')
+        self.assertEqual(self.archive_read(project, key, 1, 2)['kind'], 'zip')
+        self.assertEqual(self.archive_read(project, key, 1, 2, 3, member=True), b'\x00yes')
+        self.archive_read(project, key, 1, 3, failure='Missing')
+        self.archive_read(project, key, 1, 2, 2, failure='Exhausted')
+        self.archive_read(project, key, 1, 2, 2, 1, member=True, failure='Exhausted')
+        self.assertEqual(list(root.iterdir()), [root / 'bundle'])
+
+    def test_files_archive_bounds_source_directory_and_uncompressed_members(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'bundle'
+        def select(content):
+            return self.archive_key(project, source, content)
+        entries = [(str(index), b'') for index in range(512)]
+        self.assertEqual(len(self.archive_read(project, select(_zip_bytes(*entries)))['entries']), 512)
+        self.archive_read(project, select(_zip_bytes(*entries, ('last', b''))), failure='Exhausted')
+        self.archive_read(project, select(_tar_bytes(*entries, ('last', b''))), failure='Exhausted')
+        name = 'é' * 512
+        self.archive_read(project, select(_zip_bytes((name + 'x', b''))), failure='Exhausted')
+        full = bytes(range(256)) * 256
+        key = select(_zip_bytes((name, full), ('over', full + b'x'), compression=zipfile.ZIP_DEFLATED))
+        self.assertEqual([e['size'] for e in self.archive_read(project, key)['entries']], ['65536', '65537'])
+        self.assertEqual(self.archive_read(project, key, 1, member=True), full)
+        self.archive_read(project, key, 2, member=True, failure='Exhausted')
+        padding = (2 << 20) - len(_zip_bytes(('pad', b'')))
+        for extra in (0, 1):
+            inner = _zip_bytes(('pad', b'x' * (padding + extra)))
+            key = select(_zip_bytes(('inner', inner), compression=zipfile.ZIP_DEFLATED))
+            if extra:
+                self.archive_read(project, key, 1, failure='Exhausted')
+            else:
+                self.assertEqual(self.archive_read(project, key, 1)['entries'][0]['size'], str(padding))
+        with source.open('wb') as out:
+            out.write(_tar_bytes())
+            out.truncate((8 << 20) + 1)
+        key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        watch = self.watch_reads(source)
+        self.archive_read(project, key, failure='Exhausted')
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+
+    def test_files_archive_distinguishes_empty_from_malformed_and_encrypted(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'bundle'
+        for kind, content in [('zip', _zip_bytes()), ('tar', _tar_bytes()), ('tar.gz', gzip.compress(_tar_bytes(), mtime=0))]:
+            key = self.archive_key(project, source, content)
+            self.assertEqual(self.archive_read(project, key), dict(kind=kind, entries=[]))
+            self.archive_read(project, key, 1, member=True, failure='Missing')
+        zipped = _zip_bytes(('item', b'private'))
+        encrypted = bytearray(zipped)
+        encrypted[6] |= 1
+        encrypted[encrypted.index(b'PK\x01\x02') + 8] |= 1
+        tar = _tar_bytes(('item', b'private'))
+        for label, bad in [('text', b'private'), ('empty', b''), ('encrypted', encrypted),
+                           ('ZIP footer', zipped[:-1]), ('ZIP local header', b'XX' + zipped[2:]),
+                           ('ZIP NUL name', zipped.replace(b'item', b'i\0em')),
+                           ('tar checksum', b'x' + tar[1:]), ('tar payload', tar[:514]),
+                           ('gzip trailer', gzip.compress(tar, mtime=0)[:-1]),
+                           ('not tar', gzip.compress(b'private', mtime=0))]:
+            with self.subTest(label=label):
+                key = self.archive_key(project, source, bad)
+                self.archive_read(project, key, failure='Unsupported')
+
+    def test_files_archive_holds_extended_names_and_rejects_partial_streams(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'bundle'
+        name = 'extended/' + ('a' * 140) + '\nfile'
+        for fmt in (tarfile.GNU_FORMAT, tarfile.PAX_FORMAT):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode='w', format=fmt) as tar:
+                info = tarfile.TarInfo(name)
+                info.size = 2
+                tar.addfile(info, io.BytesIO(b'ok'))
+            key = self.archive_key(project, source, buf.getvalue())
+            entry, = self.archive_read(project, key)['entries']
+            self.assertEqual(base64.b64decode(entry['name']['bytes']), name.encode())
+            self.assertEqual(self.archive_read(project, key, 1, member=True), b'ok')
+        class Streaming(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation('pipe')
+        buf = Streaming()
+        with zipfile.ZipFile(buf, 'w', compression=zipfile.ZIP_DEFLATED) as stream:
+            stream.writestr('streamed', b'one')
+            stream.writestr('empty', b'')
+        key = self.archive_key(project, source, buf.getvalue())
+        self.assertEqual(self.archive_read(project, key, 1, member=True), b'one')
+        self.assertEqual(self.archive_read(project, key, 2, member=True), b'')
+        damaged = buf.getvalue().replace(b'PK\x07\x08', b'fake', 1)
+        self.archive_read(project, self.archive_key(project, source, damaged), failure='Unsupported')
+        packed = gzip.compress(_tar_bytes(), mtime=0)
+        self.archive_read(project, self.archive_key(project, source, packed * 2), failure='Unsupported')
+        over = gzip.compress(bytes((8 << 20) + 1), mtime=0)
+        self.archive_read(project, self.archive_key(project, source, over), failure='Exhausted')
+        long_names = [(str(i).zfill(4) + 'a' * 1020, b'') for i in range(129)]
+        self.archive_read(project, self.archive_key(project, source, _zip_bytes(*long_names)), failure='Exhausted')
+
+    def test_files_archive_pins_instance_and_rejects_replaced_source(self):
+        root = self.root / 'archives'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'bundle'
+        key = self.archive_key(project, source, _zip_bytes(('item', b'first')))
+        owner = self.layout()['instance']
+        self.assertEqual(self.archive_read(project, key, owner=owner)['kind'], 'zip')
+        self.restart(cold=True)
+        self.archive_read(project, key, owner=owner, failure='Stale')
+        self.archive_read(project, key, 1, member=True, owner=owner, failure='Stale')
+        owner = self.layout()['instance']
+        self.assertEqual(self.archive_read(project, key, 1, member=True, owner=owner), b'first')
+        saved = source.stat()
+        other = root / 'replacement'
+        other.write_bytes(_zip_bytes(('item', b'other')))
+        os.utime(other, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        other.replace(source)
+        self.archive_read(project, key, owner=owner, failure='Stale')
+        self.archive_read(project, key, 1, member=True, owner=owner, failure='Stale')
 
     def test_files_photo_orients_only_pixels_and_preserves_original_bytes(self):
         root = self.root / 'photos'

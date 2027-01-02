@@ -4816,6 +4816,34 @@ with open('typed', 'wb', buffering=0) as out:
         self.assertEqual(json.loads(self.cli('address', split))['space'], third if move else studio)
         self.assertIn('echo source-draft', self.cli('capture', one))
 
+    def test_private_archive_navigates_by_ordinal_without_extracting_or_following_links(self):
+        import gzip
+        import stat
+        import zipfile
+        from projects import _tar_bytes, _zip_bytes
+        root = self.root / 'archives'
+        root.mkdir()
+        leaf = _zip_bytes(('cells.txt', '東京\n\x1b[31m<b>raw</b>\u202e'.encode()), ('bytes.bin', b'\x00\xff\x1b'))
+        nested = gzip.compress(_tar_bytes(('data/deep.zip', leaf), ('empty.txt', b'')), mtime=0)
+        link = zipfile.ZipInfo('alias')
+        link.external_attr = stat.S_IFLNK << 16
+        bundle = _zip_bytes(('../outside', b'private escape'), (link, b'../outside'), ('too-big', bytes(65537)),
+                            ('report.tar.gz', nested), ('after.txt', b'after'), compression=zipfile.ZIP_DEFLATED)
+        (root / 'report.zip').write_bytes(bundle)
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--file-archive', pane], cwd=self.root, env=env, timeout=25, check=True)
+        after, = json.loads(self.cli('list'))
+        self.assertEqual((after['target'], after['pid']), (before['target'], before['pid']))
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual(list(root.iterdir()), [root / 'report.zip'])
+        self.assertFalse((self.root / 'outside').exists())
+        self.assertEqual((root / 'report.zip').read_bytes(), b'replaced')
+
     def test_private_jpeg_orients_pixels_only_on_request_and_keeps_the_original_snapshot(self):
         from jpeg_fixture import photo
         root = self.root / 'photos'
