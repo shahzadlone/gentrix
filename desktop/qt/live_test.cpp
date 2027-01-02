@@ -16272,6 +16272,117 @@ private slots:
         QTRY_VERIFY(screen->toPlainText().contains("queue-done"));
     }
 
+    void pointerFocus()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1570, 760);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *left = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        auto *right = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *follow = tab->findChild<QAction *>("pointerFocus");
+        QVERIFY(follow && !follow->isChecked());
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled) && right->testAttribute(Qt::WA_InputMethodEnabled));
+        QTRY_VERIFY(left->toPlainText().startsWith("ready-") && right->toPlainText().startsWith("ready-"));
+        auto *window = desk->windowHandle();
+        int step = 0;
+        const auto move = [&](QPlainTextEdit *screen) {
+            auto *view = screen->viewport();
+            const auto point = view->mapTo(desk.get(), view->rect().center()) + QPoint(++step, 0);
+            QCOMPARE(desk->childAt(point), view);
+            QTest::mouseMove(window, point);
+        };
+        left->setFocus();
+        move(right);
+        QTest::qWait(300);
+        QVERIFY(left->hasFocus());
+        follow->trigger();
+        QVERIFY(follow->isChecked() && tab->accessibleDescription().contains("Pointer focus on"));
+        QTest::qWait(300);
+        QVERIFY(left->hasFocus()); // Enabling does not adopt a resting pointer.
+        move(right);
+        QVERIFY(left->hasFocus());
+        QTRY_VERIFY(right->hasFocus());
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".pointer-focus.png", "PNG"));
+        QTest::keyClicks(right, "r");
+        move(left);
+        QTest::qWait(560);
+        QVERIFY(right->hasFocus()); // No delayed switch when typing stops.
+        move(left);
+        QTest::keyPress(right, Qt::Key_D);
+        QTest::qWait(550);
+        move(left);
+        QTest::qWait(290);
+        QVERIFY(right->hasFocus());
+        QTest::keyRelease(right, Qt::Key_D);
+        QInputMethodEvent compose("文", {});
+        QApplication::sendEvent(right, &compose);
+        QTest::qWait(550);
+        move(left);
+        QTest::qWait(290);
+        QVERIFY(right->hasFocus());
+        QInputMethodEvent commit;
+        commit.setCommitString("字");
+        QApplication::sendEvent(right, &commit);
+        QTRY_VERIFY(right->toPlainText().contains("rd字"));
+        QTest::keyClick(right, Qt::Key_Space, Qt::ControlModifier);
+        QTest::qWait(550);
+        move(left);
+        QTest::qWait(290);
+        QVERIFY(right->hasFocus());
+        QTest::keyClick(right, Qt::Key_Escape);
+        tab->setFocus();
+        QTest::qWait(550);
+        move(left);
+        QTest::qWait(290);
+        QVERIFY(tab->hasFocus());
+        right->setFocus();
+        move(left);
+        move(right);
+        QTest::qWait(290);
+        QVERIFY(right->hasFocus());
+        move(left);
+        desk->resize(1640, 780);
+        QTest::qWait(290);
+        QVERIFY(right->hasFocus());
+        // A lost pinch end can’t suppress every future hover. Expiry by
+        // itself still must not focus the pane under a stationary pointer.
+        auto *view = right->viewport();
+        const auto center = view->rect().center();
+        QNativeGestureEvent begin(Qt::BeginNativeGesture, QPointingDevice::primaryPointingDevice(), 0,
+                                  center, view->mapTo(desk.get(), center), view->mapToGlobal(center), 0, {});
+        QApplication::sendEvent(view, &begin);
+        move(left);
+        QTest::qWait(1250);
+        QVERIFY(right->hasFocus());
+        move(left);
+        QTRY_VERIFY(left->hasFocus());
+        QTest::keyClicks(left, "l");
+        QTRY_VERIFY(left->toPlainText().contains("ready-l"));
+        QTest::keyClick(left, Qt::Key_S, Qt::ControlModifier | Qt::ShiftModifier);
+        QTest::keyClick(left, Qt::Key_Left, Qt::ShiftModifier);
+        QTRY_VERIFY(left->textCursor().hasSelection());
+        QTest::qWait(550);
+        move(right);
+        QTest::qWait(290);
+        QVERIFY(left->hasFocus() && left->textCursor().hasSelection());
+        QTest::keyClick(left, Qt::Key_Escape);
+        QTRY_VERIFY(left->testAttribute(Qt::WA_InputMethodEnabled));
+        tab->setFocus();
+        QTest::keyClick(tab, Qt::Key_H, Qt::ShiftModifier);
+        QVERIFY(!follow->isChecked() && !tab->accessibleDescription().contains("Pointer focus on"));
+        left->setFocus();
+        QTest::qWait(550);
+        move(right);
+        QTest::qWait(290);
+        QVERIFY(left->hasFocus());
+        QTest::keyClicks(left, "!");
+        QTRY_VERIFY(left->toPlainText().contains("ready-l!"));
+    }
+
     void focusClick()
     {
         auto desk = makeDesk({}, false);
@@ -47227,6 +47338,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "inlineImages"});
     if (test.panes.size() == 2 && test.panes.first() == "--maintain")
         return QTest::qExec(&test, QStringList{app.applicationName(), "terminalMaintenance"});
+    if (test.panes.size() == 3 && test.panes.first() == "--pointer-focus")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "pointerFocus"});
     if (test.panes.size() == 3 && test.panes.first() == "--focus-click")
         return QTest::qExec(&test, QStringList{app.applicationName(), "focusClick"});
     if (test.panes.size() == 2 && test.panes.first() == "--mouse")

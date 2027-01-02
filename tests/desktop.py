@@ -1917,6 +1917,27 @@ os.write(1, b'completed')
         self.assertEqual((self.root / 'typed').read_bytes(), b'\x06\x01!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_pointer_focus_waits_for_idle_and_never_redirects_typing_or_composition(self):
+        left = self.raw_echo()
+        right = self.cli('split', left, 'right', '1', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+os.write(1, b'ready-')
+with open('peer', 'wb', buffering=0) as log:
+    while data := os.read(0, 64):
+        log.write(data)
+        os.write(1, data)
+''')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--pointer-focus', left, right], cwd=self.root,
+               env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'received').read_bytes(), b'l!')
+        self.assertEqual((self.root / 'peer').read_bytes(), 'rd字'.encode())
+        for target in (left, right):
+            self.assertEqual(self.status(target)['grants']['writer']['generation'], '1')
+
     def test_mouse_focus_consumes_the_entire_first_click_but_not_the_next_one(self):
         pane = self.cli('open', '--grid', '60x48', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

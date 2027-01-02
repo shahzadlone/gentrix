@@ -92,6 +92,7 @@
 #include <QUuid>
 #include <QVBoxLayout>
 #include <QWheelEvent>
+#include <QWindow>
 #include <optional>
 #include <tuple>
 #include <algorithm>
@@ -534,18 +535,24 @@ public:
         });
         sharePair = visibility("shareDivider", "Set divider share…", Qt::SHIFT | Qt::Key_R, [this] { reviewSizes(DividerMode::Share); });
         balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(DividerMode::Balance); });
-        auto *automatic = visibility("autoBalance", "Auto-balance untouched splits in this window", Qt::SHIFT | Qt::Key_B,
-                                     [this, tab](bool checked) {
-            if (tab != button || fence.composing || rebuilding || QApplication::activeModalWidget() || !tab->canEditInPlace()) {
-                static_cast<QAction *>(sender())->setChecked(autoBalance);
-                return;
-            }
-            autoBalance = checked;
-            updateTitle();
-        });
-        automatic->setCheckable(true);
-        automatic->setChecked(autoBalance);
-        automatic->setToolTip("Adjust untouched rows and columns on the next split or removal in this tab. No change now.");
+        const auto option = [this, tab, &visibility](const QString &name, const QString &label, QKeySequence key,
+                                                     bool &enabled, const QString &tip) {
+            auto *action = visibility(name, label, key, [this, tab, &enabled](bool checked) {
+                if (tab != button || fence.composing || rebuilding || QApplication::activeModalWidget() || !tab->canEditInPlace()) {
+                    static_cast<QAction *>(sender())->setChecked(enabled);
+                    return;
+                }
+                enabled = checked;
+                updateTitle();
+            });
+            action->setCheckable(true);
+            action->setChecked(enabled);
+            action->setToolTip(tip);
+        };
+        option("autoBalance", "Auto-balance untouched splits in this window", Qt::SHIFT | Qt::Key_B, autoBalance,
+               "Adjust untouched rows and columns on the next split or removal in this tab. No change now.");
+        option("pointerFocus", "Focus panes on hover in this window", Qt::SHIFT | Qt::Key_H, pointerFocus,
+               "Rest the pointer over another terminal in this tab to move keyboard focus. Does not request input control.");
         emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(DividerMode::Emphasize); });
         undoSizes = visibility("undoSizes", "Undo divider sizes", Qt::CTRL | Qt::Key_Z, [this] {
             if (fence.composing || rebuilding || undoCut.sizes.isEmpty())
@@ -747,6 +754,7 @@ public:
         QJsonObject view{{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
         if (movesLocked) view["paneMovesLocked"] = true;
         if (autoBalance) view["autoBalance"] = true;
+        if (pointerFocus) view["pointerFocus"] = true;
         if (!undoCut.receipt.isEmpty()) view["lastDividerEdit"] = undoCut.receipt;
         return view;
     }
@@ -1601,6 +1609,19 @@ public:
     QString id, revision, current, projectId;
     bool movesLocked = false; // Survives tab button recreation on space changes and recovery.
     bool autoBalance = false;
+    bool pointerFocus = false;
+
+    QWidget *hoverTarget(QPoint point) const
+    {
+        if (!pointerFocus || rebuilding || single() || ordered.size() < 2 || !isActiveWindow()) return nullptr;
+        auto *hit = window()->childAt(point);
+        auto *screen = hit ? qobject_cast<QPlainTextEdit *>(hit->parentWidget()) : nullptr;
+        if (!screen || screen->viewport() != hit || screen->hasFocus() || !screen->isEnabled()) return nullptr;
+        auto *pane = screen->parentWidget();
+        if (!pane || leaves.value(pane->objectName()) != pane || pane->focusProxy() != screen) return nullptr;
+        auto *origin = leaves.value(current);
+        return origin && canLeavePaneOnHover(origin) ? screen : nullptr;
+    }
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
@@ -2064,6 +2085,10 @@ private:
                           "\nZ zooms · R resizes · A arranges · B balances · E emphasizes · Ctrl+Z undoes sizes");
         auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
         if (movesLocked) description += " · Pane moves locked in this window · L to unlock";
+        if (pointerFocus) {
+            tip += "\nFocus panes on hover · Shift+H to turn off";
+            description += " · Pointer focus on · Shift+H to turn off";
+        }
         if (autoBalance) {
             tip += "\nAuto-balance untouched splits · Shift+B to turn off";
             description += " · Auto-balance on · Shift+B to turn off";
@@ -2610,6 +2635,14 @@ public:
         swipeIdle.setSingleShot(true);
         swipeIdle.setInterval(1200);
         connect(&swipeIdle, &QTimer::timeout, this, &Workspace::cancelSwipe);
+        hover.wait.setSingleShot(true);
+        hover.wait.setInterval(220);
+        connect(&hover.wait, &QTimer::timeout, this, [this] {
+            auto *page = active();
+            if (page && page == hover.page && page->revision == hover.revision && hover.target &&
+                hoverAllowed() && page->hoverTarget(hover.point) == hover.target)
+                hover.target->setFocus(Qt::OtherFocusReason);
+        });
         last = new QPushButton("Last task");
         last->setObjectName("lastTask");
         last->setToolTip("Return to the previous task in this window with its own search and saved reading position");
@@ -4226,6 +4259,42 @@ private:
         return true;
     }
 
+    struct {
+        QTimer wait;
+        QElapsedTimer typing;
+        QPointer<Page> page;
+        QPointer<QWidget> target;
+        QString revision;
+        QPoint point;
+    } hover;
+
+    bool hoverAllowed() const
+    {
+        return ready && (!busy || (browsingAllowed && !awaitingPlacement)) && !navigationRead && !folderRead &&
+               !interacting() && (!pinch || pinch->idle.hasExpired(1200)) && !swipeIdle.isActive() && !fence.keys->pending() &&
+               !QApplication::keyboardModifiers() && (!hover.typing.isValid() || hover.typing.hasExpired(500));
+    }
+
+    // Observe the window event before Qt routes it to a widget. Enabling
+    // terminal mouse tracking just for hover would interfere with TUIs.
+    void pointerMoved(QMouseEvent *move)
+    {
+        auto *page = active();
+        if (!page || !page->pointerFocus || move->buttons() || move->modifiers() ||
+            move->source() != Qt::MouseEventNotSynthesized || !hoverAllowed()) {
+            hover.wait.stop();
+            return;
+        }
+        hover.point = move->position().toPoint();
+        auto *next = page->hoverTarget(hover.point);
+        if (!next) return hover.wait.stop();
+        if (hover.wait.isActive() && hover.target == next && hover.page == page && hover.revision == page->revision) return;
+        hover.page = page;
+        hover.target = next;
+        hover.revision = page->revision;
+        hover.wait.start();
+    }
+
     struct Pinch {
         QPointer<Page> page;
         QPointer<QPlainTextEdit> screen;
@@ -4277,6 +4346,19 @@ private:
     bool eventFilter(QObject *object, QEvent *event) override
     {
         const auto type = event->type();
+        if (type == QEvent::MouseMove && object == pages->window()->windowHandle())
+            pointerMoved(static_cast<QMouseEvent *>(event));
+        if (type == QEvent::KeyPress || type == QEvent::KeyRelease || type == QEvent::InputMethod) {
+            if (object->isWidgetType() && static_cast<QWidget *>(object)->window() == pages->window()) {
+                hover.wait.stop();
+                hover.typing.start();
+            }
+        } else if (hover.wait.isActive() && (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
+                   type == QEvent::Wheel || type == QEvent::NativeGesture || type == QEvent::TouchBegin ||
+                   type == QEvent::WindowDeactivate || type == QEvent::FocusOut ||
+                   (type == QEvent::Leave && object == pages->window()->windowHandle()) ||
+                   ((type == QEvent::Hide || type == QEvent::Move || type == QEvent::Resize) &&
+                    (object == hover.target || object == hover.page || object == pages->window())))) hover.wait.stop();
         if (type == QEvent::NativeGesture && object->isWidgetType())
             return pinchZoom(static_cast<QWidget *>(object), static_cast<QNativeGestureEvent *>(event));
         if (pinch && (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick || type == QEvent::Wheel ||

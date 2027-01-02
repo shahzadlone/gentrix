@@ -472,6 +472,12 @@ public:
         }
     }
 
+    bool canLeaveOnHover() const
+    {
+        return hasFocus() && down.isEmpty() && !resetting && preedit.isEmpty() && !selecting &&
+               !motions && !review->isChecked() && !textCursor().hasSelection();
+    }
+
 private:
     bool matches(const QJsonObject &target) const
     {
@@ -2314,6 +2320,11 @@ bool canDrainPane(QWidget *pane)
 void drainPane(QWidget *pane, std::function<void(bool)> done)
 {
     static_cast<Terminal *>(pane->focusProxy())->drain(std::move(done));
+}
+
+bool canLeavePaneOnHover(QWidget *pane)
+{
+    return static_cast<Terminal *>(pane->focusProxy())->canLeaveOnHover();
 }
 
 QString paneDividerGrant(QWidget *pane)

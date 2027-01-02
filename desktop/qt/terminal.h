@@ -50,6 +50,7 @@ void resumePane(QWidget *pane);
 // Only a failed stream with a pinned target can be reconnected.
 void reconnectPane(QWidget *pane);
 void interruptPane(QWidget *pane, const Ticket &ticket, const QJsonObject &program);
+bool canLeavePaneOnHover(QWidget *pane);
 // Internal comparison only. Empty when this view cannot automatically resize.
 QString paneDividerGrant(QWidget *pane);
 void commitPaneDivider(QWidget *pane);
