@@ -3196,6 +3196,7 @@ private:
     {
         ++styleRevision;
         activeLook = appearance;
+        const auto priorOrder = activeTabs["sort"].toString();
         activeTabs = resolvedTabs(style, wheel, display);
         sections->setView(activeTabs["agents"].toString());
         strip.setDisplay(activeTabs["tab_wheel"].toString(), activeTabs);
@@ -3210,12 +3211,13 @@ private:
         profileWarning->hide();
         const bool recolor = strip.applyAppearance(appearance);
         const bool next = style == "detailed_maps";
-        if (!recolor && next == detailed)
-            return;
-        detailed = next;
-        for (auto *page : std::as_const(byId))
-            page->setDetailed(detailed, recolor);
-        updateRail();
+        const bool reordered = priorOrder != activeTabs["sort"].toString();
+        if (recolor || next != detailed) {
+            detailed = next;
+            for (auto *page : std::as_const(byId))
+                page->setDetailed(detailed, recolor);
+        } else if (!reordered) return;
+        updateRail(reordered);
     }
 
     void allocate(const QStringList &placement, const SplitPlan &plan = {})
@@ -3963,7 +3965,60 @@ private:
                 page->parkOthers->setEnabled(canEdit && eligible > (page->button->pinned ? 0 : 1));
         }
     }
-    void updateRail()
+
+    void orderSpaces(const QString &home, const QJsonArray &spaces, bool preferenceChanged)
+    {
+        // Visits include launchers, unlike task history. Keep tracking them
+        // in other views so switching to Recent never fabricates a visit.
+        const bool entered = !spaceVisit || lastEntered.value(currentSpace) != spaceVisit;
+        if (entered) lastEntered[currentSpace] = ++spaceVisit;
+        const auto mode = activeTabs["sort"].toString();
+        if (!preferenceChanged && spaces.size() + 1 == list->count() && !(entered && mode == "recent")) return;
+
+        struct Place {
+            QListWidgetItem *item;
+            QString name;
+            quint64 visit;
+        };
+        QList<Place> order;
+        order.reserve(spaces.size() + 1);
+        auto append = [&](const QString &id, const QString &name) {
+            auto *&row = rows[id];
+            if (!row) {
+                row = new QListWidgetItem(list);
+                row->setData(Qt::UserRole, id);
+                row->setData(Qt::UserRole + 1, name);
+            }
+            order.append({row, name, lastEntered.value(id)});
+        };
+        append(home, "Home");
+        for (const auto &value : spaces) {
+            const auto space = value.toObject();
+            append(space["id"].toString(), space["name"].toString());
+        }
+        if (mode == "name")
+            std::stable_sort(order.begin(), order.end(), [](const Place &a, const Place &b) {
+                return a.name.compare(b.name, Qt::CaseInsensitive) < 0;
+            });
+        else if (mode == "recent")
+            std::stable_sort(order.begin(), order.end(), [](const Place &a, const Place &b) { return a.visit > b.visit; });
+
+        // Move existing indexes, never rebuild the selection or transfer a
+        // held activation or a pending tab drop to the new row at that point.
+        bool moved = false;
+        for (int i = 0; i < order.size(); ++i) {
+            if (list->item(i) == order.at(i).item) continue;
+            if (!moved) {
+                list->revoke();
+                if (spaceDrop) spaceDrop->cancel();
+                moved = true;
+            }
+            list->model()->moveRow({}, list->row(order.at(i).item), {}, i);
+        }
+        if (moved && list->currentItem()) list->scrollToItem(list->currentItem());
+    }
+
+    void updateRail(bool preferenceChanged = false)
     {
         if (!ready)
             return;
@@ -3987,15 +4042,11 @@ private:
                 space.preview = tab;
         }
         list->setIconSize(Page::mapSize(detailed));
-        const auto spaces = layout["spaces"].toArray();
-        int position = 0;
-        auto display = [&](const QString &id, const QString &name) {
-            auto *&row = rows[id];
-            if (!row) {
-                row = new QListWidgetItem(list);
-                row->setData(Qt::UserRole, id);
-                row->setData(Qt::UserRole + 1, name);
-            }
+        orderSpaces(home, layout["spaces"].toArray(), preferenceChanged);
+        for (int position = 0; position < list->count(); ++position) {
+            auto *row = list->item(position);
+            const auto id = row->data(Qt::UserRole).toString();
+            const auto name = row->data(Qt::UserRole + 1).toString();
             const auto space = counts.value(id);
             const auto summary = QString("%1 open · %2 parked").arg(space.open).arg(space.parked);
             auto label = space.open ? QString::number(space.open) : QString();
@@ -4008,7 +4059,7 @@ private:
             list->preview(row, name + " · " + label, tabId, tab["revision"].toString());
             row->setToolTip(("Local · " + name + " · " + summary + "\nSpace " + id).toHtmlEscaped());
             row->setData(Qt::AccessibleDescriptionRole, QString("%1Space %2 of %3 · Local · %4 · ID %5")
-                .arg(id == currentSpace ? "Active · " : "").arg(++position).arg(spaces.size() + 1).arg(summary, id));
+                .arg(id == currentSpace ? "Active · " : "").arg(position + 1).arg(list->count()).arg(summary, id));
             if (space.open) {
                 const auto *page = byId.value(tabId, cached.value(tabId));
                 row->setIcon(page && page->button ? page->button->icon() : Page::diagram(pages->window()->palette(), tab, detailed, page));
@@ -4017,11 +4068,6 @@ private:
                 list->reflect(row);
                 compactPlace->setText("Local · " + QSysInfo::machineHostName() + "   /   " + name);
             }
-        };
-        display(home, "Home");
-        for (const auto &value : spaces) {
-            const auto space = value.toObject();
-            display(space["id"].toString(), space["name"].toString());
         }
     }
 
@@ -5248,6 +5294,8 @@ private:
     QJsonObject snapshot;
     QString currentSpace;
     QHash<QString, QString> lastTab;
+    QHash<QString, quint64> lastEntered;
+    quint64 spaceVisit = 0;
     QHash<QString, QListWidgetItem *> rows;
     QStackedWidget *pages;
     ButtonActivation historyPress{pages->window()};

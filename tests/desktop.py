@@ -2318,6 +2318,27 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_space_order_is_a_window_view_not_layout_or_focus_history(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n')
+        origin = self.cli('open', '--', '/bin/cat')
+        for name in ('Zulu', 'alpha', 'Bravo'):
+            self.cli('space-new', name)
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--space-order', origin], env=env,
+               cwd=self.root, timeout=30, check=True)
+        after = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(after['spaces'][:-1], before['spaces'])
+        self.assertEqual(after['spaces'][-1]['name'], 'aardvark')
+        self.assertEqual(int(after['revision']), int(before['revision']) + 1)
+        self.assertEqual(after['tabs'], before['tabs'])
+        self.assertEqual(self.cli('capture', origin), 'draftsafe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+
     def test_rail_release_never_enters_a_changed_launcher_or_revised_split(self):
         origin = self.cli('open', '--', '/bin/cat')
         self.cli('space-new', 'Bench')
@@ -2661,6 +2682,7 @@ with open('typed', 'xb', buffering=0) as log:
         navigation = json.loads(self.cli('config', 'show'))['intent']['navigation']
         self.assertEqual(navigation['tab_labels'], 'position')
         self.assertEqual(navigation['agents'], 'inbox')
+        self.assertEqual(navigation['sort'], 'recent')
         self.assertEqual(navigation['status_order'], ['clock', 'tabs', 'panes', 'parked', 'view', 'position'])
         self.assertEqual(self.cli('capture', pane), 'ab')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')

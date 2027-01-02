@@ -588,6 +588,16 @@ fn readiness(intent: &Value) -> Vec<String> {
     } else {
         "Agents default: Nested sub-agents. Pins stay in window order; the current Gents adapter reports no parent sessions.".into()
     });
+    notes.push(
+        match intent["navigation"]["sort"].as_str() {
+            Some("name") => "Spaces rail: By name, ignoring case.",
+            Some("recent") => {
+                "Spaces rail: Most recently visited first in this window. Previews do not count."
+            }
+            _ => "Spaces rail: Layout order, starting with Home.",
+        }
+        .into(),
+    );
     let attention = &intent["attention"];
     let policy = if grouped_questions(intent) {
         let quiet = attention["quiet_hours"].as_str().unwrap_or("off");
@@ -609,7 +619,7 @@ fn readiness(intent: &Value) -> Vec<String> {
             appearance["font"], appearance["size"]),
         "The desktop uses the chosen palette, panel finish, scene, motion and row density. Leading view is unavailable.".into(),
         "Bay defaults and the empty Bay timer are unavailable.".into(),
-        "Approval and failure alerts, profile grouping and sort order, route pins and empty-space visibility are unavailable.".into(),
+        "Approval and failure alerts, profile grouping, route pins and empty-space visibility are unavailable.".into(),
         "Desktop terminal bindings use Ctrl+Shift for Primary. Review system, input method and nested terminal conflicts. Unavailable actions send no input.".into(),
     ]);
     if intent.get("layout").is_some() {

@@ -925,6 +925,7 @@ class Config(unittest.TestCase):
         for path, owner, timing in (
                 ('navigation.park_seconds', 'Park', 'Next hold'),
                 ('navigation.tab_edge', 'Desktop', 'On reload'),
+                ('navigation.sort', 'Spaces rail', 'On reload'),
                 ('navigation.bay_empty_seconds', 'Portable profile', 'Stored only'),
                 ('navigation.pinned', 'Portable profile', 'Stored only'),
                 ('appearance.leading', 'Portable profile', 'Stored only'),
@@ -1651,7 +1652,7 @@ layout="PrivateLayout"
         source = EXAMPLE.read_bytes()
         original = self.apply(source)
         self.assertEqual(self.config('tab-display', data=source),
-                         dict(source=source.decode(), navigation=dict(tabs='mini_maps', agents='nested_sub_agents')))
+                         dict(source=source.decode(), navigation=dict(tabs='mini_maps', agents='nested_sub_agents', sort='manual')))
         optional = ['tab_wheel', 'tab_edge', 'tab_visibility', 'tab_fill', 'tab_width', 'tab_text',
                     'tab_labels', 'status_order']
         for key in optional:
@@ -1667,7 +1668,7 @@ layout="PrivateLayout"
             with self.subTest(edge=edge):
                 display = dict(tab_edge=edge, tab_visibility=visibility, tab_fill=fill, tab_width=width,
                                tab_text=text, tab_labels=labels)
-                settings = dict(display, tabs='detailed_maps', tab_wheel='deliberate', agents='inbox')
+                settings = dict(display, tabs='detailed_maps', tab_wheel='deliberate', agents='inbox', sort='recent')
                 draft = self.config('tab-display', *(f'{k}={v}' for k, v in settings.items()), data=source)
                 self.assertEqual(draft['navigation'], settings)
                 saved = self.apply(draft['source'].encode())
@@ -1677,7 +1678,8 @@ layout="PrivateLayout"
                 self.assertEqual(view['tabStyle'], 'detailed_maps')
                 self.assertEqual(view['tabWheel'], 'deliberate')
                 self.assertEqual(view['tabDisplay'], display)
-                self.assertEqual(self.config('desktop', '--local-font')['tabDisplay'], dict(display, agents='inbox'))
+                self.assertEqual(self.config('desktop', '--local-font')['tabDisplay'],
+                                 dict(display, agents='inbox', sort='recent'))
                 self.assertNotIn('atlas', str(view).lower())
         exported = self.invoke('export', '--exact')
         self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], saved['intent'])
@@ -1822,7 +1824,8 @@ layout="PrivateLayout"
                 draft = self.config('tab-display', *args, data=(head + before + tail).encode())
                 self.assertEqual(draft, dict(source=head + after + tail,
                                              navigation=dict(tabs='detailed_maps', tab_width=200, tab_edge='left',
-                                                             agents='nested_sub_agents')))
+                                                             agents='nested_sub_agents',
+                                                             sort='name' if 'sort=' in before else 'manual')))
                 self.assertEqual(self.config('tab-display', *args, data=draft['source'].encode()), draft)
         self.assertTrue(self.path.is_symlink())
         self.assertFalse(self.path.exists())
@@ -1885,6 +1888,8 @@ layout="PrivateLayout"
             (['park_seconds=600'], 'unknown'),
             (['custom.base=#ffffff'], 'unknown'),
             (['tabs=Detailed_maps'], 'one of'),
+            (['sort=most_recent'], 'one of'),
+            (['sort=name', 'sort=recent'], 'duplicate'),
             (['agents=flat'], 'one of'),
             (['agents=inbox', 'agents=nested_sub_agents'], 'duplicate'),
             (['tab_wheel=slow'], 'one of'),

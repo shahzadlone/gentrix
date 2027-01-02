@@ -69,6 +69,12 @@ pub(super) const ALL: &[Effect] = &[
         detail: "Changes the view, not tab membership or running jobs.",
     },
     Effect {
+        paths: &["navigation.sort"],
+        owner: "Spaces rail",
+        when: "On reload",
+        detail: "Orders spaces in this window only. Does not reorder tabs or change the saved layout.",
+    },
+    Effect {
         paths: &["attention", "navigation.alerts"],
         owner: "Desktop Inbox",
         when: "On reload",
@@ -110,7 +116,6 @@ pub(super) const ALL: &[Effect] = &[
             "bay",
             "navigation.bay_empty_seconds",
             "navigation.group_by",
-            "navigation.sort",
             "navigation.pinned",
             "navigation.show_empty",
         ],

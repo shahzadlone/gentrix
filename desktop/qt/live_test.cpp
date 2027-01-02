@@ -2228,6 +2228,85 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("heldsafe"));
     }
 
+    void spaceOrdering()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1240, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        auto *forward = desk->findChild<QPushButton *>("navigateForward");
+        auto *warning = desk->findChild<QLabel *>("workspaceProfileWarning");
+        QTRY_VERIFY(rail->count() == 4 && rail->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        auto write = [](const QByteArray &mode) {
+            QSaveFile file(".config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly));
+            QVERIFY(file.write("schema=1\n[navigation]\nsort='" + mode + "'\n") > 0);
+            QVERIFY(file.commit());
+        };
+        auto order = [rail] {
+            QStringList names;
+            for (int i = 0; i < rail->count(); ++i) names << rail->item(i)->data(Qt::UserRole + 1).toString();
+            return names.join(',');
+        };
+        QCOMPARE(order(), "Home,Zulu,alpha,Bravo");
+        auto *home = rail->item(0), *zulu = rail->item(1), *alpha = rail->item(2), *bravo = rail->item(3);
+        rail->setFocus();
+        QTest::keyClick(rail, Qt::Key_Down);
+        QCOMPARE(rail->currentItem(), zulu);
+        QTest::keyPress(rail, Qt::Key_Return);
+        write("name");
+        QTRY_COMPARE(order(), "alpha,Bravo,Home,Zulu");
+        QVERIFY(rail->hasFocus() && rail->currentItem() == zulu && home->isSelected());
+        auto *table = QAccessible::queryAccessibleInterface(rail)->tableInterface();
+        QVERIFY(table->cellAt(2, 0)->text(QAccessible::Description).startsWith("Active · Space 3 of 4"));
+        QTest::keyRelease(rail, Qt::Key_Return);
+        QVERIFY(origin->isVisible() && !back->isEnabled());
+        write("bad");
+        QTRY_VERIFY(warning->isVisible());
+        QCOMPARE(order(), "alpha,Bravo,Home,Zulu");
+        write("name");
+        QTRY_VERIFY(!warning->isVisible());
+        QTest::keyClick(rail, Qt::Key_Home);
+        QTest::keyClick(rail, Qt::Key_Return);
+        QTRY_VERIFY(alpha->isSelected() && back->isEnabled() && !origin->isVisible());
+        const auto oldPoint = rail->visualItemRect(zulu).center();
+        QTest::mousePress(rail->viewport(), Qt::LeftButton, {}, oldPoint);
+        QProcess client;
+        client.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "aardvark"});
+        QVERIFY(client.waitForFinished(3000) && !client.exitCode());
+        QTRY_COMPARE(order(), "aardvark,alpha,Bravo,Home,Zulu");
+        QTest::mouseRelease(rail->viewport(), Qt::LeftButton, {}, oldPoint);
+        QVERIFY(alpha->isSelected() && rail->currentItem() == zulu);
+        write("recent");
+        QTRY_COMPARE(order(), "alpha,Home,Zulu,Bravo,aardvark");
+        QVERIFY(rail->currentItem() == zulu && alpha->isSelected());
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(bravo).center());
+        QTRY_COMPARE(order(), "Bravo,alpha,Home,Zulu,aardvark");
+        QVERIFY(bravo->isSelected() && !forward->isEnabled());
+        back->click();
+        QTRY_COMPARE(order(), "alpha,Bravo,Home,Zulu,aardvark");
+        QVERIFY(alpha->isSelected() && forward->isEnabled());
+        back->click();
+        QTRY_COMPARE(order(), "Home,alpha,Bravo,Zulu,aardvark");
+        QTRY_VERIFY(origin->hasFocus() && home->isSelected() && !back->isEnabled() && forward->isEnabled());
+        if (const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !path.isEmpty())
+            QVERIFY(desk->grab().save(path + ".recent-spaces.png", "PNG"));
+        write("manual");
+        QTRY_COMPARE(order(), "Home,Zulu,alpha,Bravo,aardvark");
+        QVERIFY(origin->hasFocus() && home->isSelected() && forward->isEnabled());
+        forward->click();
+        QTRY_VERIFY(alpha->isSelected() && !origin->isVisible());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus() && home->isSelected());
+        QTest::keyClicks(origin, "safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
     void heldSpaceVisit()
     {
         auto desk = makeDesk({}, false);
@@ -5065,6 +5144,10 @@ private slots:
         auto *width = dialog->findChild<QSpinBox *>("tabWidth");
         auto *mode = dialog->findChild<QComboBox *>("tabVisibility");
         auto *agents = dialog->findChild<QComboBox *>("agentView");
+        auto *spaces = dialog->findChild<QComboBox *>("spaceOrder");
+        QCOMPARE(spaces->currentData().toString(), "manual");
+        spaces->setCurrentIndex(spaces->findData("recent"));
+        QVERIFY(dialog->findChild<QPushButton *>("stageTabDisplay")->isEnabled());
         QCOMPARE(agents->currentData().toString(), "nested_sub_agents");
         agents->setCurrentIndex(agents->findData("inbox"));
         auto *rail = desk->findChild<AgentRail *>();
@@ -5112,6 +5195,7 @@ private slots:
         QVERIFY(strip->isHidden());
         auto *readiness = settings->findChild<QPlainTextEdit *>("profileReadiness");
         QVERIFY(readiness->toPlainText().contains("Agents default: Inbox"));
+        QVERIFY(readiness->toPlainText().contains("Spaces rail: Most recently visited"));
         QCOMPARE(rail->view(), "nested_sub_agents");
         apply->click();
         QTRY_VERIFY(strip->isVisible() && strip->width() == 224);
@@ -5121,6 +5205,7 @@ private slots:
         QVERIFY(strip->x() < terminal->mapTo(desk.get(), QPoint()).x());
         open();
         QCOMPARE(dialog->findChild<QComboBox *>("agentView")->currentData().toString(), "inbox");
+        QCOMPARE(dialog->findChild<QComboBox *>("spaceOrder")->currentData().toString(), "recent");
         order = dialog->findChild<QListWidget *>("statusOrder");
         QCOMPARE(order->item(0)->data(Qt::UserRole).toString(), QString("clock"));
         for (int i = 0; i < order->count(); ++i) {
@@ -15751,6 +15836,13 @@ private slots:
         QCOMPARE(hashes, baseline);
         auto *notes = view->findChild<QLabel *>("projectionNotes");
         QVERIFY(notes->text().contains("unavailable") && notes->text().contains("displaying 8 px"));
+        close();
+        plan(adapted + "sort='name'\n");
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+        QVERIFY(hashes[1] != hashes[3]);
+        QCOMPARE(row("sort")->text(1), "manual");
+        QCOMPARE(row("sort")->text(2), "name");
         close();
         auto dense = adapted;
         dense.replace("speed=128", "speed=128\ndensity='Compact'");
@@ -38752,6 +38844,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 3 && test.panes.first() == "--hidden-destination")
         return QTest::qExec(&test, QStringList{app.applicationName(), "hiddenDestination"});
+    if (test.panes.size() == 2 && test.panes.first() == "--space-order")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spaceOrdering"});
     if (test.panes.size() == 2 && test.panes.first() == "--held-space")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldSpaceVisit"});
     if (test.panes.size() == 3 && test.panes.first() == "--space-visits")

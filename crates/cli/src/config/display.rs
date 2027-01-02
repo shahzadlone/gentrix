@@ -26,7 +26,7 @@ pub(super) const TAB_DISPLAY: [&str; 7] = [
 ];
 
 fn tab_key(key: &str) -> bool {
-    matches!(key, "tabs" | "tab_wheel" | "agents") || TAB_DISPLAY.contains(&key)
+    matches!(key, "tabs" | "tab_wheel" | "agents" | "sort") || TAB_DISPLAY.contains(&key)
 }
 
 #[derive(Clone, Copy)]

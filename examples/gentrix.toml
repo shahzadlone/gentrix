@@ -36,7 +36,7 @@ alerts = "badges" # or "grouped" for a brief summary
 park_seconds = 600 # or "unlimited" to end manually
 bay_empty_seconds = 600 # starts after verified empty, not client disconnect
 group_by = ["project", "host"]
-sort = "manual"
+sort = "manual" # Spaces rail: layout order, "name" or "recent" (visits in this window)
 pinned = ["atlas", "beacon"]
 show_empty = false
 

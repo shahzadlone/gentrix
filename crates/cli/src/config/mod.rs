@@ -140,6 +140,7 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
     });
     if local_font {
         data["tabDisplay"]["agents"] = navigation["agents"].clone();
+        data["tabDisplay"]["sort"] = navigation["sort"].clone();
         let attention = &resolved.intent["attention"];
         data["questionDelivery"] = serde_json::json!({
             "grouped":model::grouped_questions(&resolved.intent),
