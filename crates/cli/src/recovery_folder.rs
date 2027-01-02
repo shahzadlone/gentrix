@@ -98,9 +98,14 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
     }
     let instance = client.instance();
     match args {
-        [verb, task, flag, exact]
-            if flag == "--target" && matches!(verb.as_str(), "review" | "show" | "check") =>
-        {
+        [verb, task, flag, exact, options @ ..] if flag == "--target" => {
+            let operation = match (verb.as_str(), options) {
+                ("review" | "show" | "check", []) => None,
+                ("file", [flag, id]) if flag == "--operation" => {
+                    Some(id.parse::<OperationId>().map_err(io::Error::other)?)
+                }
+                _ => return Err(invalid()),
+            };
             let Selector::Task(task) = selector(task, false)? else {
                 return Err(invalid());
             };
@@ -109,6 +114,12 @@ pub(super) fn run(client: &mut Client, args: &[String]) -> io::Result<()> {
                 let Some(request) = saved(client, task, target)? else {
                     return print_outcome(Outcome::Refused(Refusal::Missing));
                 };
+                if let Some(id) = operation {
+                    if request.operation != id {
+                        return print_outcome(Outcome::Refused(Refusal::Stale));
+                    }
+                    return recovery::folder_file(client, &request);
+                }
                 return if verb == "show" {
                     print_private(&request)
                 } else {

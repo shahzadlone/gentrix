@@ -3075,6 +3075,41 @@ done
         save(other, 'Conflict')
         self.assertEqual(folder('show'), selected)
         self.assertEqual(folder('check')['state'], 'available')
+        proof = root / 'local-only.txt'
+        proof.write_bytes(b'private file content')
+        backup = self.root / 'other copy'
+        backup.write_bytes(proof.read_bytes())
+        digest = hashlib.sha256(proof.read_bytes()).hexdigest()
+        request = dict(root=str(root), path=proof.name)
+        def read_file(failure=None, operation=selected['operation'], source=key, **options):
+            output = self.cli('recovery-folder', 'file', *source, '--operation', operation, *guard(),
+                              data=json.dumps(request | options).encode(), failure=failure)
+            for hidden in (str(root), proof.name, 'private file content', str(backup)):
+                self.assertNotIn(hidden, output)
+            result = json.loads(output)
+            if failure:
+                self.assertEqual(result, dict(refused=failure.lower()))
+                return
+            self.assertEqual(result['instance'], self.layout()['instance'])
+            self.assertEqual(result['evidence'], dict(operation=operation, key=dict(task=addr['task'], target=addr['target'])))
+            self.assertEqual(result['file']['sha256'], digest)
+            return result['file']
+        self.assertIsNone(read_file()['matches'])
+        self.assertTrue(read_file(sha256=digest)['matches'])
+        read_file('Stale', operation=other['request']['operation'])
+        read_file('Missing', source=['task:' + 'd' * 32, *key[1:]])
+        replaced = dict(addr['target'], run='c' * 32)
+        self.assertEqual(self.cli('recovery-folder', 'file', key[0], '--target', json.dumps(replaced),
+                                  '--operation', selected['operation'], *guard(), data=json.dumps(request).encode(),
+                                  failure='Stale'), '')
+        self.cli('recovery-folder', 'file', *key, '--operation', selected['operation'], *guard(),
+                 data=json.dumps(dict(path=proof.name)).encode(), failure='Stale')
+        read_file('Stale', root=str(self.root), path='missing')
+        read_file('Conflict', copy=str(proof))
+        read_file('Invalid', path='../other copy')
+        read_file('Invalid', copy=str(backup), sha256=digest)
+        (root / 'link').symlink_to(backup)
+        read_file('Denied', path='link')
         self.assertNotIn(str(root), self.cli('saved'))
         self.assertEqual(json.loads(self.cli('inspect', selected['operation'])), {'saved_folder': selected})
         legacy = Events.connect(self, ['run.inspect'])
@@ -3089,7 +3124,11 @@ done
         plan = json.loads(self.cli(*check))
         self.assertEqual((plan['cwd'], plan['folderState']), (str(root), 'available'))
         command = ['recovery-shell', *source, plan['operation'], plan['review'], *key[1:], *guard()]
+        self.assertTrue(read_file(copy=str(backup))['matches'])
+        backup.write_bytes(b'different content')
+        self.assertFalse(read_file(copy=str(backup))['matches'])
         def blocked(state):
+            read_file('Stale', copy=str(backup))
             self.assertEqual(folder('show'), selected)
             self.assertEqual(folder('check'), dict(request=selected, state=state))
             proposal = json.loads(self.cli(*check))
@@ -3124,6 +3163,7 @@ done
         blocked('checkout_changed')
         self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/original')
         self.assertEqual(folder('check')['state'], 'available')
+        self.assertTrue(read_file(sha256=digest)['matches'])
         self.assertEqual(self.cli('journal'), before)
         new = json.loads(self.cli(*command))['target']['pane']
         self.assertNotEqual(new, pane)

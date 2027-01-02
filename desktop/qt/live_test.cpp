@@ -27219,6 +27219,77 @@ private slots:
         checkInterruptedWait(dialog, location, panes[3]);
     }
 
+    static void checkSavedFolderFile(QWidget *card, const QString &root, const QString &name, const QString &copy = {})
+    {
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *past = card->findChild<QPlainTextEdit *>("recoveryFolderObservation");
+        const auto folder = past->toPlainText();
+        auto *file = card->findChild<QPlainTextEdit *>("recoveryFileObservation");
+        QVERIFY(file && file->isHidden());
+        card->findChild<QPushButton *>("inspectRecoveryFolder")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFolder");
+        auto *view = modal();
+        auto *check = view->findChild<QPushButton *>("checkFolderNow");
+        auto *choose = view->findChild<QPushButton *>("checkFolderFile");
+        QTRY_VERIFY(check->isVisible());
+        QVERIFY(choose && !choose->isVisible());
+        check->click();
+        QTRY_VERIFY(choose->isVisible());
+        QTest::mousePress(choose, Qt::LeftButton);
+        check->click();
+        QVERIFY(!choose->isVisible());
+        QTRY_VERIFY(choose->isVisible());
+        QTest::mouseRelease(choose, Qt::LeftButton);
+        QCOMPARE(modal(), view);
+        coverConfirmation(view, choose);
+        QCOMPARE(modal(), view);
+        QTest::keyClick(choose, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryFile");
+        auto *reader = modal();
+        auto *path = reader->findChild<QLineEdit *>("recoveryFilePath");
+        auto *read = reader->findChild<QPushButton *>("recoveryFileCheck");
+        auto *result = reader->findChild<QPlainTextEdit *>("recoveryFileResult");
+        auto *report = reader->findChild<QPushButton *>("showFileEvidence");
+        QTRY_VERIFY(path->hasFocus());
+        QVERIFY(!read->isEnabled() && result->toPlainText().isEmpty());
+        path->setText(name);
+        if (!copy.isEmpty()) {
+            reader->findChild<QCheckBox *>("recoveryCompareCopy")->click();
+            reader->findChild<QLineEdit *>("recoveryCopyPath")->setText(copy);
+        }
+        // The directory changed after it was offered, before the explicit read.
+        QVERIFY(QDir().rename(root, "detached-root"));
+        QVERIFY(QDir().mkdir(root));
+        read->click();
+        QTRY_VERIFY(read->isEnabled() && result->toPlainText().contains("changed"));
+        QVERIFY(!report->isEnabled() && !result->toPlainText().contains("SHA-256"));
+        QVERIFY(QDir().rmdir(root));
+        QVERIFY(QDir().rename("detached-root", root));
+        QTest::keyClick(read, Qt::Key_Space);
+        auto *client = holdClient(qApp, "recovery-folder");
+        QVERIFY(client && client->arguments().value(1) == "file");
+        QVERIFY(!client->arguments().join(' ').contains(name));
+        QTRY_VERIFY2(report->isEnabled(), qPrintable(result->toPlainText()));
+        QVERIFY(result->toPlainText().contains(copy.isEmpty() ? "No reference digest" : "Files match by SHA-256"));
+        QCOMPARE(past->toPlainText(), folder);
+        QVERIFY(file->isHidden());
+        QTest::keyClick(report, Qt::Key_Space);
+        QTRY_COMPARE(modal(), card);
+        const auto evidence = file->toPlainText();
+        QVERIFY(evidence.contains("Saved by operation: ") && evidence.contains("Recovery folder: ") && evidence.contains(name));
+        QVERIFY(!evidence.contains("private evidence") && !evidence.contains("\nlaunch\n"));
+        QCOMPARE(past->toPlainText(), folder);
+        auto *tabs = card->findChild<QTabWidget *>("pastRecoveryChecks");
+        QCOMPARE(tabs->count(), 2);
+        QVERIFY(file->isVisible() && file->isReadOnly());
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + (copy.isEmpty() ? ".cold-folder-file.png" : ".owner-folder-file.png"), "PNG"));
+        card->findChild<QPushButton *>("clearFileEvidence")->click();
+        QCOMPARE(tabs->count(), 1);
+        QVERIFY(file->toPlainText().isEmpty() && past->isVisible());
+        QCOMPARE(past->toPlainText(), folder);
+    }
+
     void interruptedOwner()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -27328,6 +27399,7 @@ private slots:
         QVERIFY(report && !report->isEnabled() && !modal()->findChild<QPushButton *>("reviewFolderNow")->isVisible());
         check->click();
         QTRY_VERIFY(report->isEnabled());
+        QVERIFY(!modal()->findChild<QPushButton *>("checkFolderFile")->isVisible());
         coverConfirmation(modal(), report);
         QVERIFY(checks->isHidden());
         QTest::keyClick(report, Qt::Key_Space);
@@ -27336,6 +27408,11 @@ private slots:
         const auto observation = past->toPlainText();
         QVERIFY(past->isReadOnly() && past->isVisible() && observation.contains(task) && observation.contains("Checked: "));
         QVERIFY(observation.contains("original location") && observation.contains("Different directory at the saved path"));
+        if (qEnvironmentVariableIsEmpty("GENTRIX_TEST_DIRECT")) {
+            QVERIFY(QDir().rename("original location", "replacement"));
+            QVERIFY(QDir().rename("moved", "original location"));
+            checkSavedFolderFile(card, "original location", "proof.txt", QDir().absoluteFilePath("separate copy"));
+        }
         QCOMPARE(evidence->toPlainText(), facts);
         auto *local = card->findChild<QLabel *>("recoverySnapshotStatus");
         auto *external = card->findChild<QLabel *>("recoveryCopyStatus");
@@ -37042,6 +37119,7 @@ private slots:
             QVERIFY(status->text().contains("not checked"));
             check->click();
             QTRY_VERIFY2(status->text().contains("Folder missing"), qPrintable(status->text()));
+            QVERIFY(!view->findChild<QPushButton *>("checkFolderFile")->isVisible());
             if (!capture.isEmpty()) QVERIFY(view->grab().save(capture + ".missing-folder.png", "PNG"));
             const auto missing = status->text();
             coverConfirmation(view, report);
@@ -37073,6 +37151,7 @@ private slots:
             QVERIFY(past->toPlainText().contains(present) && !past->toPlainText().contains("Folder missing"));
             QCOMPARE(card->findChild<QTabWidget *>("pastRecoveryChecks")->count(), 1);
             if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".folder-card.png", "PNG"));
+            checkSavedFolderFile(card, "earlier folder", "runs");
             return;
         }
         QTRY_VERIFY(desk->findChild<QAction *>("reviewRecoveryFolder"));

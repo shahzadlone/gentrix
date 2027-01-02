@@ -990,6 +990,9 @@ x = bytearray(40 * 1024 * 1024)
     def owner_card(self, protected, damaged=False):
         folder = self.root / 'original location'
         folder.mkdir()
+        if not protected:
+            (folder / 'proof.txt').write_text('private evidence')
+            (self.root / 'separate copy').write_text('private evidence')
         pane = self.launch('--cwd', folder, '--', '/bin/sh', '-c', 'echo ready-to-interrupt; exec /bin/cat')
         neighbor = self.cli('split', pane, 'right', '1', '--', '/usr/bin/python3', '-c',
                             'print(input()[::-1], flush=True); input()')
@@ -1036,8 +1039,12 @@ x = bytearray(40 * 1024 * 1024)
         self.kill_unit('owner', address['target'], [owner])
         output = ui.communicate(timeout=20)[0]
         self.assertEqual(ui.returncode, 0, output.decode())
-        self.assertEqual(list(folder.iterdir()), [])
-        if protected:
+        if not protected:
+            self.assertEqual((folder / 'proof.txt').read_text(), 'private evidence')
+            self.assertEqual((self.root / 'separate copy').read_text(), 'private evidence')
+            self.assertEqual(list((self.root / 'replacement').iterdir()), [])
+        else:
+            self.assertEqual(list(folder.iterdir()), [])
             self.assertCountEqual([e['id'] for e in json.loads(self.cli('archive', 'list'))['entries']], [saved, second])
             self.assertEqual(focus.read_bytes(), original)
         survivor, = json.loads(self.cli('list'))['partial_inventory']['live']

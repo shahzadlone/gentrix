@@ -1,4 +1,4 @@
-//! One project file and, only on request, an independent copy. Neither
+//! One file under a pinned directory and, only on request, an independent copy. Neither
 //! filenames nor contents nor reference digests leave the client.
 use super::*;
 use crate::project_file::Regular;
@@ -32,7 +32,7 @@ fn absolute<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D:
 
 pub(super) struct Check {
     path: CString,
-    root: Option<String>,
+    pub(super) root: Option<String>,
     reference: Option<Reference>,
 }
 
@@ -107,12 +107,17 @@ pub(super) fn request() -> Result<Check, Refusal> {
 }
 
 impl Check {
-    pub(super) fn observe(&self, project: &Project) -> Result<Observation, Refusal> {
-        if self.root.as_ref().is_some_and(|root| root != &project.root) {
+    pub(super) fn observe(
+        &self,
+        root: &str,
+        identity: DirectoryIdentity,
+    ) -> Result<Observation, Refusal> {
+        if self.root.as_deref().is_some_and(|pin| pin != root) {
             return Err(Refusal::Stale);
         }
-        let root = project::pin(project).map_err(|_| Refusal::Stale)?;
-        let target = Regular::pin(&root, &self.path)?;
+        let pin = || project::pin_directory(root, identity).map_err(|_| Refusal::Stale);
+        let directory = pin()?;
+        let target = Regular::pin(&directory, &self.path)?;
         let (sample, matches, copy) = match &self.reference {
             Some(Reference::Copy { parent, name }) => {
                 let (folder, identity) = project::review(parent.clone())?;
@@ -146,7 +151,7 @@ impl Check {
                 (sample, matches, None)
             }
         };
-        target.verify(&project::pin(project).map_err(|_| Refusal::Stale)?)?;
+        target.verify(&pin()?)?;
         Ok(Observation {
             project: sample,
             matches,

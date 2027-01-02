@@ -6,6 +6,33 @@ use sha2::{Digest, Sha256};
 
 mod file;
 
+// A saved leader folder is independent of adoption and checkpoint retention.
+// The caller must have inspected the exact binding, not just a task ID.
+pub(super) fn folder_file(client: &mut Client, link: &FolderLink) -> io::Result<()> {
+    let file = match file::request() {
+        Ok(file) => file,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    let folder = &link.entry;
+    if file.root.as_ref() != Some(&folder.path) || recovery_folder::check(folder) != "available" {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    let sample = match file.observe(&folder.path, folder.identity) {
+        Ok(sample) => sample,
+        Err(reason) => return print_outcome(Outcome::Refused(reason)),
+    };
+    if recovery_folder::check(folder) != "available"
+        || recovery_folder::saved(client, link.task, link.target)?.as_deref() != Some(link)
+    {
+        return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    print_private(&json!({
+        "instance":client.instance(),
+        "evidence":{"key":{"task":link.task,"target":link.target},"operation":link.operation},
+        "file":sample
+    }))
+}
+
 fn serial(value: &str) -> io::Result<Revision> {
     let serial = Revision(value.parse().map_err(|_| invalid())?);
     if value != serial.0.to_string() {
@@ -192,7 +219,7 @@ pub(super) fn evidence(client: &mut Client, args: &[String]) -> io::Result<()> {
             return print_outcome(Outcome::Refused(Refusal::Stale));
         }
         let project = projects::resolve(client, id)?;
-        let file = match check.observe(&project) {
+        let file = match check.observe(&project.root, project.identity) {
             Ok(result) => result,
             Err(reason) => return print_outcome(Outcome::Refused(reason)),
         };

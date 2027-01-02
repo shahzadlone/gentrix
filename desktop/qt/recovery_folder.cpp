@@ -27,7 +27,7 @@ QString observation(const QString &state)
 class RecoveryFolder final : public QDialog {
 public:
     RecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &log,
-                   std::function<void(const QString &)> report)
+                   std::function<void(const QString &)> report, std::function<void(const QJsonObject &)> file)
         : QDialog(parent), origin(origin), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}, log(log)
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -59,6 +59,20 @@ public:
             button->hide();
             bar->addWidget(button);
         }
+        QPushButton *inspect = nullptr;
+        if (file) {
+            inspect = new QPushButton("Check one file…");
+            inspect->setObjectName("checkFolderFile");
+            inspect->setToolTip("Choose one file under the saved folder. Its location will be checked again before reading.");
+            inspect->setAutoDefault(false);
+            inspect->hide();
+            bar->addWidget(inspect);
+            activation.bind(inspect, [this, file = std::move(file)] {
+                auto *card = qobject_cast<QDialog *>(parentWidget());
+                const auto link = record;
+                if (card && acceptLayer(this, card)) file(link);
+            });
+        }
         CardReport *onCard = nullptr;
         if (report) {
             onCard = new CardReport(this, activation, "showFolderEvidence",
@@ -70,16 +84,18 @@ public:
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, this, &RecoveryFolder::reject);
-        activation.bind(check, [this, onCard] {
+        activation.bind(check, [this, onCard, inspect] {
             check->setEnabled(false);
+            if (inspect) inspect->hide();
             if (onCard) onCard->setObservation({});
             status->setText("Checking the original location…");
-            fetch(this, command("check"), [this, onCard](const QJsonObject &data) {
+            fetch(this, command("check"), [this, onCard, inspect](const QJsonObject &data) {
                 check->setEnabled(true);
                 if (data["request"] != record || data["state"].toString().isEmpty()) {
                     status->setText("The original reference is no longer available. No substitute selected.");
                     return;
                 }
+                if (inspect) inspect->setVisible(data["state"] == "available");
                 const auto text = observation(data["state"].toString()) + "\nChecked: " +
                                   QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
                 status->setText(text);
@@ -184,7 +200,7 @@ private:
 } // namespace
 
 void inspectRecoveryFolder(QWidget *parent, const QJsonObject &instance, const Ticket &origin, const ReviewLog &record,
-                           std::function<void(const QString &)> report)
+                           std::function<void(const QString &)> report, std::function<void(const QJsonObject &)> file)
 {
-    new RecoveryFolder(parent, instance, origin, record, std::move(report));
+    new RecoveryFolder(parent, instance, origin, record, std::move(report), std::move(file));
 }

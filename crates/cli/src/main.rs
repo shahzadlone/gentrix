@@ -98,6 +98,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-evidence task:ID SERIAL [--earlier] [--file PROJECT_ID] --target JSON --instance BOOT KEEPER\n\
       --file reads JSON on stdin: path and optional sha256, or path, root and absolute copy path\n\
   gentrix recovery-folder review|show|check task:ID --target JSON --instance BOOT KEEPER\n\
+  gentrix recovery-folder file task:ID --target JSON --operation SAVED_ID --instance BOOT KEEPER  (root, path and optional sha256 or copy on stdin)\n\
   gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
   gentrix recovery-review task:ID SERIAL [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\

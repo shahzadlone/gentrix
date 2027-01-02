@@ -5,6 +5,7 @@
 #include "host_shell.h"
 #include "local_field.h"
 #include "visible_choice.h"
+#include "visible_message.h"
 #include "managed_budget.h"
 #include "method_scope.h"
 #include "palette.h"
@@ -224,6 +225,11 @@ static QWidget *textChecks(QDialog *card, RecoveryChecks &activation, const QStr
     return group;
 }
 
+namespace {
+using CheckReport = std::function<void(const QString &)>;
+void cardFolder(QDialog *card, const QJsonObject &instance, const Ticket &ticket, CheckReport folder, CheckReport file);
+}
+
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
 {
     if (ticket.task.isEmpty() || (!program.isEmpty() && (ticket.target != program["target"] || !program["ownerLoss"].isObject()))) return;
@@ -261,8 +267,8 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     folder->setObjectName("inspectRecoveryFolder");
     folder->setAutoDefault(false);
     buttons->addWidget(folder);
-    activation->bind(folder, [dialog, instance, ticket, report = pastCheck("Folder")] {
-        inspectRecoveryFolder(dialog, instance, ticket, {}, report);
+    activation->bind(folder, [dialog, instance, ticket, report = pastCheck("Folder"), file = pastCheck("File")] {
+        cardFolder(dialog, instance, ticket, report, file);
     });
     activation->bind(history, [dialog, instance, ticket, report = pastCheck("Request")] {
         inspectGentsLink(dialog, instance, ticket.task, ticket.target, report);
@@ -658,17 +664,17 @@ QStringList evidenceCommand(const QJsonObject &instance, const QJsonObject &key,
 
 class FileCheck final : public QDialog {
 public:
-    FileCheck(QDialog *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root, bool earlier,
-              std::function<void(const QString &)> report)
-        : QDialog(parent), instance(owner), record(evidence), root(root), earlier(earlier)
+    FileCheck(QDialog *parent, const QJsonObject &owner, const QJsonObject &evidence, const QString &root,
+              QStringList command, CheckReport report)
+        : QDialog(parent), instance(owner), record(evidence), root(root), command(std::move(command))
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
-        setWindowTitle("Check one project file · Local");
+        setWindowTitle("Check one file · Local");
         setObjectName("recoveryFile");
         resize(650, 465);
         auto *box = new QVBoxLayout(this);
-        auto *scope = new QLabel("task:" + record["key"].toObject()["task"].toString() + "\nProject root: " + root);
+        auto *scope = new QLabel("task:" + record["key"].toObject()["task"].toString() + "\n" + location());
         scope->setTextFormat(Qt::PlainText);
         scope->setWordWrap(true);
         box->addWidget(scope);
@@ -685,7 +691,7 @@ public:
             box->addWidget(edit);
             connect(edit, &QLineEdit::textChanged, this, &FileCheck::reset);
         };
-        field(path, "recoveryFilePath", "Path relative to this project");
+        field(path, "recoveryFilePath", "Path relative to this folder");
         field(expected, "recoveryFileExpected", "Expected SHA-256 from a trusted copy (optional)");
         compare->setObjectName("recoveryCompareCopy");
         box->addWidget(compare);
@@ -716,7 +722,7 @@ public:
         actions->addWidget(onCard);
         activation.bind(onCard, [this, parent, report = std::move(report)] {
             auto observation = "Past file check · Not refreshed with launch evidence\nPath: " + path->text() +
-                               "\n" + result->toPlainText() + "\nProject root: " + this->root;
+                               "\n" + result->toPlainText() + "\n" + location();
             if (compare->isChecked()) observation += "\nSeparate copy: " + copy->text();
             else if (!expected->text().isEmpty()) observation += "\nExpected SHA-256: " + expected->text();
             if (acceptLayer(this, parent)) report(observation);
@@ -743,6 +749,13 @@ private:
         inspect->setEnabled(!path->text().isEmpty() && (!compare->isChecked() || !copy->text().isEmpty()));
     }
 
+    QString location() const
+    {
+        const auto op = record["operation"].toString();
+        return op.isEmpty() ? "Project root: " + visibleMessage(root) :
+                              "Recovery folder: " + visibleMessage(root) + "\nSaved by operation: " + op;
+    }
+
     static QString facts(const QJsonObject &file)
     {
         bool ok;
@@ -760,14 +773,13 @@ private:
         expected->setReadOnly(true);
         compare->setEnabled(false);
         copy->setReadOnly(true);
-        result->setPlainText("Checking the saved task, project and selected files…");
+        result->setPlainText("Checking the saved task, folder and selected files…");
         QJsonObject request{{"path", path->text()}, {"root", root}};
         if (compare->isChecked())
             request["copy"] = copy->text();
         else if (!expected->text().isEmpty())
             request["sha256"] = expected->text();
-        const auto args = evidenceCommand(instance, record["key"].toObject(), earlier, record["project"].toString());
-        fetch(this, args, [this](const QJsonObject &data) {
+        fetch(this, command, [this](const QJsonObject &data) {
             path->setReadOnly(false);
             expected->setReadOnly(false);
             copy->setReadOnly(false);
@@ -782,13 +794,13 @@ private:
             if (data["instance"] != instance || data["evidence"] != record || !complete(file) ||
                 (paired && !complete(other)) || ((paired || !expected->text().isEmpty()) && !file["matches"].isBool())) {
                 const auto reason = data["refused"].toString();
-                result->setPlainText(reason == "missing" ? (paired ? "File not found. Check both paths." : "File not found under this project.") :
+                result->setPlainText(reason == "missing" ? (paired ? "File not found. Check both paths." : "File not found under this folder.") :
                     reason == "conflict" ? "These paths name the same file. Choose a separate copy." :
-                    reason == "invalid" && paired ? "Enter a project-relative path and an absolute copy path without dot components." :
+                    reason == "invalid" && paired ? "Enter a relative path and an absolute copy path without dot components." :
                     reason == "invalid" ? "Enter a relative path without dot components and, if supplied, 64 hexadecimal digits." :
                     reason == "exhausted" ? "File or request too large. File limit: 16 MiB." :
                     reason == "denied" ? "Cannot read this path. Check permissions, links, mount boundaries and file type." :
-                    reason == "stale" ? "The file, project, keeper or checkpoint changed. Recheck recovery evidence." :
+                    reason == "stale" ? "The file, folder, keeper or checkpoint changed. Recheck recovery evidence." :
                     "File observation unavailable. No comparison made.");
                 return;
             }
@@ -797,7 +809,7 @@ private:
                 expected->text().isEmpty() ? "No reference digest supplied." :
                 same ? "File matches the supplied SHA-256." : "File differs from the supplied SHA-256.";
             auto text = comparison + "\nChecked: " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs) +
-                        "\nProject file · " + facts(file);
+                        "\nSelected file · " + facts(file);
             if (paired) text += "\nSeparate copy · " + facts(other);
             result->setPlainText(text);
             onCard->setEnabled(true);
@@ -805,7 +817,7 @@ private:
     }
     const QJsonObject instance, record;
     const QString root;
-    const bool earlier;
+    const QStringList command;
     QLineEdit *path = new QLineEdit, *expected = new QLineEdit;
     QCheckBox *compare = new QCheckBox("Compare with a separate local file instead");
     QLineEdit *copy = new QLineEdit;
@@ -814,6 +826,20 @@ private:
     QPushButton *onCard = new QPushButton("Show on card");
     ButtonActivation activation{this};
 };
+
+void cardFolder(QDialog *card, const QJsonObject &instance, const Ticket &ticket, CheckReport folder, CheckReport file)
+{
+    inspectRecoveryFolder(card, instance, ticket, {}, std::move(folder),
+                          [card, instance, ticket, file = std::move(file)](const QJsonObject &link) {
+        const auto op = link["operation"].toString();
+        const QJsonObject key{{"task", ticket.task}, {"target", ticket.target}};
+        const QString root = link["entry"].toObject()["path"].toString();
+        QStringList args{"recovery-folder", "file", "task:" + ticket.task, "--target",
+                         QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact)),
+                         "--operation", op, "--instance", instance["boot"].toString(), instance["keeper"].toString()};
+        new FileCheck(card, instance, {{"key", key}, {"operation", op}}, root, std::move(args), file);
+    });
+}
 
 // A historical launch receipt must not go through live operation inspection:
 // that path can reconcile unresolved requests. No launch callback in this view.
@@ -876,15 +902,16 @@ public:
         folder->setObjectName("inspectRecoveryFolder");
         folder->setAutoDefault(false);
         actions->addWidget(folder);
-        activation.bind(folder, [this, report = pastCheck("Folder")] {
-            inspectRecoveryFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}}, {}, report);
+        const auto reportFile = pastCheck("File");
+        activation.bind(folder, [this, report = pastCheck("Folder"), reportFile] {
+            cardFolder(this, instance, {{}, {}, key["task"].toString(), key["target"].toObject(), {}}, report, reportFile);
         });
         actions->addStretch();
         file->setObjectName("checkRecoveryFile");
         file->setAutoDefault(false);
         actions->addWidget(file);
-        activation.bind(file, [this, report = pastCheck("File")] {
-            new FileCheck(this, instance, checked, root, earlier, report);
+        activation.bind(file, [this, reportFile] {
+            new FileCheck(this, instance, checked, root, evidenceCommand(instance, key, earlier, project), reportFile);
         });
         refresh->setObjectName("refreshEvidence");
         refresh->setAutoDefault(false);
