@@ -2,6 +2,7 @@
 #include "filtered_tree.h"
 #include "colors.h"
 #include "fetch.h"
+#include "leader_result.h"
 #include "palette.h"
 #include "visible_choice.h"
 #include "layout_watch.h"
@@ -476,8 +477,8 @@ private:
         } else {
             if (!exit.isNull()) {
                 ++row->exited;
-                detail += QString("\n  Leader exited (%1) · ").arg(exit.toInt())
-                    + (status["eof"].toBool() ? "Output drained" : "Output still open")
+                detail += "\n  " + leaderResult(exit)
+                    + (status["eof"].toBool() ? " · Output drained" : " · Output still open")
                     + " · Recover does not restart this program.";
             } else {
                 QStringList programs;

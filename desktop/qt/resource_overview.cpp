@@ -3,6 +3,7 @@
 #include "filtered_tree.h"
 #include "boot_clock.h"
 #include "fetch.h"
+#include "leader_result.h"
 #include "memory_strip.h"
 #include "pressure.h"
 #include "search.h"
@@ -45,10 +46,8 @@ public:
             for (int column = Rss; column <= Cache; ++column) setText(column, "Unknown");
             return;
         }
-        const auto exit = record["exit"].toInteger();
         const bool exited = !record["exit"].isNull();
-        setText(Leader, !exited ? QString("No exit observed") : exit < 0 ? QString("Signal %1").arg(-exit)
-                                                                        : QString("Exited (%1)").arg(exit));
+        setText(Leader, shortLeaderResult(record["exit"]));
         setText(Output, record["eof"].toBool() ? "Drained" : exited ? "Still open" : "Open");
         setText(Observation, record["incomplete"].toBool() ? "Incomplete" : "Complete");
 

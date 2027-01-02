@@ -2,6 +2,7 @@
 
 #include "announce.h"
 #include "fetch.h"
+#include "leader_result.h"
 #include "list_activation.h"
 #include "method_scope.h"
 #include "recovery.h"
@@ -391,9 +392,7 @@ private:
         const bool drained = data["eof"].toBool();
         if (!data["eof"].isBool() || (!code.isNull() && code.toInteger(LLONG_MIN) != code.toInt()) ||
             observed != (code.isDouble() && (until == "exit" || drained))) return unknown;
-        const auto leader = code.isNull() ? QString("No leader exit observed") : code.toInt() < 0
-            ? QString("Leader terminated by signal %1").arg(-code.toInteger()) : QString("Leader exited (%1)").arg(code.toInt());
-        return (observed ? QString() : pending + '\n') + leader + (drained ? " · Output drained" : " · Output still open");
+        return (observed ? QString() : pending + '\n') + leaderResult(code) + (drained ? " · Output drained" : " · Output still open");
     }
 
     const Ticket ticket;

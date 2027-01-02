@@ -1,6 +1,7 @@
 #include "announce.h"
 #include "colors.h"
 #include "fetch.h"
+#include "leader_result.h"
 #include "list_activation.h"
 #include "pane_paths.h"
 #include "park.h"
@@ -472,7 +473,7 @@ private:
             const auto row = value.toObject();
             const auto exit = row["exit"];
             if (exit.isNull()) ++active;
-            const auto state = exit.isNull() ? QString("Active") : QString("Exited · %1").arg(exit.toInt());
+            const auto state = exit.isNull() ? QString("Active") : shortLeaderResult(exit);
             new QTreeWidgetItem(members, {row["pane"].toString(), row["program"].toString("—"),
                                  QString::number(row["pid"].toInt()), row["frame"].toString(), state});
         }

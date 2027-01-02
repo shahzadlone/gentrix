@@ -20564,6 +20564,18 @@ private slots:
         auto *stay = left->findChild<QToolButton *>("removeSplit");
         QTRY_VERIFY(stay && stay->isVisible() && remove && remove->isVisible());
         QTRY_VERIFY(shell->testAttribute(Qt::WA_InputMethodEnabled) && done->toPlainText().contains("retained"));
+        const bool signalled = panes.value(4) == "signal";
+        const QString outcome = signalled ? "Signal 15" : "Exited (18)";
+        desk->findChild<QPushButton *>("parkTab")->click();
+        QTRY_VERIFY(QApplication::activeModalWidget());
+        auto *park = QApplication::activeModalWidget();
+        auto *jobs = park->findChild<QTreeWidget *>("parkMembers");
+        QTRY_VERIFY(jobs && jobs->topLevelItemCount() == 2);
+        QCOMPARE(jobs->topLevelItem(1)->text(3), panes[1]);
+        QVERIFY(jobs->topLevelItem(1)->text(2).contains(signalled ? "Leader ended by signal 15" : "Leader exited (18)"));
+        QTest::keyClick(park, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         shell->setFocus();
         QTest::keyClicks(shell, "echo unchanged");
         QTRY_VERIFY(shell->toPlainText().contains("echo unchanged"));
@@ -20597,6 +20609,16 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
         auto *query = dialog->findChild<QLineEdit *>("searchQuery");
+        query->setText(panes[1]);
+        auto *resources = dialog->findChild<QPushButton *>("searchResources");
+        QTRY_VERIFY(resources->isEnabled());
+        resources->click();
+        auto *usage = QApplication::activeModalWidget();
+        QVERIFY(usage && usage != dialog);
+        auto *state = usage->findChild<QLabel *>("resourceSummary");
+        QTRY_VERIFY2(state->text().contains(outcome + " · Output drained"), qPrintable(state->text()));
+        QTest::keyClick(usage, Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         query->setText(panes[0]);
         QTRY_VERIFY(dialog->findChild<QPushButton *>("searchJump")->isEnabled());
         QTest::keyClick(query, Qt::Key_Return);
@@ -20619,7 +20641,7 @@ private slots:
         auto *members = dialog->findChild<QTreeWidget *>("endMembers");
         QCOMPARE(members->topLevelItemCount(), 1);
         QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
-        QVERIFY(members->topLevelItem(0)->text(4).contains("18"));
+        QCOMPARE(members->topLevelItem(0)->text(4), outcome);
         auto *identity = dialog->findChild<QPlainTextEdit *>("endIdentity");
         const auto exact = "Pane " + panes[1] + " · Run " + panes[3] + "\nDivider 2 · Right";
         QVERIFY(identity && identity->isVisible() && identity->isReadOnly());
@@ -20643,7 +20665,7 @@ private slots:
         else QTest::mouseClick(confirm, Qt::LeftButton);
         QTRY_VERIFY(status->text().contains("Pane removed") && status->text().contains("Operation "));
         const auto operation = status->text().right(32);
-        QCOMPARE(members->topLevelItem(0)->text(4), "Exited · 18");
+        QCOMPARE(members->topLevelItem(0)->text(4), outcome);
         QCOMPARE(members->topLevelItem(0)->text(5), "Removed");
         QCOMPARE(identity->toPlainText(), exact);
         QCOMPARE(effect->state(), QAbstractAnimation::Paused);
@@ -20702,7 +20724,7 @@ private slots:
         auto *screen = dialog->findChild<QPushButton *>("evidenceScreen");
         QVERIFY(text && text->isReadOnly() && facts && older && newer && screen);
         QTRY_VERIFY2_WITH_TIMEOUT(older->isEnabled(), qPrintable(facts->text()), 3000);
-        QVERIFY(facts->text().contains("Exited (18)") && facts->text().contains("Pane removed · Operation"));
+        QVERIFY(facts->text().contains(outcome) && facts->text().contains("Pane removed · Operation"));
         QVERIFY(facts->text().contains("Gap") && newer->isEnabled());
         auto *savedPosition = dialog->findChild<QPushButton *>("evidenceSaved");
         QVERIFY(savedPosition->isVisible() && savedPosition->isEnabled());
@@ -20784,7 +20806,7 @@ private slots:
         dialog->findChild<QLineEdit *>("activityQuery")->setText(panes[1]);
         auto *preview = dialog->findChild<QPlainTextEdit *>("activityPreview");
         QTRY_VERIFY(preview->toPlainText().contains("Pane removed"));
-        QVERIFY(preview->toPlainText().contains("Exited (18)"));
+        QVERIFY(preview->toPlainText().contains(outcome));
         QVERIFY(!dialog->findChild<QPushButton *>("activityJump")->isEnabled());
         QVERIFY(!dialog->findChild<QPushButton *>("activityObserver")->isEnabled());
         if (!capture.isEmpty())
@@ -21269,6 +21291,9 @@ private slots:
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *end = QApplication::activeModalWidget()->findChild<QPushButton *>("shelfEnd");
             QTRY_VERIFY(end && end->isEnabled());
+            auto *detail = QApplication::activeModalWidget()->findChild<QPlainTextEdit *>("shelfPreview");
+            const QString leader = panes[0] == "lost" ? "Leader ended by signal 15" : "Leader exited (23)";
+            QTRY_VERIFY2(detail->toPlainText().contains(leader + " · Output drained"), qPrintable(detail->toPlainText()));
             end->setFocus();
             QTest::keyClick(end, Qt::Key_Return);
             QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "endDialog");
@@ -21301,7 +21326,8 @@ private slots:
         QCOMPARE(members->topLevelItem(0)->text(0), panes[1]);
         QCOMPARE(members->topLevelItem(1)->text(0), panes[2]);
         QVERIFY(members->topLevelItem(0)->text(1).endsWith("/cat"));
-        QVERIFY(members->topLevelItem(1)->text(4).contains("23"));
+        const QString finished = panes[0] == "lost" ? "Signal 15" : "Exited (23)";
+        QCOMPARE(members->topLevelItem(1)->text(4), finished);
         QVERIFY(status->text().contains("1 active · 1 exited"));
         auto *identity = dialog->findChild<QPlainTextEdit *>("endIdentity");
         QVERIFY(identity && identity->isVisible() && identity->isReadOnly());
@@ -21393,7 +21419,7 @@ private slots:
         } else {
             members = dialog->findChild<QTreeWidget *>("endMembers");
             QCOMPARE(members->topLevelItem(0)->text(4), "Active");
-            QCOMPARE(members->topLevelItem(1)->text(4), "Exited · 23");
+            QCOMPARE(members->topLevelItem(1)->text(4), finished);
             QCOMPARE(members->topLevelItem(0)->text(5), "requested");
             QCOMPARE(members->topLevelItem(1)->text(5), "exited");
             members->setCurrentItem(members->topLevelItem(1));
@@ -40090,7 +40116,8 @@ private slots:
         rows->setCurrentItem(removed->child(0));
         QVERIFY(copy->isEnabled() && map->pixmap().isNull() && map->text().contains("Removed"));
         const auto evidence = details->toPlainText();
-        QVERIFY(evidence.contains("exit: 18") && evidence.contains("Output drained"));
+        const QString outcome = panes[5] == "signal" ? "Leader ended by signal 15" : "Leader exited (18)";
+        QVERIFY(evidence.contains(outcome + " · Output drained before removal"));
         QVERIFY(!evidence.contains("Same name") && !evidence.contains("retained"));
         for (int i = 1; i <= 4; ++i)
             QVERIFY(evidence.contains(panes[i]));
@@ -40118,7 +40145,7 @@ private slots:
         auto *card = QApplication::activeModalWidget();
         QVERIFY(card && card->objectName() == "recoveryCard");
         auto *facts = card->findChild<QPlainTextEdit *>("recoveryEvidence");
-        QTRY_VERIFY2(facts->toPlainText().contains("Leader exit: 18 · Output drained"), qPrintable(facts->toPlainText()));
+        QTRY_VERIFY2(facts->toPlainText().contains(outcome + " · Output drained before removal"), qPrintable(facts->toPlainText()));
         QVERIFY(facts->toPlainText().contains(panes[4]) && facts->toPlainText().contains("Launch recorded"));
         QVERIFY(!facts->toPlainText().contains("retained"));
         QTest::keyClick(card, Qt::Key_Escape);
@@ -41021,7 +41048,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "savedOutput"});
     if (test.panes.size() == 2 && test.panes.first() == "--recovery-file")
         return QTest::qExec(&test, QStringList{app.applicationName(), "recoveryFile"});
-    if (test.panes.size() == 5 && test.panes.first() == "--cold-removal")
+    if (test.panes.size() == 6 && test.panes.first() == "--cold-removal")
         return QTest::qExec(&test, QStringList{app.applicationName(), "coldRemoval"});
     if (test.panes.size() == 7 && test.panes.first() == "--boot-boundary")
         return QTest::qExec(&test, QStringList{app.applicationName(), "bootBoundary"});

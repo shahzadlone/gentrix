@@ -1,5 +1,6 @@
 #include "colors.h"
 #include "activity.h"
+#include "leader_result.h"
 #include "filtered_tree.h"
 #include "park.h"
 #include "shelf.h"
@@ -62,8 +63,7 @@ public:
         const bool exited = !program["exit"].isNull(), eof = program["eof"].toBool();
         group = !interrupted.isEmpty() ? Unavailable : !exited ? (eof ? NoExitDrained : NoExitOpen) : !eof ? ExitedOpen : code ? Nonzero : Zero;
         groups[group].addChild(this);
-        const QString leader = !exited ? QString("No exit observed") : code < 0
-            ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+        const auto leader = shortLeaderResult(program["exit"]);
         const QString output = eof ? "Drained" : group == Unavailable ? "Unknown" : exited ? "Still open" : "Open";
         setText(0, group == Unavailable ? "Owner unavailable" : leader);
         setText(1, output);
@@ -184,8 +184,7 @@ private:
             const auto when = QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
             QString text = QString("Leader PID %1 · ").arg(leader);
             if (!status["exit"].isNull()) {
-                const auto code = status["exit"].toInt();
-                text += code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+                text += shortLeaderResult(status["exit"]);
                 text += status["eof"].toBool() ? " · Output drained" : " · Output still open";
             } else {
                 text += group ? QString("Foreground group %1").arg(group) : QString("Foreground group unknown");
@@ -319,9 +318,7 @@ private:
                 return;
             }
             const auto records = sample["osc7501"].toArray();
-            const auto code = sample["exit"].toInteger();
-            const auto leader = sample["exit"].isNull() ? QString("No exit observed")
-                : code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+            const auto leader = shortLeaderResult(sample["exit"]);
             QString label = leader + (sample["eof"].toBool() ? " · Output drained" : " · Output open") +
                 " · Frame " + sample["frame"].toString();
             label += records.isEmpty() ? QString("\nNo current reports. Program status unknown.")

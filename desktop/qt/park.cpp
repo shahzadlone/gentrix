@@ -2,6 +2,7 @@
 #include "park.h"
 #include "duration.h"
 #include "layout_preview.h"
+#include "leader_result.h"
 
 #include <QCoreApplication>
 #include <QDialog>
@@ -215,7 +216,7 @@ private:
                 return false;
             QStringList activity;
             if (!exit.isNull())
-                activity << QString("Leader exited (%1)").arg(exit.toInt());
+                activity << leaderResult(exit);
             else if (!count)
                 activity << "No live children observed";
             else

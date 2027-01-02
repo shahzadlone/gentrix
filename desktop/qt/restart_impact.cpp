@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "filtered_tree.h"
 #include "keys.h"
+#include "leader_result.h"
 #include "search.h"
 #include "tree_place.h"
 
@@ -34,9 +35,7 @@ public:
         setText(Record, id.left(10));
         setText(Run, target["run"].toString().left(10));
         const auto status = temporary ? entry["status"].toObject() : entry;
-        const auto exit = status["exit"].toInteger();
-        setText(Leader, status.isEmpty() ? QString("Unknown") : status["exit"].isNull() ? QString("No exit observed") :
-                        exit < 0 ? QString("Signal %1").arg(-exit) : QString("Exited (%1)").arg(exit));
+        setText(Leader, status.isEmpty() ? QString("Unknown") : shortLeaderResult(status["exit"]));
         setText(Output, status.isEmpty() ? "Unknown" : status["eof"].toBool() ? "Drained" : "Drain unconfirmed");
         const auto lost = entry["ownerUnavailable"];
         setText(Owner, !lost.isBool() ? "Not reported" : lost.toBool() ? "Unavailable" : "No loss reported");

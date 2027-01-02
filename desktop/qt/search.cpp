@@ -17,6 +17,7 @@
 #include "saved_output.h"
 #include "scan_tabs.h"
 #include "keys.h"
+#include "leader_result.h"
 #include "local_field.h"
 #include "visible_choice.h"
 #include "memory_strip.h"
@@ -804,7 +805,7 @@ private:
             }
             QString text = QString("Leader PID %1").arg(status["pid"].toInt());
             if (!status["exit"].isNull())
-                text += QString(" exited (%1)").arg(status["exit"].toInt()) +
+                text += " · " + shortLeaderResult(status["exit"]) +
                     (status["eof"].toBool() ? " · Output drained" : " · Output still open");
             else if (status["foreground"].isDouble())
                 text += QString(" · Foreground group %1").arg(status["foreground"].toInt());
@@ -2332,10 +2333,8 @@ public:
             snapshot = FindBar::displayText(result["text"].toString());
             if (rectangle && frame == this->anchor.frame) cells = result["cells"].toObject();
             QString facts = "Frame " + frame + (result["finished"].toBool() ? " · Final" : " · Snapshot");
-            if (result["exit"].isDouble()) {
-                const int code = result["exit"].toInt();
-                facts += code < 0 ? QString(" · Signal %1").arg(-code) : QString(" · Exited (%1)").arg(code);
-            }
+            if (result["exit"].isDouble())
+                facts += " · " + shortLeaderResult(result["exit"]);
             if (result["eof"].isBool())
                 facts += result["eof"].toBool() ? " · Output drained" : " · Output open";
             if (result["closed"].isString())

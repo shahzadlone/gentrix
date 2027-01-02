@@ -5437,6 +5437,9 @@ with open('typed', 'wb', buffering=0) as out:
     def test_remove_finished_split_requires_review_and_preserves_the_other_writer(self):
         self.review_remove()
 
+    def test_signal_is_not_an_exit_code_in_park_resources_removal_or_saved_evidence(self):
+        self.review_remove('signal')
+
     def test_lost_remove_receipt_keeps_sibling_input_and_manual_inspection(self):
         self.review_remove('lost')
 
@@ -5445,9 +5448,11 @@ with open('typed', 'wb', buffering=0) as out:
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[bindings]\n"alt+x"="pane.close"\n')
         first = self.cli('open', '--purpose', 'Same name', '--', '/bin/sh', '-i')
+        signalled = 'signal' in flags
+        finish = 'kill -TERM $$' if signalled else 'exit 18'
         job = self.cli('split', first, 'right', '1', '--purpose', 'Same name', '--', '/bin/sh', '-c',
-                       r'seq 1 18000; printf "\033[2J\033[Hretained\n"; exit 18')
-        self.cli('wait', job, '3')
+                       r'seq 1 18000; printf "\033[2J\033[Hretained\n"; ' + finish)
+        self.assertEqual(json.loads(self.cli('wait', job, '3'))['exit'], -15 if signalled else 18)
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -5473,7 +5478,8 @@ with open('typed', 'wb', buffering=0) as out:
         runtime.stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
-        sp.run([self.bin / 'gentrix-qt-test', '--cold-removal', tab['id'], job, location['task'], closed['closed']],
+        sp.run([self.bin / 'gentrix-qt-test', '--cold-removal', tab['id'], job, location['task'], closed['closed'],
+                'signal' if signalled else 'exit'],
                cwd=self.root, env=env, timeout=20, check=True)
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(json.loads(self.cli('saved')), dict(checkpoint=checkpoint, evidence='interrupted', readOnly=True))
@@ -5587,7 +5593,8 @@ with open('typed', 'wb', buffering=0) as out:
         profile.parent.mkdir(parents=True)
         profile.write_text(f'schema=1\n[appearance]\nmotion="{motion}"\n')
         left = self.cli('open', '--', '/bin/cat')
-        right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
+        finish = 'kill -TERM $$' if mode == 'lost' else 'exit 23'
+        right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; ' + finish)
         self.cli('wait', right, '3')
         tab = json.loads(self.cli('address', left))['tab']
         hold = json.loads(self.cli('park', tab, '2', 'unlimited'))['changed']['hold']['operation']
@@ -5615,7 +5622,7 @@ with open('typed', 'wb', buffering=0) as out:
                 self.assertNotIn('end', current)
                 self.assertIsNone(self.status(left)['exit'])
                 self.assertEqual(current['hold'] is None, mode == 'stale')
-            self.assertEqual(self.status(right)['exit'], 23)
+            self.assertEqual(self.status(right)['exit'], -15 if mode == 'lost' else 23)
             self.assertEqual(self.cli('capture', right), 'final')
 
     def test_desktop_end_distinguishes_signal_from_exit(self):

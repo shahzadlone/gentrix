@@ -3,6 +3,7 @@
 #include "fetch.h"
 #include "filtered_tree.h"
 #include "host_shell.h"
+#include "leader_result.h"
 #include "local_field.h"
 #include "visible_choice.h"
 #include "visible_message.h"
@@ -327,9 +328,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
         for (auto *button : {history, folder, copy}) button->setEnabled(enabled);
     };
     const auto display = [summary, details, ticket, instance, enableChecks](const QJsonObject &record) {
-        const auto code = record["exit"].toInteger();
-        const auto leader = record["exit"].isNull() ? QString("Unknown · No exit observed") :
-                            code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+        const auto leader = record["exit"].isNull() ? QString("Unknown · No exit observed") : shortLeaderResult(record["exit"]);
         summary->setText("The terminal connection was lost. Nothing was restarted or resent.");
         details->setPlainText("Leader · " + leader + "\nOutput · " + (record["eof"].toBool() ? "Drained" : "Unknown") +
             lossFacts(record) +
@@ -606,16 +605,16 @@ QString laterStatus(const QJsonObject &decision)
     return "Request unresolved";
 }
 
-QString exitStatus(const QJsonObject &observation)
+QString removalResult(const QJsonValue &exit)
 {
-    const auto code = observation["code"].toInteger();
-    return code < 0 ? QString("Leader ended by signal %1").arg(-code) : QString("Leader exited (%1)").arg(code);
+    return exit.isDouble() ? leaderResult(exit) + " · Output drained before removal"
+                           : QStringLiteral("Output drained before removal. Exit code not recorded.");
 }
 
 QString exitFacts(const QJsonObject &observation, const QJsonObject &loss)
 {
     if (observation.isEmpty()) return loss["drained"].toBool() ? "Leader exit unknown · Output drained" : "Leader exit and final output: unknown.";
-    QString text = exitStatus(observation) + (observation["drained"].toBool() ? " · Output drained" : " · Final output unknown");
+    QString text = leaderResult(observation["code"]) + (observation["drained"].toBool() ? " · Output drained" : " · Final output unknown");
     if (observation["code"].toInteger() < 0) text += "\nSignal source unknown.";
     return text + scopeEvidence(observation);
 }
@@ -628,8 +627,7 @@ QString laterFacts(const QJsonObject &decision, const QJsonObject &observation, 
     QString text = (effect == "unresolved" ? "At this revision: " : "After this snapshot: ")
         + laterStatus(decision) + "\nOperation: " + decision["operation"].toString();
     if (effect.toObject().contains("removed"))
-        return text + (exit.isDouble() ? QString("\nLeader exit: %1 · Output drained before removal").arg(exit.toInt())
-                                       : "\nOutput drained before removal. Exit code not recorded.");
+        return text + "\n" + removalResult(exit);
     if (effect == "unresolved")
         text += "\nNo receipt. Dispatch and delivery are unknown.";
     if (observation.isEmpty() && effect.toObject()["signal"] == "exited")
@@ -1015,8 +1013,7 @@ private:
                            "\nSaved boot: " + original["boot"].toString() + "\nCurrent boot: " + instance["boot"].toString();
             text += op.isEmpty() ? "\nLaunch receipt: unknown. No unique matching record." : "\nLaunch recorded · Operation " + op;
             if (!removal.isEmpty()) {
-                text += QString("\nLeader exit: %1 · Output drained before removal\nRemoval: ").arg(removal["exit"].toInt())
-                        + removal["operation"].toString();
+                text += "\n" + removalResult(removal["exit"]) + "\nRemoval: " + removal["operation"].toString();
             } else {
                 if (placement.contains("ended"))
                     text += "\nEnd recorded: " + placement["ended"].toString();
@@ -1628,9 +1625,9 @@ private:
                 item->detail = group->detail + "\n" + laterFacts(item->later, item->observed, item->loss);
                 if (!item->later.isEmpty() || !item->observed.isEmpty() || !item->loss.isEmpty()) {
                     group->setText(0, "Tab " + id.left(8) + " · " + state + " at save time");
-                    auto label = !item->later.isEmpty() ? laterStatus(item->later) : !item->observed.isEmpty() ? exitStatus(item->observed) : QString("Owner unavailable");
+                    auto label = !item->later.isEmpty() ? laterStatus(item->later) : !item->observed.isEmpty() ? leaderResult(item->observed["code"]) : QString("Owner unavailable");
                     if (item->later.value("effect").toObject().contains("signal") && !item->observed.isEmpty())
-                        label += " · " + exitStatus(item->observed);
+                        label += " · " + leaderResult(item->observed["code"]);
                     item->setText(0, label + " · " + item->text(0));
                 }
                 item->identify(target, bindings.value(target["run"].toString()));
@@ -1658,7 +1655,7 @@ private:
                 item->boundary = "Removed · No saved screen";
                 item->spaceId = record["space"].toString();
                 item->tabId = record["tab"].toString();
-                item->detail = QString("Recorded leader exit: %1 · Output drained before removal").arg(record["exit"].toInt())
+                item->detail = removalResult(record["exit"])
                     + "\nRemoval operation: " + record["operation"].toString()
                     + "\nOriginal space: " + spaces.value(record["space"].toString())->text(0) + " · " + record["space"].toString()
                     + "\nTab at removal: " + record["tab"].toString() + " · Revision " + record["revision"].toString();
