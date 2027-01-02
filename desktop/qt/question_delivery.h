@@ -44,6 +44,10 @@ signals:
 
 private:
     void paintEvent(QPaintEvent *event) override;
+    void enterEvent(QEnterEvent *event) override;
+    void leaveEvent(QEvent *event) override;
+    void updateExpiry();
+    void dismiss();
     void hideEvent(QHideEvent *event) override;
     void settle();
     void check();
@@ -59,7 +63,9 @@ private:
     QJsonObject owner, policy;
     QString source, status;
     QSet<QString> active, pending, shown;
-    QTimer next, group, expire;
+    QTimer next, group, expire{this};
+    int remaining = 0;
+    bool hovered = false, inspecting = false;
     QObject *reader = nullptr;
     bool verified = false, paused = false, due = false;
     bool groupedPins = false;

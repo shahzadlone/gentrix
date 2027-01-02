@@ -1065,6 +1065,8 @@ The quiet badge counts active questions at the last check. To add a brief in-win
 
 A new grouped summary highlights **Questions** once, without moving focus. **Subtle** fades the outline. **Still**, reduced motion and Battery keep the count without the highlight. Checking the same arrivals again does not replay it. Try **Questions** in the Appearance sample without checking Gents.
 
+The **new** count lasts eight seconds. Hover over **Questions**, focus it with the keyboard or open **Question delivery** to pause the timer. Leaving resumes the remaining time. **Dismiss summary** removes just that highlight and new count. It doesn’t snooze, answer or mark anything read. Checks continue, so a question that is no longer active can leave the summary even while the timer is paused.
+
 **Review active…** and **Review new…** recheck just the revisions behind the count or brief summary. Snoozing does not close a question. A changed or closed question cannot be replaced by a similar one. Scripts can use `gentrix gents inbox --delivery --instance BOOT KEEPER` for the same one-time check. It returns a private source fingerprint, active revision keys in Inbox order and a snoozed count, not session names or message IDs. Use `inbox --selected` with those keys for a separate metadata read.
 
 Add `--by-session` after `--delivery` to get `{key, session}` pairs instead of bare keys. Each private session fingerprint covers the installation, node, agent, requester, session ID and creation time. It groups this sample only; it is not a session address or permission to read messages.

@@ -36,7 +36,9 @@ QuestionDelivery::QuestionDelivery(DeskScene *scene) : scene(scene)
     hide();
     for (auto *timer : {&next, &group, &expire}) timer->setSingleShot(true);
     connect(&next, &QTimer::timeout, this, &QuestionDelivery::check);
-    connect(&expire, &QTimer::timeout, this, [this] { shown.clear(); render(); });
+    expire.setObjectName("questionExpiry");
+    expire.setTimerType(Qt::PreciseTimer);
+    connect(&expire, &QTimer::timeout, this, &QuestionDelivery::dismiss);
     connect(&group, &QTimer::timeout, this, [this] {
         // A long grouping interval, snooze or suspension can invalidate
         // every pending route. Recheck before announcing even a count.
@@ -47,7 +49,7 @@ QuestionDelivery::QuestionDelivery(DeskScene *scene) : scene(scene)
         if ((!pending.isEmpty() || !shown.isEmpty()) && reviewingInbox()) {
             cancelSummary();
             render();
-        }
+        } else if (!shown.isEmpty()) updateExpiry();
     });
 }
 
@@ -58,10 +60,49 @@ void QuestionDelivery::settle()
     update();
 }
 
+void QuestionDelivery::enterEvent(QEnterEvent *event)
+{
+    hovered = true;
+    updateExpiry();
+    QToolButton::enterEvent(event);
+}
+
+void QuestionDelivery::leaveEvent(QEvent *event)
+{
+    hovered = false;
+    updateExpiry();
+    QToolButton::leaveEvent(event);
+}
+
 void QuestionDelivery::hideEvent(QHideEvent *event)
 {
+    hovered = false;
     settle();
     QToolButton::hideEvent(event);
+    updateExpiry();
+}
+
+// Pause just the presentation clock. Sampling, grouping and withdrawal of
+// revisions must continue even if the pointer never leaves the badge.
+void QuestionDelivery::updateExpiry()
+{
+    if (shown.isEmpty()) {
+        expire.stop();
+        remaining = 0;
+    } else if (inspecting || (isVisible() && (hovered || hasFocus()))) {
+        if (expire.isActive()) {
+            remaining = expire.remainingTime();
+            expire.stop();
+        }
+    } else if (!expire.isActive()) {
+        expire.start(remaining);
+    }
+}
+
+void QuestionDelivery::dismiss()
+{
+    shown.clear();
+    render();
 }
 
 void QuestionDelivery::paintEvent(QPaintEvent *event)
@@ -217,7 +258,8 @@ void QuestionDelivery::publish()
 {
     due = false;
     shown = std::exchange(pending, {});
-    expire.start(8000);
+    expire.stop();
+    remaining = 8000;
     render();
     const auto &motion = scene->effectiveMotion();
     if (motion != "Still" && isVisible() && !window()->isMinimized())
@@ -232,6 +274,7 @@ void QuestionDelivery::render()
     setText(!verified ? (paused ? "Questions · Unknown" : "Questions · Checking…") :
         QString("Questions · %1").arg(active.size()) + (shown.isEmpty() ? QString() : QString(" · %1 new").arg(shown.size())));
     setToolTip(status + "\nReview the counted questions or stop checks in this window.");
+    updateExpiry();
     emit changed();
 }
 
@@ -254,6 +297,17 @@ void QuestionDelivery::inspect(QWidget *parent, const QJsonObject &instance, con
           "No question text, answers, read marks or system notifications. The first count is silent.", "deliveryScope");
     auto *rules = label({}, "deliveryRules");
     auto *result = label({}, "deliveryStatus");
+    auto *summary = new QHBoxLayout;
+    auto *count = new QLabel;
+    count->setObjectName("deliverySummary");
+    count->setWordWrap(true);
+    summary->addWidget(count, 1);
+    auto *dismissSummary = new QPushButton("Dismiss summary");
+    dismissSummary->setObjectName("deliveryDismiss");
+    dismissSummary->setAutoDefault(false);
+    dismissSummary->setToolTip("Hide the new count only. No question is answered or snoozed.");
+    summary->addWidget(dismissSummary);
+    box->addLayout(summary);
     auto *example = label({}, "deliveryExample");
     example->hide();
     auto *hideExample = new QTimer(dialog);
@@ -297,16 +351,27 @@ void QuestionDelivery::inspect(QWidget *parent, const QJsonObject &instance, con
         now->setEnabled(!owner.isEmpty() && !reader);
         all->setEnabled(verified && !reader && !active.isEmpty());
         recent->setEnabled(verified && !reader && !shown.isEmpty());
+        count->setVisible(!shown.isEmpty());
+        count->setText(QString("Newly active: %1 · Timer paused here. Dismissing keeps all questions active.").arg(shown.size()));
+        dismissSummary->setVisible(!shown.isEmpty());
+        dismissSummary->setEnabled(!reader);
     };
     connect(this, &QuestionDelivery::changed, dialog, update);
     activation->bind(start, [this, instance] { owner = instance; check(); });
     connect(stopChecks, &QPushButton::clicked, this, &QuestionDelivery::stop);
     activation->bind(now, [this] { check(); });
+    activation->bind(dismissSummary, [this] { dismiss(); });
     activation->bind(all, [this, dialog, preview] { showCountedQuestions(dialog, owner, preview, "the active badge", active); });
     activation->bind(recent, [this, dialog, preview] { showCountedQuestions(dialog, owner, preview, "the latest summary", shown); });
     connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
     update();
     dialog->resize(660, 230);
     close->setFocus();
+    inspecting = true;
+    updateExpiry();
+    connect(dialog, &QDialog::finished, this, [this] {
+        inspecting = false;
+        updateExpiry();
+    });
     dialog->open();
 }
