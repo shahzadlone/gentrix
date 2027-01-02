@@ -486,6 +486,19 @@ class OperationDesk(ReceiptDesk):
                                                        scope=dict(operation=dict(instance=owner, id=runtime.OP))))
             self.assertEqual(json.loads(self.cli('observe', data=request)),
                              dict(instance=owner, operation=runtime.OP, state='unpublished', outcome=None))
+            def check_wait(kind, failure=None):
+                import shlex
+                stem = 'operation-' + kind
+                name, *args = shlex.split((self.root / (stem + '-command')).read_text())
+                self.assertEqual(name, 'gentrix')
+                self.assertEqual(args, ['wait', '--observe', 'operation:' + runtime.OP, '0', *(['--exit'] if kind == 'exit' else []),
+                                        '--instance', owner['boot'], owner['keeper']])
+                payload = (self.root / stem).read_bytes()
+                result = json.loads(self.cli('observe', data=payload, failure=failure))
+                self.assertEqual(result, json.loads(self.cli(*args, failure=failure)))
+                return result
+            for kind in ('exit', 'drain'):
+                self.assertEqual(check_wait(kind, 'Unknown'), {'refused': 'unknown'})
             self.assertEqual(json.loads(self.cli('pending'))['pending'], [pending])
         if mode == 'offline':
             runtime.stop(self.node)
@@ -507,6 +520,9 @@ class OperationDesk(ReceiptDesk):
             self.assertEqual(current['grants']['size'], original['grants']['size'])
             if mode == 'warm':
                 self.assertEqual((self.root / 'proof').read_text(), 'before-after\n')
+                for kind in ('exit', 'drain'):
+                    self.assertEqual(check_wait(kind), dict(until=kind, observed=False, target=job['target'], exit=None, eof=False))
+                self.assertEqual(self.status(job['target']['pane'])['grants'], job['grants'])
 
     def test_receipt_does_not_take_another_tasks_input(self):
         self.exercise('warm')

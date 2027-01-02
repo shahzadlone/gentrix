@@ -14,6 +14,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QComboBox>
+#include <QFormLayout>
 #include <QDialog>
 #include <QInputDialog>
 #include <QHash>
@@ -26,6 +28,7 @@
 #include <QPushButton>
 #include <QRegularExpression>
 #include <QSet>
+#include <QSpinBox>
 #include <QSysInfo>
 #include <QVBoxLayout>
 #include <utility>
@@ -224,25 +227,39 @@ QString journalEntry(const QJsonObject &data, const QJsonObject &instance, const
 class ReceiptRequest final : public QDialog {
 public:
     ReceiptRequest(QWidget *parent, const QJsonObject &instance, const QString &operation)
-        : QDialog(parent)
+        : QDialog(parent), operation(operation), guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()}
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
         setObjectName("receiptRequest");
         setWindowTitle("Receipt request · Local · Read only");
-        resize(650, 455);
+        resize(690, 545);
         auto *box = new QVBoxLayout(this);
-        auto *note = new QLabel("Use the command directly or pass the JSON to gentrix observe. Both read the original keeper’s journal without reconciling or retrying. Results can include private paths and history references.");
+        auto *note = new QLabel("Run the command or pass the JSON to gentrix observe. Neither repairs a journal entry, starts a job or takes control.");
         note->setWordWrap(true);
         box->addWidget(note);
-        auto *preview = new QPlainTextEdit;
+        auto *form = new QFormLayout;
+        choice->setObjectName("receiptKind");
+        choice->addItem("Journal entry only");
+        choice->setEnabled(false);
+        form->addRow("&Request", choice);
+        seconds->setObjectName("receiptSeconds");
+        seconds->setRange(0, 86400);
+        seconds->setSuffix(" s");
+        seconds->setSpecialValueText("Check now");
+        form->addRow("&Time limit", seconds);
+        form->setRowVisible(seconds, false);
+        box->addLayout(form);
+        boundary->setObjectName("receiptBoundary");
+        boundary->setWordWrap(true);
+        box->addWidget(boundary);
         preview->setObjectName("receiptPreview");
-        preview->setAccessibleName("Command and JSON for one journal read");
+        preview->setAccessibleName("Command and JSON for the selected read-only request");
         preview->setReadOnly(true);
         preview->setTabChangesFocus(true);
         preview->setPlainText("Operation " + operation + "\nBoot " + instance["boot"].toString() + "\nKeeper " + instance["keeper"].toString());
         box->addWidget(preview, 1);
-        auto *status = new QLabel("Checking the original keeper’s supported methods…");
+        status->setText("Checking the original keeper’s supported methods…");
         status->setObjectName("receiptStatus");
         status->setWordWrap(true);
         box->addWidget(status);
@@ -263,36 +280,91 @@ public:
         connect(close, &QPushButton::clicked, this, &QDialog::reject);
         open();
         preview->setFocus();
-        const QStringList guard{"--instance", instance["boot"].toString(), instance["keeper"].toString()};
         fetch(this, QStringList{"describe", "--examples", "operation:" + operation} + guard,
-              [this, instance, operation, guard, preview, command, request, status](const QJsonObject &data) {
+              [this, instance, form, command, request](const QJsonObject &data) {
             const auto info = data["description"].toObject();
-            const auto sample = data["examples"].toObject()["operation.receipt"].toObject();
+            const auto examples = data["examples"].toObject();
+            const auto sample = examples["operation.receipt"].toObject();
             const auto read = sample["request"].toObject();
-            const auto line = "gentrix receipt " + operation + " " + guard.join(' ');
             if (info["version"] != 1 || info["instance"] != instance || info["storageFault"].isString() ||
-                data["scope"].toObject()["operation"] != operation || sample["command"] != line || !exactReceipt(read, instance, operation)) {
+                data["scope"].toObject()["operation"] != this->operation || sample["command"] != commandFor({}, 0) ||
+                !exactReceipt(read, instance, this->operation)) {
                 status->setText("Request unavailable. Could not verify journal access on the original keeper. Nothing copied.");
-            } else {
-                const QJsonDocument json(read);
-                preview->setPlainText(line + "\n\n" + QString::fromUtf8(json.toJson()));
-                status->setText("Request only · Journal not read. Missing or unpublished entries do not make a retry safe.");
-                auto offer = [this, status](QPushButton *button, const QString &value, const QString &message) {
-                    activation.bind(button, [status, value, message] {
-                        QApplication::clipboard()->setText(value);
-                        status->setText(message);
-                        announce(status, message);
-                    });
-                    button->setEnabled(true);
-                };
-                offer(command, line, "Command copied · Not run.");
-                offer(request, QString::fromUtf8(json.toJson(QJsonDocument::Compact)), "JSON copied · Not run.");
+                announce(status, status->text());
+                return;
             }
+            receiptRead = read;
+            // Only offer the exact read advertised for this keeper. Never
+            // splice new values into a command returned by discovery.
+            for (const QString &until : {QStringLiteral("exit"), QStringLiteral("drain")}) {
+                const auto expected = requestFor(until, 0);
+                const auto example = examples[expected["capability"].toString()].toObject();
+                if (example["request"] == expected && example["command"] == commandFor(until, 0))
+                    choice->addItem(until == "exit" ? "Leader exits" : "Leader exits and output drains", until);
+            }
+            choice->setEnabled(choice->count() > 1);
+            connect(choice, &QComboBox::currentIndexChanged, this, [this, form] {
+                form->setRowVisible(seconds, choice->currentIndex() != 0);
+                updatePreview();
+            });
+            connect(seconds, &QSpinBox::valueChanged, this, &ReceiptRequest::updatePreview);
+            activation.bind(command, [this] { copy(line, "Command copied · Not run."); });
+            activation.bind(request, [this] { copy(QString::fromUtf8(QJsonDocument(query).toJson(QJsonDocument::Compact)), "JSON copied · Not run."); });
+            command->setEnabled(true);
+            request->setEnabled(true);
+            updatePreview();
             announce(status, status->text());
         });
     }
 
 private:
+    QString commandFor(const QString &until, int limit) const
+    {
+        const auto prefix = until.isEmpty() ? "gentrix receipt " + operation :
+            "gentrix wait --observe operation:" + operation + " " + QString::number(limit) + (until == "exit" ? " --exit" : "");
+        return prefix + " " + guard.join(' ');
+    }
+
+    QJsonObject requestFor(const QString &until, int limit) const
+    {
+        auto read = receiptRead;
+        if (!until.isEmpty()) {
+            read["capability"] = until == "exit" ? "program.exit" : "program.wait";
+            read["wait"] = QJsonObject{{"until", until}, {"seconds", limit}};
+        }
+        return read;
+    }
+
+    void updatePreview()
+    {
+        activation.cancel();
+        const auto until = choice->currentData().toString();
+        const QString effect = until.isEmpty() ? "The journal entry can include private paths and history references." :
+            until == "exit" ? "Requires a published launch. Output can remain open after exit.\nCheck observed, not the CLI exit code." :
+            "Requires a published launch. Descendants can keep output open after exit.\nCheck observed, not the CLI exit code.";
+        boundary->setText(effect);
+        choice->setAccessibleDescription(effect);
+        line = commandFor(until, seconds->value());
+        query = requestFor(until, seconds->value());
+        preview->setPlainText(line + "\n\n" + QString::fromUtf8(QJsonDocument(query).toJson()));
+        status->setText("Request only · Journal not read. Missing or unpublished entries do not make a retry safe.");
+    }
+
+    void copy(const QString &value, const QString &message)
+    {
+        QApplication::clipboard()->setText(value);
+        status->setText(message);
+        announce(status, message);
+    }
+
+    const QString operation;
+    const QStringList guard;
+    QJsonObject receiptRead, query;
+    QString line;
+    QComboBox *choice = new QComboBox;
+    QSpinBox *seconds = new QSpinBox;
+    QPlainTextEdit *preview = new QPlainTextEdit;
+    QLabel *status = new QLabel, *boundary = new QLabel;
     ButtonActivation activation{this};
 };
 
@@ -342,7 +414,7 @@ public:
         line->addWidget(id, 1);
         copy->setObjectName("copyOperation");
         handoff->setObjectName("operationRequest");
-        handoff->setToolTip("Preview a command and JSON for a passive lookup. Does not read the journal.");
+        handoff->setToolTip("Preview a journal read or a wait on a published launch. Does not read the journal or check the job.");
         read->setObjectName("readOperation");
         inspect->setObjectName("inspectOperation");
         inspect->setVisible(!readOnly);
