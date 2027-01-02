@@ -4826,6 +4826,7 @@ with open('typed', 'wb', buffering=0) as out:
         (root / 'quotes.tsv').write_bytes('\ufeff"two\tfields"\t"東京\n""山"""\t\r\n=1+1\t\x1b\u202e\tend'.encode())
         (root / 'invalid.csv').write_text('A,B\n1,"private-broken')
         (root / 'binary.csv').write_bytes(b'private\x00' * 9000)
+        (root / 'expired.csv').write_bytes(b'old,version\n' * 6000)
         project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
         pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
         before = self.status(pane)

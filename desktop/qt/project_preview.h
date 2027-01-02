@@ -155,8 +155,7 @@ public:
                     table->installEventFilter(search);
                     bar->insertWidget(bar->indexOf(find), table);
                     connect(table, &QPushButton::clicked, this, [=, this, text = snapshot.text, size = snapshot.tableSize] {
-                        if (text) showPrivateTable(this, origin->text(), separator, *text);
-                        else readPrivateTable(this, origin->text(), separator, guard, id, selection, size);
+                        openPrivateTable(this, {source, origin->text(), guard, id, selection, kept}, separator, text, size);
                     });
                 }
             }

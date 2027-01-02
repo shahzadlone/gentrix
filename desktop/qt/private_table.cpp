@@ -1,6 +1,7 @@
 #include "private_table.h"
 #include "delimited.h"
 #include "fetch.h"
+#include "kept_files.h"
 #include "local_field.h"
 #include "visible_choice.h"
 #include "visible_message.h"
@@ -104,17 +105,22 @@ Snapshot decode(int code, const QByteArray &raw, const QString &project, const Q
 
 class Table final : public QDialog {
 public:
-    Table(QWidget *parent, const QString &source, char delimiter) : QDialog(parent)
+    Table(QDialog *parent, const TableFile &file, char delimiter) : QDialog(parent), file(file), delimiter(delimiter)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName("privateTable");
         setWindowTitle(delimiter == ',' ? "CSV · Private snapshot" : "TSV · Private snapshot");
         resize(910, 580);
         auto *layout = new QVBoxLayout(this);
-        auto *origin = new QLabel(source);
+        auto *origin = new QLabel(file.origin);
         origin->setTextFormat(Qt::PlainText);
         origin->setWordWrap(true);
         layout->addWidget(origin);
+        version->setObjectName("tableVersion");
+        version->setTextFormat(Qt::PlainText);
+        version->setWordWrap(true);
+        version->hide();
+        layout->addWidget(version);
         status->setObjectName("tableStatus");
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
@@ -171,6 +177,10 @@ public:
         copy->setEnabled(false);
         auto *close = new QPushButton("Close");
         footer->addWidget(copy);
+        keep->setObjectName("keepTable");
+        keep->setAutoDefault(false);
+        keep->hide();
+        footer->addWidget(keep);
         footer->addWidget(close);
         layout->addLayout(footer);
         for (auto *button : {copy, close, apply, reset}) button->setAutoDefault(false);
@@ -224,6 +234,9 @@ public:
             QList<int> initial(model.source.rows());
             std::iota(initial.begin(), initial.end(), 0);
             publish(std::move(initial));
+            if (file.kept)
+                file.kept->offerTable(this, keep, version, file.guard, file.project, file.selection,
+                                      file.source, delimiter == ',' ? "CSV" : "TSV");
         });
         watch->setFuture(task);
     }
@@ -302,6 +315,10 @@ private:
         }
     }
 
+    const TableFile file;
+    const char delimiter;
+    QLabel *version = new QLabel("Private table");
+    QPushButton *keep = new QPushButton;
     Records model;
     QModelIndex displayed;
     int sourceRow = 0, sourceColumn = 0;
@@ -316,18 +333,17 @@ private:
 };
 } // namespace
 
-void showPrivateTable(QWidget *parent, const QString &source, char delimiter, const QString &text)
+void openPrivateTable(QDialog *parent, const TableFile &file, char delimiter, const std::optional<QString> &text, int size)
 {
-    auto *table = new Table(parent, source, delimiter);
-    table->load(QtConcurrent::run([text, delimiter] { return Snapshot{Delimited::parse(text.toUtf8(), delimiter), {}}; }));
-}
-
-void readPrivateTable(QWidget *parent, const QString &source, char delimiter, const QStringList &guard,
-                      const QString &project, const QJsonObject &selection, int size)
-{
-    auto *table = new Table(parent, source, delimiter);
-    fetchOutput(table, QStringList{"files-read", project, "--table-source"} + guard,
-        [table, project, selection, size, delimiter](int code, QByteArray raw) {
+    auto *table = new Table(parent, file, delimiter);
+    if (text) {
+        table->load(QtConcurrent::run([source = *text, delimiter] {
+            return Snapshot{Delimited::parse(source.toUtf8(), delimiter), {}};
+        }));
+        return;
+    }
+    fetchOutput(table, QStringList{"files-read", file.project, "--table-source"} + file.guard,
+        [table, project = file.project, selection = file.selection, size, delimiter](int code, QByteArray raw) {
             table->load(QtConcurrent::run(decode, code, std::move(raw), project, selection, size, delimiter));
-        }, QJsonDocument(selection).toJson(QJsonDocument::Compact), 12 << 20);
+        }, QJsonDocument(file.selection).toJson(QJsonDocument::Compact), 12 << 20);
 }

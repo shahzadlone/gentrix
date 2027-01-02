@@ -60,7 +60,30 @@ public:
                const QString &id, const QJsonObject &selection, const QString &source,
                const QString &content, const QString &identity, const QString &digest)
     {
-        const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id}, {"selection", selection}};
+        offerView(preview, keep, state, guard, id, selection, source, {}, [=, this] {
+            compare->show();
+            compare->setEnabled(!identity.isEmpty() && !digest.isEmpty());
+            compare->setToolTip(compare->isEnabled() ? "Check the current path before reading the reviewed disk version"
+                                                      : "File identity was unavailable when this snapshot was read");
+            connect(compare, &QPushButton::clicked, preview, [=, this] {
+                new FileComparison(preview, guard, id, selection, source, content, identity, digest, folds);
+            });
+        });
+    }
+
+    void offerTable(QDialog *table, QPushButton *keep, QLabel *state, const QStringList &guard,
+                    const QString &id, const QJsonObject &selection, const QString &source, const QString &format)
+    {
+        offerView(table, keep, state, guard, id, selection, source, format, {});
+    }
+
+private:
+    void offerView(QDialog *preview, QPushButton *keep, QLabel *state, const QStringList &guard,
+                   const QString &id, const QJsonObject &selection, const QString &source,
+                   const QString &format, const std::function<void()> &enableComparison)
+    {
+        const QJsonObject key{{"instance", QJsonArray::fromStringList(guard)}, {"project", id},
+                              {"selection", selection}, {"format", format}};
         const bool duplicate = existing(key);
         keep->setText(duplicate ? "Show kept snapshot" : "Keep snapshot");
         keep->setToolTip("Keep this version in a separate read-only window until you close it or this desk");
@@ -68,11 +91,16 @@ public:
         if (!duplicate && entries.size() == Limit) {
             keep->setEnabled(false);
             state->setText(state->text() + "\nFour snapshots kept. Close one before keeping another.");
+            state->show();
             return;
         }
         connect(keep, &QPushButton::clicked, this, [=, this] {
+            // A table can be opened from an ordinary modal read or from
+            // another kept view. Never close a kept parent on promotion.
+            auto *reader = format.isEmpty() ? nullptr : qobject_cast<QDialog *>(preview->parentWidget());
             if (auto *other = existing(key)) {
                 preview->reject();
+                if (reader && reader->isModal()) reader->reject();
                 visit(other);
                 return;
             }
@@ -82,17 +110,13 @@ public:
             preview->setParent(desk, Qt::Window);
             preview->setWindowModality(Qt::NonModal);
             preview->setAttribute(Qt::WA_QuitOnClose, false);
-            preview->setObjectName("keptFilePreview");
-            preview->setWindowTitle("Files · Kept snapshot " + number);
+            if (reader && reader->isModal()) reader->reject();
+            preview->setObjectName(format.isEmpty() ? "keptFilePreview" : "keptTablePreview");
+            preview->setWindowTitle("Files · Kept snapshot " + number + (format.isEmpty() ? QString() : " · " + format));
             const auto labelState = "Kept " + number + " · " + state->text() + " · Not live. ";
             state->setText(labelState + "The file may have changed.");
-            compare->show();
-            compare->setEnabled(!identity.isEmpty() && !digest.isEmpty());
-            compare->setToolTip(compare->isEnabled() ? "Check the current path before reading the reviewed disk version"
-                                                      : "File identity was unavailable when this snapshot was read");
-            connect(compare, &QPushButton::clicked, preview, [=, this] {
-                new FileComparison(preview, guard, id, selection, source, content, identity, digest, folds);
-            });
+            state->show();
+            if (enableComparison) enableComparison();
             keep->setObjectName("checkFileVersion");
             keep->setText("Check version");
             keep->setToolTip("Check the original project, path and file metadata without reading the contents");
@@ -108,7 +132,7 @@ public:
                     keep->setEnabled(true);
                 }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
             });
-            auto label = source;
+            auto label = format.isEmpty() ? source : format + " · " + source;
             label.replace('\n', " · ").replace('&', "&&");
             auto *action = menu()->addAction(number + " · " + label);
             entries.append({key, preview, action});
