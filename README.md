@@ -1084,6 +1084,8 @@ If the original layout is gone, run `gentrix-qt --settings` and choose **Device 
 
 Supported input: [OMP v3 session records](https://github.com/can1357/oh-my-pi/blob/745aa29ba5db65fc6d744c539f344581a7f47d78/packages/coding-agent/src/session/session-entries.ts#L582-L627) in a local, user-owned regular file with no links or other writers. Use the physical path. Limit: 64 MiB, 100,000 entries and 512 branch choices. The reader rejects ambiguous ancestry rather than guessing an earlier or newer branch.
 
+For an optional Linux interoperability check, run `python3 -B tests/omp_native.py` in a private network namespace with **only loopback** up. Set `GENTRIX_TEST_OMP` to the absolute OMP 19.9.0 executable, `GENTRIX_TEST_GENTS_MODEL` to the directory containing `ll/llama-server` and `q.gguf`, and `GENTRIX_TEST_KEYRING` as for the encrypted-storage checks. The test checks all three binary/model hashes, starts two tool-free local conversations in a disposable workspace, then reads both exact branches after shutting down inference and both Gentrix services. This checks history compatibility, not provider sign-in or safe automatic resume.
+
 ### Inspect an existing Gents session
 
 Choose **Gents sessions → Check adapter** or run `gentrix gents adapter [--instance BOOT KEEPER]` to inspect the local installation without running Gents. The node checks the pinned Linux build and private runtime folder. The report includes the private executable path when available, execution permission (`null` means unknown), installation ID, negotiated operations and node policy for queue edits. None of these verifies a login, grants an edit or proves that a model is available. A changed installation requires a new session list and a fresh selection.
