@@ -32,6 +32,7 @@
 #include <QMenu>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QNativeGestureEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QUrl>
@@ -2157,6 +2158,69 @@ private slots:
         QCOMPARE(root->sizes(), columns);
         QCOMPARE(branch->sizes(), rows);
         QCOMPARE(icon(), original);
+        const QPointingDevice pad("Trackpad", 43, QInputDevice::DeviceType::TouchPad,
+                                 QPointingDevice::PointerType::Finger, QInputDevice::Capability::Position, 5, 1);
+        const auto gesture = [&](QPlainTextEdit *screen, Qt::NativeGestureType kind, qreal scale = 0,
+                                 int fingers = 0, const QPointingDevice *device = nullptr) {
+            auto *view = screen->viewport();
+            const auto point = view->rect().center();
+            QNativeGestureEvent event(kind, device ? device : &pad, fingers, point, view->mapTo(desk.get(), point),
+                                      view->mapToGlobal(point), scale, {});
+            QApplication::sendEvent(view, &event);
+        };
+        const auto pinch = [&](QPlainTextEdit *screen, qreal scale, int fingers = 2) {
+            gesture(screen, Qt::BeginNativeGesture);
+            gesture(screen, Qt::ZoomNativeGesture, scale, fingers);
+            gesture(screen, Qt::EndNativeGesture);
+        };
+        pinch(left, .5); // Hovering another terminal must not choose it.
+        pinch(bottom, .5, 3);
+        pinch(bottom, .04);
+        pinch(bottom, -.4);
+        gesture(bottom, Qt::BeginNativeGesture);
+        gesture(bottom, Qt::ZoomNativeGesture, .5, 2);
+        gesture(bottom, Qt::ZoomNativeGesture, -.33, 2);
+        gesture(bottom, Qt::EndNativeGesture);
+        QVERIFY(left->isVisible() && bottom->hasFocus());
+        for (int interrupt = 0; interrupt < 4; ++interrupt) {
+            gesture(bottom, Qt::BeginNativeGesture);
+            gesture(bottom, Qt::ZoomNativeGesture, .4, 2);
+            if (interrupt == 0) {
+                tab->setFocus();
+                QVERIFY(tab->hasFocus());
+                bottom->setFocus();
+            } else if (interrupt == 1) {
+                gesture(bottom, Qt::ZoomNativeGesture, .3, 2, QPointingDevice::primaryPointingDevice());
+            } else if (interrupt == 2) {
+                QTest::keyClick(bottom, Qt::Key_Shift);
+            } else {
+                QInputMethodEvent composing("文", {}), clear;
+                QApplication::sendEvent(bottom, &composing);
+                QApplication::sendEvent(bottom, &clear);
+            }
+            gesture(bottom, Qt::EndNativeGesture);
+            QVERIFY(bottom->hasFocus() && left->isVisible() && top->isVisible());
+        }
+        const auto originalFont = bottom->font();
+        gesture(bottom, Qt::BeginNativeGesture);
+        gesture(bottom, Qt::ZoomNativeGesture, .1, 2);
+        gesture(bottom, Qt::RotateNativeGesture, 3, 2);
+        gesture(bottom, Qt::ZoomNativeGesture, .1, 2);
+        QVERIFY(top->isVisible());
+        gesture(bottom, Qt::EndNativeGesture);
+        QVERIFY(bottom->hasFocus() && !top->isVisible() && !left->isVisible() && tab->text().contains("Zoomed"));
+        auto *pinchCue = desk->findChild<QWidget *>("zoomCue");
+        QCOMPARE(pinchCue && pinchCue->isVisible(), !qEnvironmentVariableIntValue("GENTRIX_REDUCE_MOTION"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".pinch.png", "PNG"));
+        pinch(bottom, .6);
+        QVERIFY(tab->text().contains("Zoomed"));
+        pinch(bottom, -.3);
+        QVERIFY(!tab->text().contains("Zoomed") && bottom->hasFocus() && top->isVisible() && left->isVisible());
+        QCOMPARE(root->sizes(), columns);
+        QCOMPARE(branch->sizes(), rows);
+        QCOMPARE(icon(), original);
+        QCOMPARE(bottom->font(), originalFont);
+        QCOMPARE(left->textCursor().selectedText(), "t");
         leader(bottom, Qt::Key_Z);
         QVERIFY(tab->text().contains("Zoomed"));
         auto *cue = desk->findChild<QWidget *>("zoomCue");

@@ -64,6 +64,7 @@
 #include <QDir>
 #include <QHBoxLayout>
 #include <QDropEvent>
+#include <QElapsedTimer>
 #include <QMimeData>
 #include <QUrl>
 #include <QJsonArray>
@@ -73,7 +74,9 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QNativeGestureEvent>
 #include <QPainter>
+#include <QPlainTextEdit>
 #include <QProcess>
 #include <QPushButton>
 #include <QScopedValueRollback>
@@ -1552,7 +1555,7 @@ public:
             PaneCommand{"pane.alias", aliasPane, "Name just this pane for Search and Projects. The shared task address and purpose stay unchanged."},
             PaneCommand{"pane.float", floatPane, "Toggle this pane between floating and tiled in this window."},
             PaneCommand{"pane.moveFloat", moveFloat, "Move with arrows, resize with Shift+arrows or press S to snap. Enter returns to the pane."},
-            PaneCommand{"pane.zoom", zoom, "Toggle the active pane between its normal size and the full canvas."},
+            PaneCommand{"pane.zoom", zoom, "Zoom the active pane or restore its layout. On supported trackpads, spread or pinch over the focused terminal."},
             PaneCommand{"pane.minimize", minimizeOne, "Hide this pane in this window without stopping its job."},
             PaneCommand{"pane.minimizeAll", minimizeAll, "Hide all panes of this tab in this window. Jobs keep running."},
             PaneCommand{"pane.restoreAll", restoreAll, "Show the minimized panes of this tab in their previous positions."},
@@ -4149,9 +4152,65 @@ private:
         return true;
     }
 
+    struct Pinch {
+        QPointer<Page> page;
+        QPointer<QPlainTextEdit> screen;
+        const QPointingDevice *device;
+        QString revision;
+        bool zoomed;
+        qreal scale = 1;
+        QElapsedTimer idle;
+    };
+    std::optional<Pinch> pinch;
+
+    bool pinchZoom(QWidget *target, QNativeGestureEvent *gesture)
+    {
+        const auto kind = gesture->gestureType();
+        if (kind == Qt::BeginNativeGesture) pinch.reset();
+        auto *page = active();
+        auto *screen = qobject_cast<QPlainTextEdit *>(QApplication::focusWidget());
+        if (!page || !screen || screen->viewport() != target || !page->focusProxy() ||
+            page->focusProxy()->focusProxy() != screen || !screen->isVisible() || !page->isActiveWindow() ||
+            !page->canZoom() || !ready || (busy && (!browsingAllowed || awaitingPlacement)) || navigationRead ||
+            folderRead || interacting() || fence.keys->pending() || swipeIdle.isActive() ||
+            gesture->modifiers() || gesture->fingerCount() > 2 ||
+            !target->rect().contains(gesture->position().toPoint())) {
+            pinch.reset();
+            return false;
+        }
+        if (kind == Qt::BeginNativeGesture) {
+            pinch = Pinch{page, screen, gesture->pointingDevice(), page->revision, page->zoomed()};
+        } else if (!pinch || pinch->page != page || pinch->screen != screen || pinch->revision != page->revision ||
+                   pinch->device != gesture->pointingDevice() || pinch->zoomed != page->zoomed() || pinch->idle.hasExpired(1200)) {
+            pinch.reset();
+            return false;
+        }
+        gesture->accept();
+        pinch->idle.start();
+        // Qt reports incremental magnification, sometimes interleaved with
+        // rotation. Decide once on release so reversing the gesture cancels.
+        if (kind == Qt::ZoomNativeGesture) {
+            pinch->scale *= 1 + gesture->value();
+            if (!qIsFinite(pinch->scale) || pinch->scale <= 0) pinch.reset();
+        } else if (kind == Qt::EndNativeGesture) {
+            const bool change = pinch->zoomed ? pinch->scale <= 1 / 1.2 : pinch->scale >= 1.2;
+            pinch.reset();
+            if (change) page->toggleZoom();
+        }
+        return true;
+    }
+
     bool eventFilter(QObject *object, QEvent *event) override
     {
         const auto type = event->type();
+        if (type == QEvent::NativeGesture && object->isWidgetType())
+            return pinchZoom(static_cast<QWidget *>(object), static_cast<QNativeGestureEvent *>(event));
+        if (pinch && (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick || type == QEvent::Wheel ||
+                      type == QEvent::KeyPress || type == QEvent::InputMethod || type == QEvent::TouchCancel ||
+                      (type == QEvent::FocusOut && object == pinch->screen) ||
+                      (type == QEvent::WindowDeactivate && object == pages->window()) ||
+                      ((type == QEvent::Hide || type == QEvent::Resize || type == QEvent::Move) &&
+                       pinch->screen && object == pinch->screen->viewport()))) pinch.reset();
         if (type == QEvent::MouseButtonPress || type == QEvent::MouseButtonDblClick ||
             type == QEvent::InputMethod || type == QEvent::Wheel || type == QEvent::TouchBegin ||
             (type == QEvent::KeyPress && !static_cast<QKeyEvent *>(event)->isAutoRepeat()) ||

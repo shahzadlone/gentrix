@@ -1996,6 +1996,8 @@ To size the shared grid for several readers, take size control, leave automatic 
 
 Press `F6`, then `Z` on the tab to zoom its active pane in this window. The maps still show the full layout. Repeat to restore it, or press Escape in the zoomed terminal. Escape cancels composition or exits Review first. When there’s nothing to dismiss it goes to the foreground program.
 
+On trackpads that report native pinch gestures, **spread two fingers** over the focused terminal to zoom it, or **pinch inward** to restore its layout. Lift your fingers to apply. A small movement or reversing back to where you started does nothing. Moving focus or typing during the gesture cancels it. This changes neither the text size nor the shared terminal grid.
+
 With **Expressive** motion, four corners trace the pane’s expansion or return to its tile or floating frame. **Subtle** fades them in place. **Still** and system reduced motion skip them. The view changes immediately. Typing, composing, changing focus or resizing clears the cue without taking input. Try **Zoom pane** in the Appearance sample.
 
 When a screen disappears or the usable display area shrinks, Gentrix fits normal windows and open dialogs back into view, down to their minimum size. A window that still fits stays put. The window manager handles maximized and full-screen windows; Wayland controls placement. Display changes do not request a PTY resize.
