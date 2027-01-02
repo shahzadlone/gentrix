@@ -123,9 +123,15 @@ pub(super) fn verify_origin(origin: &GentsOrigin, route: &GentsRoutedQuestion) -
     Ok(())
 }
 
+#[derive(serde::Serialize)]
+struct LinkedRequest {
+    link: Box<GentsLink>,
+    status: Box<GentsProgress>,
+}
+
 // An exact native CLI handoff, never an execution grant. Keep private
 // identifiers off the Gentrix command line and do not accept user argv.
-fn continuation(client: &mut Client, args: &[String]) -> io::Result<()> {
+fn continuation(client: &mut Client, args: &[String], linked: bool) -> io::Result<()> {
     use gentrix_local::project::files::{display_control, hash};
     let confirm = match args {
         [] => None,
@@ -139,10 +145,39 @@ fn continuation(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         _ => return Err(invalid()),
     };
-    if !client.supports("gents.continuation") {
+    if !client.supports("gents.continuation")
+        || linked && (!client.supports("gents.link") || !client.supports("gents.link_check"))
+    {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
     }
-    let scope: GentsScope = input(KEY_LIMIT)?;
+    let (scope, evidence) = if linked {
+        // A saved target can predate the current keeper. Match the complete
+        // immutable record locally before asking Gents about any document.
+        let expected: GentsLink = input(KEY_LIMIT)?;
+        let task = expected.task;
+        let target = expected.target;
+        let Some(record) =
+            gents_link::linked(client, task, target).inspect_err(report_wait_error)?
+        else {
+            return print_outcome(Outcome::Refused(Refusal::Missing));
+        };
+        if *record != expected {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+        match client.request(Action::GentsLinkCheck { task, target })? {
+            Outcome::GentsProgress { link, status }
+                if *link == expected
+                    && status.observed_unix_ms.0 != 0
+                    && gents_terminal(&status.lifecycle) == Some(status.terminal)
+                    && (status.terminal || status.terminalized_at.is_none()) =>
+            {
+                (expected.entry.scope, Some(LinkedRequest { link, status }))
+            }
+            result => return other(result),
+        }
+    } else {
+        (input(KEY_LIMIT)?, None)
+    };
     let result = client.request(Action::GentsContinuation(Box::new(scope.clone())))?;
     let Outcome::GentsContinuation(snapshot) = result else {
         return other(result);
@@ -177,19 +212,31 @@ fn continuation(client: &mut Client, args: &[String]) -> io::Result<()> {
         None
     };
     let review = if blocked.is_none() {
-        Some(
-            hash((
-                "gentrix.gents.continuation.v1",
-                instance,
-                &binary_id,
-                &adapter.sha256,
-                &executable,
-                &home,
-                &session,
-                &readiness,
+        let original = hash((
+            "gentrix.gents.continuation.v1",
+            instance,
+            &binary_id,
+            &adapter.sha256,
+            &executable,
+            &home,
+            &session,
+            &readiness,
+        ))
+        .map_err(|_| invalid())?;
+        // A new observation time is expected. A changed request, lifecycle
+        // or end time invalidates a review even if the session looks equal.
+        Some(match &evidence {
+            None => original,
+            Some(LinkedRequest { link, status }) => hash((
+                "gentrix.gents.continuation.linked.v1",
+                original,
+                link,
+                &status.lifecycle,
+                status.terminal,
+                &status.terminalized_at,
             ))
             .map_err(|_| invalid())?,
-        )
+        })
     } else {
         None
     };
@@ -221,8 +268,11 @@ fn continuation(client: &mut Client, args: &[String]) -> io::Result<()> {
         blocked: Option<&'static str>,
         review: Option<String>,
         command: Option<String>,
+        #[serde(flatten)]
+        evidence: Option<LinkedRequest>,
     }
     print_private(&Review {
+        evidence,
         instance,
         session,
         readiness,
@@ -258,7 +308,12 @@ pub(super) fn read(client: &mut Client, args: &[String], pinned: bool) -> io::Re
             Action::GentsRuntime {}
         }
         ("continuation", [flag, rest @ ..]) if pinned && flag == "--stdin" => {
-            return continuation(client, rest);
+            return continuation(client, rest, false);
+        }
+        ("continuation", [mode, flag, rest @ ..])
+            if pinned && mode == "--linked" && flag == "--stdin" =>
+        {
+            return continuation(client, rest, true);
         }
         ("list", []) => Action::GentsList {},
         ("inbox", []) => Action::GentsInbox {},

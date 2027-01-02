@@ -369,8 +369,47 @@ class Gents(InstalledGents):
             for private in (scope['sessionId'], scope['requesterDid'], str(self.runtime), str(executable),
                             review['review'], 'capital of France'):
                 self.assertNotIn(private, public)
+        location = json.loads(self.cli('address', origin))
+        row, = json.loads(self.cli('gents', 'updates', json.dumps(scope)))['requests']
+        entry = dict(scope=scope, requestId=row['requestId'], createdAt=row['createdAt'],
+                     documentId=row['update']['documentId'])
+        plan = json.loads(self.cli('gents', 'link-review', 'task:' + location['task'], '--target',
+                                   json.dumps(location['target']), *guard, data=json.dumps(entry).encode()))
+        linked = ['gents', 'continuation', '--linked', '--stdin']
+        link = plan['request']
+        payload = json.dumps(link).encode()
+        self.assertEqual(json.loads(self.cli(*linked, *guard, data=payload, failure='Missing')), {'refused': 'missing'})
+        self.cli('gents', 'link', plan['review'], *guard, data=payload)
+        self.cli(*linked, data=payload, failure='Gentrix')
+        self.cli(*linked, *guard, data=pin, failure='Gentrix')
+        self.cli(*linked, *guard, data=payload.ljust(8193), failure='Gentrix')
+        self.cli(*linked, *guard, data=json.dumps(dict(link, latest=True)).encode(), failure='Gentrix')
+        read(data=payload, failure='Gentrix')
+        for wrong in (dict(link, entry=dict(entry, documentId=None)), dict(link, entry=dict(entry, scope=other)),
+                      dict(link, entry=dict(entry, createdAt=entry['createdAt'] + '0')),
+                      dict(link, operation='8' * 32), dict(link, tabRevision=str(int(link['tabRevision']) + 1))):
+            self.assertEqual(json.loads(self.cli(*linked, *guard, data=json.dumps(wrong).encode(), failure='Stale')),
+                             {'refused': 'stale'})
+        before_review = [self.cli(c) for c in ('journal', 'pending', 'saved')]
+        bound = json.loads(self.cli(*linked, *guard, data=payload))
+        self.assertEqual(bound['link'], link)
+        self.assertEqual(bound['session'], session)
+        self.assertEqual(bound['status']['lifecycle'], 'completed')
+        self.assertTrue(bound['status']['terminal'])
+        self.assertNotIn('capital of France', str(bound))
+        self.assertIsNone(bound['command'])
+        self.assertNotEqual(bound['review'], review['review'])
+        linked_confirm = ['--confirm', bound['review']]
+        read(*linked_confirm, failure='Stale')
+        self.assertEqual(json.loads(self.cli(*linked, *confirm, *guard, data=payload, failure='Stale')),
+                         {'refused': 'stale'})
+        self.assertEqual(json.loads(self.cli(*linked, *linked_confirm, *guard, data=payload))['command'], command)
+        self.assertEqual([self.cli(c) for c in ('journal', 'pending', 'saved')], before_review)
+        self.assertEqual(self.cli('capture', origin), 'manual-draft')
         submit('private-original')
         read(*confirm, failure='Stale')
+        self.assertEqual(json.loads(self.cli(*linked, *linked_confirm, *guard, data=payload, failure='Stale')),
+                         {'refused': 'stale'})
         changed = read()
         self.assertEqual(changed['session']['requestCount'], '2')
         self.assertNotEqual(changed['session']['latestRequest'], session['latestRequest'])
@@ -384,6 +423,84 @@ class Gents(InstalledGents):
         executable.chmod(0o500)
         read('--confirm', changed['review'], failure='UnsupportedBuild')
         read(failure='UnsupportedBuild')
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_GENTS_MODEL'), 'requires pinned llama.cpp and Qwen')
+    def test_linked_continuation_from_interrupted_task_keeps_original_session_and_newer_work(self):
+        self.configure(CLI)
+        self.running_agent()
+        place = json.loads(self.cli('address', self.cli('open', '--', '/bin/cat')))
+        original = place['target']['instance']
+        guard = ['--instance', original['boot'], original['keeper']]
+        address = ['task:' + place['task'], '--target', json.dumps(place['target'])]
+
+        def complete(session, country):
+            request = self.query('utils', 'debug', 'request', 'submit', '--no-wait', '--session-id', session,
+                                 '--content', f'What is the capital of {country}? Answer with just a word.')
+            self.await_request(request['request_id'], 'completed')
+            return request['request_id']
+
+        first = complete('original', 'France')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        scope = session['scope']
+        row, = json.loads(self.cli('gents', 'updates', json.dumps(scope)))['requests']
+        self.assertEqual(row['requestId'], first)
+        key = dict(scope=scope, requestId=first, createdAt=row['createdAt'], documentId=row['update']['documentId'])
+        self.link_task(place, key, guard)
+        link = json.loads(self.cli('gents', 'linked', *address, *guard))
+        self.assertEqual(link['entry'], key)
+        latest = complete('original', 'Germany')
+        other = complete('different-session', 'Italy')
+        self.assertNotEqual(first, latest)
+
+        runtime.stop(self.node)
+        runtime.stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        current = json.loads(self.cli('tabs'))['layout']['instance']
+        self.assertNotEqual(original, current)
+        guard = ['--instance', current['boot'], current['keeper']]
+        self.assertEqual(json.loads(self.cli('gents', 'linked', *address, *guard)), link)
+        sessions = json.loads(self.cli('gents', 'list'))['sessions']
+        self.assertEqual({s['scope']['sessionId']: s['latestRequest'] for s in sessions},
+                         {'original': latest, 'different-session': other})
+        before = [self.cli(c) for c in ('saved', 'pending', 'journal')]
+        interrupted = json.loads(self.cli('desk'))['interrupted']
+        self.assertTrue(interrupted)
+        args = ['gents', 'continuation', '--linked', '--stdin']
+        pin = json.dumps(link).encode()
+        review = json.loads(self.cli(*args, *guard, data=pin))
+        self.assertEqual(review['instance'], current)
+        self.assertEqual(review['link'], link)
+        status = review['status']
+        self.assertEqual((status['lifecycle'], status['terminal'], status['terminalizedAt']),
+                         ('completed', True, row['update']['terminalizedAt']))
+        self.assertEqual(review['session']['scope'], scope)
+        self.assertEqual(review['session']['latestRequest'], latest)
+        self.assertIsNone(review['command'])
+        self.assertNotIn('capital of', str(review))
+        command = json.loads(self.cli(*args, '--confirm', review['review'], *guard, data=pin))['command']
+        self.assertEqual(shlex.split(command), [str(Path(CLI).resolve()), '--home', str(self.runtime), '--continue', 'original'])
+
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+
+        def recover(expected):
+            sp.run([self.bin / 'gentrix-qt-test', '--linked-continuation', json.dumps(review), expected],
+                   cwd=self.root, env=env, timeout=30, check=True)
+            self.assertEqual(json.loads(self.cli('list')), [])
+            self.assertEqual(json.loads(self.cli('desk'))['interrupted'], interrupted)
+            self.assertEqual([self.cli(c) for c in ('saved', 'pending', 'journal')], before)
+            self.assertEqual(json.loads(self.cli('gents', 'linked', *address, *guard)), link)
+            self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+
+        recover(command)
+        self.assertEqual(json.loads(self.cli('gents', 'list'))['sessions'], sessions)
+        self.assertEqual(self.query('sessions', 'list', '--output', 'json')['count'], 2)
+        for name, count in [('original', 2), ('different-session', 1)]:
+            self.assertEqual(self.query('sessions', 'show', name)['request_count'], count)
+        runtime.stop(self.server)
+        recover('-')
 
     def test_verified_scope_and_offline_recovery(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')

@@ -13591,6 +13591,100 @@ private slots:
         }
     }
 
+    void linkedContinuation()
+    {
+        const auto expected = QJsonDocument::fromJson(panes[1].toUtf8()).object();
+        const auto owner = expected["instance"].toObject(), link = expected["link"].toObject();
+        const auto entry = link["entry"].toObject(), scope = entry["scope"].toObject();
+        const bool offline = panes[2] == "-";
+        auto *clipboard = QApplication::clipboard();
+        clipboard->setText("unrelated clipboard");
+        auto desk = makeDesk({}, true);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *open = desk->findChild<QPushButton *>("interruptedLayout");
+        QTRY_VERIFY(open && open->isVisible());
+        open->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryDialog");
+        modal()->findChild<QPushButton *>("checkRecovery")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "recoveryCard");
+        auto *card = modal();
+        auto *history = card->findChild<QPushButton *>("linkedHistory");
+        QTRY_VERIFY(history->isEnabled());
+        auto *metadata = card->findChild<QPlainTextEdit *>("recoveryEvidence");
+        const auto before = metadata->toPlainText();
+        QVERIFY(before.contains("Gents request saved · Availability not checked"));
+        history->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+        auto *dialog = modal();
+        auto *start = dialog->findChild<QPushButton *>("gentsLinkedContinuation");
+        auto *progress = dialog->findChild<QLabel *>("gentsLinkedStatus");
+        auto *details = dialog->findChild<QPlainTextEdit *>("gentsLinkedDetails");
+        QTRY_VERIFY(start && start->isVisible() && start->isEnabled());
+        const auto saved = details->toPlainText();
+        QVERIFY(saved.contains(entry["requestId"].toString()) && progress->text().contains("not been checked"));
+        QVERIFY(!holdClient(qApp, "gents"));
+        start->setFocus();
+        QTest::keyClick(start, Qt::Key_Space);
+        auto *review = modal();
+        QVERIFY(review && review->objectName() == "gentsContinuationReview");
+        auto *copy = review->findChild<QPushButton *>("gentsContinuationCopy");
+        auto *refresh = review->findChild<QPushButton *>("gentsContinuationRefresh");
+        auto *proof = review->findChild<QPlainTextEdit *>("gentsContinuationProof");
+        auto *status = review->findChild<QLabel *>("gentsContinuationStatus");
+        QVERIFY(copy && refresh && proof && status && !copy->isEnabled() && !refresh->isEnabled());
+        const QStringList args{"gents", "continuation", "--linked", "--stdin"};
+        const QStringList guard{"--instance", owner["boot"].toString(), owner["keeper"].toString()};
+        auto *client = holdClient(qApp, "gents");
+        QVERIFY(client);
+        QCOMPARE(client->arguments(), args + guard);
+        QTRY_VERIFY_WITH_TIMEOUT(refresh->isEnabled(), 9000);
+        QCOMPARE(clipboard->text(), "unrelated clipboard");
+        QVERIFY(proof->isVisible() && proof->isReadOnly());
+        const auto text = proof->toPlainText();
+        QVERIFY(!text.contains("capital of") && !text.contains("different-session") && !text.contains("--continue"));
+        if (offline) {
+            QVERIFY2(!copy->isEnabled() && status->text().contains("unavailable"), qPrintable(status->text()));
+            QVERIFY(!holdClient(qApp, "gents"));
+        } else {
+            QVERIFY2(copy->isEnabled(), qPrintable(status->text()));
+            QVERIFY(text.contains("task:" + link["task"].toString()));
+            QVERIFY(text.contains("Request: " + entry["requestId"].toString()));
+            QVERIFY(text.contains("Document: " + entry["documentId"].toString()));
+            QVERIFY(text.contains("Session: " + scope["sessionId"].toString()));
+            QVERIFY(text.contains("completed") && text.contains("Requests: 2"));
+            QVERIFY(text.contains("Latest observed request: " + expected["session"].toObject()["latestRequest"].toString()));
+            QVERIFY(text.contains("Executable: " + expected["executable"].toString()));
+            QVERIFY(text.contains("Home: " + expected["home"].toString()));
+            bool disclosed = false;
+            for (auto *label : review->findChildren<QLabel *>())
+                if (label->isVisible() && label->text().contains("newer work")) disclosed = true;
+            QVERIFY(disclosed);
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(review->grab().save(capture + ".linked-continuation.png", "PNG"));
+            copy->setFocus();
+            QTest::keyClick(copy, Qt::Key_Space);
+            QVERIFY(!copy->isEnabled());
+            auto *confirm = holdClient(qApp, "gents");
+            QVERIFY(confirm);
+            QCOMPARE(confirm->arguments(), args + (QStringList{"--confirm", expected["review"].toString()}) + guard);
+            QCOMPARE(clipboard->text(), "unrelated clipboard");
+            QTRY_COMPARE_WITH_TIMEOUT(clipboard->text(), panes[2], 9000);
+            QVERIFY(!copy->isEnabled() && status->text().contains("not run") && !holdClient(qApp, "gents"));
+        }
+        QTest::keyClick(review, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(details->toPlainText(), saved);
+        QVERIFY(progress->text().contains("not been checked"));
+        QVERIFY(!dialog->findChild<QPushButton *>("showRequestEvidence")->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), card);
+        QCOMPARE(metadata->toPlainText(), before);
+        QVERIFY(card->findChild<QPlainTextEdit *>("recoveryRequestObservation")->toPlainText().isEmpty());
+        QCOMPARE(clipboard->text(), offline ? QString("unrelated clipboard") : panes[2]);
+    }
+
     void linkedRecovery()
     {
         const bool online = panes[1] == "online";
@@ -45367,6 +45461,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if (test.panes.size() == 3 && test.panes.first() == "--linked-continuation")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "linkedContinuation"});
     if (test.panes.size() == 7 && test.panes.first() == "--linked-recovery")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedRecovery"});
     if (test.panes.size() == 2 && test.panes.first() == "--gather-all")

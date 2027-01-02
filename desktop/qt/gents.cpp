@@ -2407,24 +2407,43 @@ private:
     QLabel *status = new QLabel;
 };
 
+QString requestObservation(const QJsonObject &sample)
+{
+    bool valid = false;
+    const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
+    if (!valid || observed <= 0 || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) return {};
+    const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
+    const auto finish = sample["terminal"].toBool()
+        ? "Ended · " + sample["terminalizedAt"].toString("Time not recorded")
+        : QString("Not finished at last check. Do not resubmit based on a lost terminal.");
+    return "Request: " + sample["lifecycle"].toString() + " · Observed: " + when + "\n" + finish;
+}
+
 // The first read discloses the destination, not a command. Copy is a
 // second read of that exact session with the issuer's review token.
 class Continuation final : public QDialog {
 public:
-    Continuation(QWidget *parent, const QJsonObject &owner, const QJsonObject &original)
-        : QDialog(parent), instance(owner), scope(original)
+    enum Source { Session, Linked };
+    Continuation(QWidget *parent, const QJsonObject &owner, const QJsonObject &original, Source source = Session)
+        : QDialog(parent), linked(source == Linked), instance(owner), input(original),
+          scope(linked ? input["entry"].toObject()["scope"].toObject() : input)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setWindowTitle("Work · Manual Gents continuation");
         setObjectName("gentsContinuationReview");
         resize(810, 590);
         auto *box = new QVBoxLayout(this);
-        auto *note = new QLabel("Review this session for a local POSIX shell. Copy command rechecks the original and puts "
-                                "the executable path, home and session ID on your clipboard. Gentrix won’t run it or send a message.");
+        auto *note = new QLabel(linked
+            ? "Continue the current state of this session, not the saved request. It may include newer work even if that "
+              "request ended. No replay, rollback or fork. Copy rechecks both and copies a local POSIX shell command "
+              "with the executable, home and session ID. Gentrix won’t run it or send a message."
+            : "Review this session for a local POSIX shell. Copy command rechecks the original and puts "
+              "the executable path, home and session ID on your clipboard. Gentrix won’t run it or send a message.");
         note->setWordWrap(true);
         box->addWidget(note);
         proof->setObjectName("gentsContinuationProof");
-        proof->setAccessibleName("Original Gents session and verified local installation");
+        proof->setAccessibleName(linked ? "Saved task and request, current Gents session and verified local installation"
+                                        : "Original Gents session and verified local installation");
         proof->setReadOnly(true);
         proof->setTabChangesFocus(true);
         box->addWidget(proof, 1);
@@ -2470,13 +2489,19 @@ private:
         if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(status, text);
     }
 
+    void withdraw(const QString &text)
+    {
+        reviewed = {};
+        if (linked) proof->clear();
+        report(text);
+    }
+
     void cancelCopy()
     {
         activation.cancel();
         if (!lookup || reviewed.isEmpty()) return;
         delete std::exchange(lookup, nullptr);
-        reviewed = {};
-        report("Copy interrupted. Nothing copied. Refresh to review again.");
+        withdraw("Copy interrupted. Nothing copied. Refresh to review again.");
     }
 
     bool event(QEvent *event) override
@@ -2494,14 +2519,19 @@ private:
         activation.cancel();
         copy->setEnabled(false);
         refresh->setEnabled(confirm);
-        QStringList args{"gents", "continuation", "--stdin"};
+        QStringList args{"gents", "continuation"};
+        if (linked) args << "--linked";
+        args << "--stdin";
         if (confirm) {
             args << "--confirm" << reviewed["review"].toString();
-            report("Rechecking this session, executable and home before copying…");
+            report(linked ? "Rechecking the saved link, request, session and local installation before copying…"
+                          : "Rechecking this session, executable and home before copying…");
         } else {
             reviewed = {};
-            proof->setPlainText(visibleMessage(identity(scope)));
-            report("Checking the original session and local installation…");
+            if (linked) proof->clear();
+            else proof->setPlainText(visibleMessage(identity(scope)));
+            report(linked ? "Checking the saved link, exact request, session and local installation…"
+                          : "Checking the original session and local installation…");
         }
         args << "--instance" << instance["boot"].toString() << instance["keeper"].toString();
         lookup = new QObject(this);
@@ -2509,17 +2539,43 @@ private:
             std::exchange(lookup, nullptr)->deleteLater();
             refresh->setEnabled(true);
             const auto issue = data["refused"].toString();
+            if (linked && (issue == "missing" || issue == "storage_blocked"))
+                return withdraw(issue == "missing"
+                    ? "Saved link unavailable. Nothing copied. Reopen Linked history from the original task."
+                    : "Private storage blocked. Nothing copied. Check Data health, then reopen Linked history.");
             if (issue == "stale")
-                return report("The review changed. Nothing copied. Check the original source and refresh.");
+                return changed();
             const auto observed = data["observedUnixMs"].toString().toLongLong();
-            if (!issue.isEmpty() || observed <= 0)
-                return report("Nothing copied. " + gentsRepair(issue));
+            if (data.contains("refused") || observed <= 0)
+                return withdraw("Nothing copied. " + gentsRepair(issue));
+            QString observation;
+            if (linked) {
+                const auto sample = data["status"].toObject();
+                const auto ended = sample["terminalizedAt"];
+                observation = requestObservation(sample);
+                if (data["link"] != input || sample.size() != 4 || observation.isEmpty() ||
+                    (!ended.isNull() && (!sample["terminal"].toBool() || ended.toString().isEmpty())))
+                    return changed();
+                if (confirm) {
+                    const auto previous = reviewed["status"].toObject();
+                    for (const auto *field : {"lifecycle", "terminal", "terminalizedAt"})
+                        if (sample[field] != previous[field]) return changed();
+                }
+            }
             if (confirm) return finishCopy(data);
-            present(data, observed);
-        }, QJsonDocument(scope).toJson(QJsonDocument::Compact));
+            present(data, observed, observation);
+        }, QJsonDocument(input).toJson(QJsonDocument::Compact));
     }
 
-    void present(const QJsonObject &data, qint64 observed)
+    void changed()
+    {
+        withdraw(linked
+            ? "The saved link, request or session review changed. Nothing copied. Refresh to review again. "
+              "If the link cannot be verified, reopen Linked history from the original task."
+            : "The review changed. Nothing copied. Check the original source and refresh.");
+    }
+
+    void present(const QJsonObject &data, qint64 observed, const QString &observation)
     {
         const auto session = data["session"].toObject();
         const auto state = session["state"].toString(), agent = session["agent"].toString();
@@ -2533,19 +2589,30 @@ private:
             readiness.isEmpty() || state.isEmpty() || agent.isEmpty() || count.isEmpty() ||
             (!session["latestRequest"].isNull() && !session["latestRequest"].isString()))
             return report(gentsRepair({}));
+        QString blocked;
+        if (state != "open" || data["blocked"] == "session_not_open")
+            blocked = "This session is not open. Check the original session in Gents. No command available.";
+        else if (agent != "ready" || data["blocked"] == "agent_not_ready")
+            blocked = "The original agent is not ready. Check that agent in Gents, then refresh. No command available.";
+        else if (!data["blocked"].isNull() || !token.match(data["review"].toString()).hasMatch())
+            return report(gentsRepair({}));
+        if (linked && !blocked.isEmpty()) return report(blocked);
+
+        QString saved;
+        if (linked) {
+            const auto entry = input["entry"].toObject();
+            saved = "task:" + input["task"].toString() + " · Saved request\nRequest: " + entry["requestId"].toString() +
+                " · Created: " + entry["createdAt"].toString() + "\nDocument: " + entry["documentId"].toString() +
+                "\n" + observation + "\n\n";
+        }
         const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
-        proof->setPlainText(visibleMessage(identity(scope) +
+        proof->setPlainText(visibleMessage(saved + identity(scope) +
             "\n\nSession state: " + state + " · Requests: " + count +
             "\nLatest observed request: " + session["latestRequest"].toString("unknown") +
             "\nRuntime: " + readiness + " · Agent: " + agent + " · Checked: " + when +
             "\n\n" + data["build"].toString() + "\nExecutable: " + executable + "\nHome: " + home +
             "\nBinary SHA-256: " + data["sha256"].toString()));
-        if (state != "open" || data["blocked"] == "session_not_open")
-            return report("This session is not open. Check the original session in Gents. No command available.");
-        if (agent != "ready" || data["blocked"] == "agent_not_ready")
-            return report("The original agent is not ready. Check that agent in Gents, then refresh. No command available.");
-        if (!data["blocked"].isNull() || !token.match(data["review"].toString()).hasMatch())
-            return report(gentsRepair({}));
+        if (!blocked.isEmpty()) return report(blocked);
         reviewed = data;
         copy->setEnabled(true);
         report("Session open · Agent ready. Check the paths and identities before copying. No session resumed.");
@@ -2555,20 +2622,21 @@ private:
     {
         for (const auto *field : {"instance", "session", "readiness", "executable", "home", "build", "sha256", "blocked", "review"})
             if (data[field] != reviewed[field])
-                return report("The source changed. Nothing copied. Check the original and refresh.");
+                return changed();
         // Accept only the issuer's canonical single-quoted POSIX invocation.
         const auto quote = [](QString value) { return "'" + value.replace('\'', "'\\''") + "'"; };
         const auto command = data["command"].toString();
         if (command != quote(data["executable"].toString()) + " --home " + quote(data["home"].toString()) +
                        " --continue " + quote(scope["sessionId"].toString()))
-            return report("Cannot verify the command. Nothing copied. Check the original Gents installation.");
+            return withdraw("Cannot verify the command. Nothing copied. Check the original Gents installation.");
         if (!isVisible() || QApplication::activeModalWidget() != this)
-            return report("Copy interrupted. Nothing copied. Refresh to review again.");
+            return withdraw("Copy interrupted. Nothing copied. Refresh to review again.");
         QApplication::clipboard()->setText(command);
         report("POSIX shell command copied, not run. Refresh for a new review before copying again.");
     }
 
-    const QJsonObject instance, scope;
+    const bool linked;
+    const QJsonObject instance, input, scope;
     QJsonObject reviewed;
     QObject *lookup = nullptr;
     QPlainTextEdit *proof = new QPlainTextEdit;
@@ -3172,18 +3240,6 @@ void chooseGentsForMap(QDialog *parent, const QJsonObject &instance, const QStri
     new Work(parent, instance, {}, false, {}, {}, {}, entry, std::move(selected));
 }
 
-static QString requestObservation(const QJsonObject &sample)
-{
-    bool valid = false;
-    const auto observed = sample["observedUnixMs"].toString().toLongLong(&valid);
-    if (!valid || observed <= 0 || sample["lifecycle"].toString().isEmpty() || !sample["terminal"].isBool()) return {};
-    const auto when = QDateTime::fromMSecsSinceEpoch(observed).toUTC().toString(Qt::ISODateWithMs);
-    const auto finish = sample["terminal"].toBool()
-        ? "Ended · " + sample["terminalizedAt"].toString("Time not recorded")
-        : QString("Not finished at last check. Do not resubmit based on a lost terminal.");
-    return "Request: " + sample["lifecycle"].toString() + " · Observed: " + when + "\n" + finish;
-}
-
 bool showGentsBookmark(QWidget *parent, const QJsonObject &instance, const QJsonObject &entry,
                        const QJsonObject &sample, const QString &description)
 {
@@ -3278,7 +3334,10 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     auto *context = new QPushButton("Show in history…");
     context->setObjectName("gentsLinkedContext");
     context->setToolTip("Check for this exact document in the latest 64 requests. Metadata only, no read marks.");
-    for (auto *button : {check, context}) {
+    auto *continuation = new QPushButton("Manual continuation…");
+    continuation->setObjectName("gentsLinkedContinuation");
+    continuation->setToolTip("Check the saved request and review its session as it is now. No replay or terminal control.");
+    for (auto *button : {check, context, continuation}) {
         button->setAutoDefault(false);
         button->setEnabled(false);
         bar->addWidget(button);
@@ -3302,9 +3361,15 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
     dialog->open();
     close->setFocus();
     fetch(dialog, linkCommand("linked", task, target) + guard,
-          [dialog, guard, status, details, check, readers, task, target, activation, context, instance, onCard, focus, keep](const QJsonObject &link) {
+          [dialog, guard, status, details, check, readers, task, target, activation, context, continuation, instance, onCard, focus, keep](const QJsonObject &link) {
         const auto entry = link["entry"].toObject();
-        if (link["task"] != task || link["target"] != target || entry["scope"].toObject().isEmpty() ||
+        const auto scope = entry["scope"].toObject();
+        if (link["task"] != task || link["target"] != target || link["operation"].toString().size() != 32 ||
+            link["space"].toString().isEmpty() || link["tab"].toString().isEmpty() || link["tabRevision"].toString().isEmpty() ||
+            (!link["project"].isNull() && link["project"].toString().isEmpty()) ||
+            scope["sessionId"].toString().isEmpty() || scope["installation"].toString().isEmpty() ||
+            scope["nodeDid"].toString().isEmpty() || scope["agentDid"].toString().isEmpty() ||
+            scope["requesterDid"].toString().isEmpty() || scope["createdAt"].toString().isEmpty() ||
             entry["documentId"].toString().isEmpty() || entry["requestId"].toString().isEmpty() || entry["createdAt"].toString().isEmpty()) {
             const auto refusal = link["refused"].toString();
             status->setText(refusal == "missing" ? "No saved history link for this task. No session guessed." :
@@ -3316,7 +3381,6 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         status->setText("Saved reference · Read only. Native availability has not been checked.");
         details->setPlainText(linkDetails(link));
         if (keep) {
-            const auto scope = entry["scope"].toObject();
             auto membership = [focus, keep, scope] {
                 const bool kept = focus->contains(scope);
                 keep->setText(kept ? "Kept in Focus" : "Add to Focus");
@@ -3333,18 +3397,23 @@ void inspectGentsLink(QWidget *parent, const QJsonObject &instance, const QStrin
         }
         check->setEnabled(true);
         context->setEnabled(true);
+        continuation->setEnabled(true);
+        activation->bind(continuation, [dialog, instance, link] {
+            auto *review = new Continuation(dialog, instance, link, Continuation::Linked);
+            QObject::connect(dialog, &QDialog::finished, review, &QDialog::reject);
+        });
         activation->bind(context, [dialog, instance, entry] {
             new Requests(dialog, instance, entry, Requests::Linked, false);
         });
         readers->select(entry);
-        activation->bind(check, [dialog, guard, status, check, readers, link, task, target, context, onCard] {
+        activation->bind(check, [dialog, guard, status, check, readers, link, task, target, context, continuation, onCard] {
             readers->setEnabled(false);
-            for (auto *button : {check, context}) button->setEnabled(false);
+            for (auto *button : {check, context, continuation}) button->setEnabled(false);
             if (onCard) onCard->setObservation({});
             status->setText("Checking the saved request with Gents…");
-            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, readers, link, context, onCard](const QJsonObject &data) {
+            fetch(dialog, linkCommand("link-check", task, target) + guard, [status, check, readers, link, context, continuation, onCard](const QJsonObject &data) {
                 readers->setEnabled(true);
-                for (auto *button : {check, context}) button->setEnabled(true);
+                for (auto *button : {check, context, continuation}) button->setEnabled(true);
                 const auto observed = requestObservation(data["status"].toObject());
                 if (data["link"] != link || observed.isEmpty()) {
                     status->setText("Request status unknown. " + gentsRepair(data["refused"].toString()));

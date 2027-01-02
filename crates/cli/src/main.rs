@@ -219,6 +219,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix gents adapter [--instance BOOT KEEPER]  (private binary path, installation and controls; does not run Gents)\n\
   gentrix gents runtime [--instance BOOT KEEPER]  (local rc8 readiness only; no session list)\n\
   gentrix gents continuation --stdin [--confirm REVIEW] --instance BOOT KEEPER  (exact session scope on stdin; manual command only, no launch)\n\
+  gentrix gents continuation --linked --stdin [--confirm REVIEW] --instance BOOT KEEPER  (saved link on stdin; check its request, continue the current session, not a rewind)\n\
   gentrix gents list | gents show SCOPE_JSON [--instance BOOT KEEPER]  (read existing sessions only)\n\
   gentrix gents link-review task:ID --target JSON --instance BOOT KEEPER  (exact Gents request key on stdin)\n\
   gentrix gents link REVIEW --instance BOOT KEEPER  (reviewed request on stdin; no launch or delivery)\n\
