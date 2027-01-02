@@ -176,13 +176,7 @@ pub(super) fn transfer(
         cmd
     };
     let run = |args: &[&str]| Running::start(&mut target(args), deadline)?.finish();
-    run(&[
-        "init",
-        "--quiet",
-        "--template=",
-        &format!("--initial-branch={short}"),
-        &format!("--object-format={}", snapshot.object_format),
-    ])?;
+    git.initialize(destination, short, &snapshot.object_format)?;
 
     let mut producer = Running::start(
         command()

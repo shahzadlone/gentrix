@@ -2026,6 +2026,260 @@ read keep
         (repo / '.git').chmod(0o777)
         self.cli('checkout', root_id, failure='Denied')
 
+    def init_plan(self, project, branch='main', failure=None):
+        owner = self.layout()['instance']
+        raw = self.cli('project-init', 'review', project, branch, '--instance', owner['boot'], owner['keeper'],
+                       failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def init_action(self, plan, verb='apply', failure=None):
+        request = plan['request']
+        owner = request['instance']
+        raw = self.cli('project-init', verb, plan['review'], '--instance', owner['boot'], owner['keeper'],
+                       data=json.dumps(request).encode(), failure=failure)
+        if not failure:
+            return json.loads(raw)
+
+    def test_project_init_publishes_only_the_literal_unborn_branch_once(self):
+        root = self.root / 'private work'
+        root.mkdir()
+        draft = root / 'draft'
+        draft.write_bytes(b'local\0bytes\n')
+        (root / '.gitattributes').write_text('draft filter=local\n')
+        (root / 'link').symlink_to('../outside')
+        project = self.add(root)
+        before = self.layout()
+        plain = json.loads(self.cli('checkout', project))
+        self.assertIsNone(plain['checkout'])
+        marker = self.root / 'executed'
+        branch = f'topic/$HOME;$(touch${{IFS}}{marker})'
+        template = self.root / 'template'
+        (template / 'hooks').mkdir(parents=True)
+        (template / 'copied').write_text('private template')
+        hook = template / 'hooks/post-checkout'
+        hook.write_text(f'#!/bin/sh\ntouch {marker}\n')
+        hook.chmod(0o700)
+        (self.root / '.gitconfig').write_text(
+            f'[init]\n templateDir = {template}\n defaultBranch = wrong\n'
+            f'[core]\n hooksPath = {hook.parent}\n[filter "local"]\n clean = touch {marker}\n')
+        redirect = self.root / 'other.git'
+        self.env.update(GIT_DIR=str(redirect), GIT_WORK_TREE=str(self.root), GIT_TEMPLATE_DIR=str(template),
+                        GIT_TRACE=str(marker))
+        plan = self.init_plan(project, branch)
+        request = plan['request']
+        op = request['operation']
+        self.assertRegex(op, '^[0-9a-f]{32}$')
+        self.assertRegex(request['previous'], '^[0-9a-f]{32}$')
+        self.assertEqual(request['instance'], before['instance'])
+        self.assertEqual(request['project'], plain['project'])
+        self.assertEqual(request['stage'], str(root / ('.gentrix-init-' + op)))
+        self.assertEqual(request['branch'], branch)
+        expected = dict(operation=op, root=str(root), branch=branch, state='published')
+        self.assertEqual(self.init_action(plan, 'inspect'), dict(expected, state='missing'))
+        files = {'draft', '.gitattributes', 'link'}
+        self.assertEqual(set(os.listdir(root)), files)
+        with ThreadPoolExecutor(3) as pool:
+            replies = list(pool.map(self.init_action, [plan] * 3))
+        self.assertIn(expected, replies)
+        self.assertLessEqual({reply['state'] for reply in replies}, {'published', 'unknown'})
+        self.assertEqual(self.init_action(plan, 'inspect'), expected)
+        self.restart()
+        self.assertEqual(self.init_action(plan), expected)
+        self.assertEqual(set(os.listdir(root)), files | {'.git'})
+        self.assertEqual(draft.read_bytes(), b'local\0bytes\n')
+        self.assertEqual(os.readlink(root / 'link'), '../outside')
+        self.assertFalse(marker.exists() or redirect.exists())
+        self.assertFalse((root / '.git/copied').exists() or (root / '.git/hooks/post-checkout').exists())
+        for key in ('GIT_DIR', 'GIT_WORK_TREE', 'GIT_TEMPLATE_DIR', 'GIT_TRACE'):
+            del self.env[key]
+        self.assertEqual(self.git(root, 'symbolic-ref', 'HEAD'), 'refs/heads/' + branch)
+        self.assertEqual(self.git(root, 'for-each-ref'), '')
+        self.assertEqual(self.git(root, 'ls-files'), '')
+        self.assertEqual(self.git(root, 'remote'), '')
+        checkout = json.loads(self.cli('checkout', project))['checkout']
+        self.assertEqual(checkout['branch'], 'refs/heads/' + branch)
+        self.assertIsNone(checkout['commit'])
+        self.assertEqual([p['id'] for p in self.projects()], [project])
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.init_plan(project, failure='Conflict')
+        # Neither a missing .git nor another unborn repository on that exact
+        # branch grants permission to initialize the project again.
+        (root / '.git').rename(self.root / 'kept')
+        self.assertEqual(self.init_action(plan)['state'], 'changed')
+        self.assertEqual(set(os.listdir(root)), files)
+        self.git(root, 'init', '-q', '-b', branch)
+        self.assertEqual(self.init_action(plan, 'inspect')['state'], 'changed')
+        self.assertEqual(self.init_action(plan)['state'], 'changed')
+
+    def test_project_init_validates_short_branch_bytes_and_binds_the_review(self):
+        root = self.root / 'plain'
+        root.mkdir()
+        project = self.add(root)
+        longest = 'topic/' + 'é' * 124 + 'x'
+        for branch in ('', 'HEAD', '@', 'refs/heads/main', 'refs/topic', '-flag', 'bad name', 'x\n', 'a\u202eb',
+                       'a..b', 'a@{b', 'x//y', '.hidden', 'topic/.hidden', 'topic.lock/x', 'x/', 'x.', '/main',
+                       'a~b', 'a^b', 'a:b', 'a?b', 'a*b', 'a[b', 'a\\b', longest + 'x'):
+            with self.subTest(branch=branch):
+                self.init_plan(project, branch, 'Invalid')
+        plan = self.init_plan(project, longest)
+        request = plan['request']
+        for change in (dict(branch='other'), dict(operation=OP), dict(previous=OP), dict(stage=str(root / 'other')),
+                       dict(project=dict(request['project'], root=str(self.root)))):
+            self.init_action(dict(plan, request=dict(request, **change)), failure='Stale')
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertEqual(json.loads(self.cli('project-init', 'receipts'))['receipts'], [])
+        self.assertEqual(self.init_action(plan)['state'], 'published')
+        self.assertEqual(self.git(root, 'symbolic-ref', 'HEAD'), 'refs/heads/' + longest)
+
+    def test_project_init_rechecks_permissions_markers_and_nested_saved_roots(self):
+        for base in (self.root / 'state', self.root / 'gentrix'):
+            protected = base / 'private'
+            protected.mkdir()
+            self.init_plan(self.add(protected), failure='Denied')
+            self.assertEqual(list(protected.iterdir()), [])
+        root = self.root / 'parent/work'
+        root.mkdir(parents=True)
+        project = self.add(root)
+        plan = self.init_plan(project)
+        root.chmod(0o770)
+        self.init_plan(project, failure='Denied')
+        self.init_action(plan, failure='Denied')
+        root.chmod(0o700)
+        for marker in (root / '.git', root.parent / '.git', self.root / '.git'):
+            marker.symlink_to('absent')
+            self.init_plan(project, failure='Conflict')
+            self.init_action(plan, failure='Conflict')
+            self.assertEqual(os.readlink(marker), 'absent')
+            marker.unlink()
+            marker.write_text('not a repository')
+            self.init_action(plan, failure='Conflict')
+            self.assertEqual(marker.read_text(), 'not a repository')
+            marker.unlink()
+        nested = root / 'also saved'
+        nested.mkdir()
+        child = self.add(nested)
+        self.init_action(plan, failure='Conflict')
+        for saved in (project, child):
+            self.init_plan(saved, failure='Conflict')
+        self.assertEqual(list(root.iterdir()), [nested])
+        self.assertEqual(list(nested.iterdir()), [])
+
+    def test_project_init_never_replaces_a_stage_or_initializes_a_substituted_root(self):
+        root = self.root / 'work'
+        root.mkdir()
+        project = self.add(root)
+        plan = self.init_plan(project)
+        stage = root / ('.gentrix-init-' + plan['request']['operation'])
+        stage.mkdir()
+        (stage / 'draft').write_text('unrelated')
+        self.init_action(plan, failure='Conflict')
+        self.assertEqual(list(root.iterdir()), [stage])
+        self.assertEqual((stage / 'draft').read_text(), 'unrelated')
+        fresh = self.init_plan(project)
+        original = root.rename(self.root / 'original')
+        root.mkdir()
+        self.init_action(fresh, failure='Stale')
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertEqual(list(original.iterdir()), [original / stage.name])
+
+    def test_project_init_replay_checks_unborn_head_but_offline_verify_checks_both_directories(self):
+        root = self.root / 'private repository'
+        root.mkdir()
+        project = self.add(root)
+        plan = self.init_plan(project, 'private/branch')
+        result = self.init_action(plan)
+        op = result['operation']
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/other')
+        self.assertEqual(self.init_action(plan, 'inspect')['state'], 'changed')
+        self.assertEqual(self.init_action(plan)['state'], 'changed')
+        self.assertEqual(self.git(root, 'symbolic-ref', 'HEAD'), 'refs/heads/other')
+        self.git(root, 'symbolic-ref', 'HEAD', 'refs/heads/private/branch')
+        self.git(root, 'fast-import', '--quiet', data=b'commit refs/heads/private/branch\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        commit = self.git(root, 'rev-parse', 'HEAD')
+        self.assertEqual(self.init_action(plan, 'inspect')['state'], 'changed')
+        self.assertEqual(self.init_action(plan)['state'], 'changed')
+        self.assertEqual(self.git(root, 'rev-parse', 'HEAD'), commit)
+        (root / 'draft').write_text('later work')
+        record = self.root / 'state/gentrix-desktop/project-inits'
+        raw = record.read_bytes()
+        self.assertEqual(stat.S_IMODE(record.stat().st_mode), 0o600)
+        self.restart(cold=True)
+        stop(self.node)
+        stop(self.keeper)
+        history = self.cli('project-init', 'receipts')
+        for private in (str(root), root.name, result['branch']):
+            self.assertNotIn(private.encode(), raw)
+            self.assertNotIn(private, history)
+        row, = json.loads(history)['receipts']
+        self.assertEqual((row['operation'], row['state']), (op, 'published'))
+        verify = ('project-init', 'verify', op, root)
+        self.assertEqual(json.loads(self.cli(*verify)), dict(operation=op, root=str(root), receipt='published'))
+        self.cli('project-init', 'verify', OP, root, failure='Missing')
+        self.cli('project-init', 'verify', op, self.root, failure='Stale')
+        kept = (root / '.git').rename(self.root / 'kept')
+        self.git(root, 'init', '-q', '-b', 'private/branch')
+        self.cli(*verify, failure='Stale')
+        original = root.rename(self.root / 'original')
+        root.mkdir()
+        kept.rename(root / '.git')
+        self.cli(*verify, failure='Stale')
+        self.assertEqual((original / 'draft').read_text(), 'later work')
+        self.assertEqual(record.read_bytes(), raw)
+
+    def test_project_init_unknown_is_never_upgraded_or_retried(self):
+        root = self.root / 'uncertain'
+        root.mkdir()
+        plan = self.init_plan(self.add(root))
+        result = self.init_action(plan)
+        # Simulate interruption after publication but before the final journal update.
+        record = self.root / 'state/gentrix-desktop/project-inits'
+        book = json.loads(record.read_bytes()[32:])
+        book['v1'][0]['state'] = 'unknown'
+        body = json.dumps(book).encode()
+        raw = hashlib.sha256(body).digest() + body
+        record.write_bytes(raw)
+        self.assertEqual(self.init_action(plan, 'inspect')['state'], 'unknown')
+        self.assertEqual(self.init_action(plan)['state'], 'unknown')
+        kept = (root / '.git').rename(self.root / 'kept')
+        self.assertEqual(self.init_action(plan)['state'], 'unknown')
+        self.assertEqual(list(root.iterdir()), [])
+        kept.rename(root / '.git')
+        self.restart(cold=True)
+        stop(self.node)
+        stop(self.keeper)
+        row, = json.loads(self.cli('project-init', 'receipts'))['receipts']
+        self.assertEqual(row['state'], 'unknown')
+        verify = ('project-init', 'verify', result['operation'], root)
+        self.assertEqual(json.loads(self.cli(*verify))['receipt'], 'unknown')
+        self.assertEqual(record.read_bytes(), raw)
+        record.write_bytes(raw[:-1])
+        self.cli(*verify, failure='StorageBlocked')
+        self.assertEqual(record.read_bytes(), raw[:-1])
+
+    def test_project_init_promoted_scratch_keeps_the_task_and_draft(self):
+        source = self.scratch_source(self.root)
+        root = self.root / os.path.basename(source[2])
+        pane = self.scratch_task(self.layout()['space'], source)
+        address = json.loads(self.cli('address', pane))
+        offer = self.promotion_review(address)
+        project = self.cli('project-add', root, offer['projectReview']['review'], '--operation', offer['operation'])
+        self.promote(self.promotion_review(address))
+        self.cli('send', pane, data=b'echo retained-draft')
+        self.cli('wait-output', pane, '3', '--screen', 'retained-draft')
+        before = self.layout()
+        target = json.loads(self.cli('address', pane))
+        self.assertFalse((root / '.git').exists())
+        self.assertEqual(self.init_action(self.init_plan(project))['state'], 'published')
+        self.assertEqual(self.git(root, 'symbolic-ref', 'HEAD'), 'refs/heads/main')
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('address', pane)), target)
+        self.assertIn('retained-draft', self.cli('capture', pane))
+        self.assertEqual([p['id'] for p in self.projects()], [project])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def clone_fixture(self, fmt='sha1'):
         source = self.root / ('source ' + fmt)
         source.mkdir()
@@ -2198,6 +2452,30 @@ done
         publish(plan, 'Conflict')
         self.assertFalse(root.exists())
         self.assertEqual(json.loads(self.cli('project-folder', 'receipts'))['receipts'], [])
+
+    def test_initialize_a_plain_project_in_inspect_folder(self):
+        path = self.root / 'saved plain folder'
+        path.mkdir()
+        project = self.add(path)
+        (path / 'draft').write_text('private edits')
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--initialize-project', pane, path], env=env, cwd=self.root, timeout=32, check=True)
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', pane), 'original-draft')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        saved, = self.projects()
+        self.assertEqual(saved['id'], project)
+        self.assertEqual((path / 'draft').read_text(), 'private edits')
+        self.assertEqual(self.git(path, 'ls-files'), '')
+        checkout = json.loads(self.cli('checkout', project))['checkout']
+        self.assertIsNone(checkout['commit'])
+        self.assertEqual(checkout['branch'], 'refs/heads/topic/new')
+        result, = json.loads(self.cli('project-init', 'receipts'))['receipts']
+        self.assertEqual(result['state'], 'published')
 
     def test_new_project_folder_cancel_replacement_and_lost_reply_precede_separate_adoption(self):
         pane = self.cli('open', '--', '/bin/cat')

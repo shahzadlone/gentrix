@@ -13,6 +13,7 @@
 #include "project_mark.h"
 #include "start_folder.h"
 #include "project_clone.h"
+#include "quoted_literal.h"
 #include "project_preview.h"
 #include "project_diff.h"
 #include "project_files.h"
@@ -821,6 +822,212 @@ private:
     bool pending = false, reviewAgain = false;
 };
 
+QString directoryIdentity(const QJsonObject &project)
+{
+    const auto identity = project["identity"].toObject();
+    for (const auto *key : {"device", "inode", "createdSecs"}) {
+        const auto value = identity[key].toString();
+        if (QString::number(value.toULongLong()) != value) return {};
+    }
+    const int nanos = identity["createdNanos"].toInt(-1);
+    if (nanos < 0 || nanos >= 1000000000) return {};
+    return "Device: " + identity["device"].toString() + " · Inode: " + identity["inode"].toString() +
+           " · Created (Unix): " + identity["createdSecs"].toString() + "." + QString::number(nanos).rightJustified(9, '0');
+}
+
+// One plain checkout snapshot can authorize one attempt. After dispatch the
+// only request available here is inspection of the original operation.
+class ProjectInit final : public QDialog {
+public:
+    ProjectInit(QDialog *parent, const QJsonObject &project, const QStringList &guard,
+                std::function<bool()> current, std::function<void()> retire)
+        : QDialog(parent), project(project), guard(guard), current(std::move(current)), retire(std::move(retire)),
+          origin("Project: " + project["id"].toString() + "\nRoot: " + quotedLiteral(project["root"]) + "\n" + directoryIdentity(project))
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setAttribute(Qt::WA_WindowPropagation);
+        setObjectName("projectInitDialog");
+        setWindowTitle("Initialize Git · Local project");
+        resize(740, 450);
+        auto *box = new QVBoxLayout(this);
+        box->addWidget(note("Create an empty local repository in this saved folder. No files are staged or committed. "
+                            "No remote, setup, hooks, shell or task changes."));
+        auto *row = new QHBoxLayout;
+        auto *label = new QLabel("Initial &branch");
+        label->setBuddy(branch);
+        branch->setObjectName("projectInitBranch");
+        branch->installEventFilter(this);
+        row->addWidget(label);
+        row->addWidget(branch, 1);
+        row->addWidget(review);
+        box->addLayout(row);
+        details->setObjectName("projectInitDetails");
+        details->setAccessibleName("Saved directory, initial branch, Git destination and private staging folder");
+        details->setReadOnly(true);
+        details->setTabChangesFocus(true);
+        box->addWidget(details, 1);
+        status->setObjectName("projectInitStatus");
+        box->addWidget(status);
+        auto *bar = new QHBoxLayout;
+        auto *close = button("projectInitClose", "Close");
+        bar->addWidget(check);
+        check->hide();
+        bar->addStretch();
+        bar->addWidget(close);
+        bar->addWidget(create);
+        box->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(branch, &QLineEdit::textChanged, this, &ProjectInit::invalidate);
+        activation.bind(review, [this] { preview(); });
+        activation.bind(create, [this] { submit(true); });
+        activation.bind(check, [this] { submit(false); });
+        invalidate();
+        branch->selectAll();
+        branch->setFocus();
+        open();
+    }
+
+private:
+    bool eventFilter(QObject *object, QEvent *event) override
+    {
+        if (object != branch || branch->isReadOnly()) return false;
+        const bool composing = activation.composing();
+        const bool handled = activation.filter(object, event);
+        if (composing != activation.composing()) invalidate();
+        return handled;
+    }
+
+    bool event(QEvent *event) override
+    {
+        if (event->type() == QEvent::WindowBlocked) invalidate();
+        return QDialog::event(event);
+    }
+
+    void invalidate()
+    {
+        if (branch->isReadOnly()) return;
+        activation.cancel();
+        delete std::exchange(probe, nullptr);
+        input.clear();
+        token.clear();
+        create->setEnabled(false);
+        details->setPlainText(origin);
+        const auto name = branch->text();
+        const bool valid = !name.isEmpty() && name != "HEAD" && name != "@" && !name.startsWith("refs/") &&
+                           !name.startsWith('-') && !name.contains(QChar::Null) && name.toUtf8().size() <= 255;
+        review->setEnabled(valid && !activation.composing());
+        status->setText(valid ? "Review checks the branch and folder without creating anything." :
+                                "Enter a short Git branch name (up to 255 UTF-8 bytes), not HEAD, @, refs/… or an option.");
+    }
+
+    void preview()
+    {
+        invalidate();
+        if (!current()) return reject();
+        review->setEnabled(false);
+        status->setText("Checking the saved directory, enclosing folders and branch name…");
+        probe = new QObject(this);
+        fetch(probe, QStringList{"project-init", "review", project["id"].toString(), branch->text()} + guard,
+              [this](const QJsonObject &reply) {
+            std::exchange(probe, nullptr)->deleteLater();
+            if (!current()) return reject();
+            if (QApplication::activeModalWidget() != this) return invalidate();
+            const auto request = reply["request"].toObject();
+            const auto id = request["operation"].toString();
+            const auto stage = request["stage"].toString();
+            const QJsonObject instance{{"boot", guard[1]}, {"keeper", guard[2]}};
+            static const QRegularExpression digest("\\Asha256:[0-9a-f]{64}\\z"), previous("\\A[0-9a-f]{32}\\z");
+            if (request["instance"] != instance || request["project"] != project || request["branch"] != branch->text() ||
+                !validId(id) || !previous.match(request["previous"].toString()).hasMatch() ||
+                stage != QDir(project["root"].toString()).filePath(".gentrix-init-" + id) ||
+                !digest.match(reply["review"].toString()).hasMatch()) {
+                const auto reason = reply["refused"].toString();
+                if (reason == "invalid") {
+                    status->setText("Not a valid short Git branch name. Edit the name and review again.");
+                } else {
+                    freeze();
+                    status->setText(reason == "conflict" ? "A Git marker or overlapping saved project conflicts. Nothing created." :
+                                    reason == "denied" ? "Cannot initialize here. Check folder ownership, permissions and location." :
+                                    "Cannot verify this exact project and desk. Nothing created. Refresh Projects.");
+                }
+            } else {
+                token = reply["review"].toString();
+                operation = id;
+                name = branch->text();
+                input = QJsonDocument(request).toJson(QJsonDocument::Compact);
+                details->setPlainText(origin + "\n\nInitial branch: " + quotedLiteral(name) +
+                    "\nDestination: " + quotedLiteral(QDir(project["root"].toString()).filePath(".git")) +
+                    "\n\nPrivate staging folder (may remain after failure):\n" + quotedLiteral(stage) +
+                    "\nOperation: " + operation);
+                status->setText("Check the branch and both paths. Create repository will not replace an existing .git.");
+                create->setEnabled(true);
+            }
+            announce(status, status->text());
+        });
+    }
+
+    void freeze()
+    {
+        activation.cancel();
+        branch->setReadOnly(true);
+        review->hide();
+        create->setEnabled(false);
+        create->hide();
+        retire();
+    }
+
+    void submit(bool apply)
+    {
+        if (!current()) return reject();
+        if (apply) freeze();
+        check->setEnabled(false);
+        check->show();
+        status->setText(apply ? "Creating repository… Closing does not cancel creation. Check later with gentrix project-init receipts." :
+                                "Checking this operation without creating anything…");
+        fetch(qApp, QStringList{"project-init", apply ? "apply" : "inspect", token} + guard,
+              [self = QPointer<ProjectInit>(this), apply](const QJsonObject &reply) {
+            if (self && self->isVisible() && self->current()) self->outcome(reply, apply);
+        }, input);
+    }
+
+    void outcome(const QJsonObject &reply, bool apply)
+    {
+        const auto result = reply["operation"] == operation && reply["root"] == project["root"] && reply["branch"] == name
+                            ? reply["state"].toString() : QString();
+        const auto reason = reply["refused"].toString();
+        if (result == "published")
+            status->setText("Repository created · No commit yet. Close and reopen Inspect folder to see Git tools.");
+        else if (result == "changed")
+            status->setText("The project, repository or branch changed. Reopen Inspect folder to check the current checkout.");
+        else if (result == "failed")
+            status->setText("Creation failed. Check the destination and private staging folder before doing anything else.");
+        else if (apply && (reason == "stale" || reason == "conflict" || reason == "denied"))
+            status->setText("Creation refused. Check the saved root, permissions and Git markers. Refresh Projects.");
+        else if (apply)
+            return submit(false);
+        else
+            status->setText("Creation not confirmed. Check the outcome again or use gentrix project-init receipts. Do not repeat creation.");
+        check->setEnabled(true);
+        if (QApplication::activeModalWidget() == this) announce(status, status->text());
+    }
+
+    const QJsonObject project;
+    const QStringList guard;
+    const std::function<bool()> current;
+    const std::function<void()> retire;
+    const QString origin;
+    QLineEdit *branch = new QLineEdit("main");
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QLabel *status = note({});
+    QPushButton *review = button("projectInitReview", "Review initialization");
+    QPushButton *create = button("projectInitCreate", "Create repository");
+    QPushButton *check = button("projectInitInspect", "Check outcome");
+    FormActivation activation{this, review};
+    QObject *probe = nullptr;
+    QString token, operation, name;
+    QByteArray input;
+};
+
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
@@ -1116,23 +1323,42 @@ private:
         box->addWidget(body, 1);
         box->addWidget(note("Read-only snapshot. No file changes or index contents checked. Close and reopen to refresh."));
         auto *bar = new QHBoxLayout;
+        auto *tools = new QWidget;
+        auto *commands = new QHBoxLayout(tools);
+        commands->setContentsMargins(0, 0, 0, 0);
+        bar->addWidget(tools);
         auto *staged = button("checkoutStaged", "Staged changes…");
         auto *working = button("checkoutWorking", "Working files…");
         auto *worktrees = button("projectWorktrees", "Worktrees…");
-        for (auto *action : {staged, working, worktrees}) {
+        auto *initialize = button("projectInit", "Initialize Git…");
+        for (auto *action : {staged, working, worktrees, initialize}) {
             action->setEnabled(false);
             action->hide();
-            bar->addWidget(action);
+            commands->addWidget(action);
         }
         bar->addStretch();
         auto *close = button("checkoutClose", "Close");
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+        const auto current = [this, dialog, tools, id, root] {
+            return dialog->isVisible() && tools->isEnabled() && catalogAvailable && checkout->isEnabled() &&
+                   selectedId() == id && list->currentItem()->text(1) == root && list->currentItem()->text(2) == "available";
+        };
+        const auto expire = [tools, state] {
+            tools->setEnabled(false);
+            tools->hide();
+            state->setText("Selection changed. Close and reopen Inspect folder for the selected project.");
+        };
+        connect(list, &QTreeWidget::itemSelectionChanged, dialog, expire);
+        connect(list, &QTreeWidget::currentItemChanged, dialog, expire);
+        connect(list, &QTreeWidget::itemChanged, dialog, [current, expire] { if (!current()) expire(); });
         dialog->open();
-        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, working, worktrees, id, root, origin, state, body](const QJsonObject &data) {
+        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, working, worktrees, initialize, current,
+                                                          id, root, origin, state, body](const QJsonObject &data) {
+            if (!current()) return;
             const auto project = data["project"].toObject();
-            if (project["id"] != id || project["root"] != root || selectedId() != id || list->currentItem()->text(1) != root) {
+            if (project["id"] != id || project["root"] != root) {
                 const auto why = data["refused"].toString();
                 if (why == "stale" || why == "missing")
                     state->setText("The project, worktree registration or local desk changed. Refresh Projects and check the original root.");
@@ -1142,8 +1368,29 @@ private:
                     state->setText("Checkout unavailable. Check the Git installation and metadata at this exact root. No other directory was used.");
                 return;
             }
-            if (data["checkout"].isNull()) {
+            auto *actions = new ButtonActivation(dialog);
+            actions->setParent(dialog);
+            if (data["checkout"].isNull() && data["pin"].isNull()) {
+                const auto identity = directoryIdentity(project);
+                if (identity.isEmpty()) {
+                    state->setText("Cannot verify the saved directory identity. Refresh Projects.");
+                    return;
+                }
                 state->setText("Folder only · No .git at this root. Parent directories were not searched.");
+                body->setPlainText(origin + "\n" + identity);
+                if (!writable) return;
+                initialize->setEnabled(true);
+                initialize->show();
+                actions->bind(initialize, [this, dialog, initialize, state, project, current] {
+                    if (!current()) return;
+                    auto *layer = new ProjectInit(dialog, project, guard, current, [initialize, state] {
+                        initialize->setEnabled(false);
+                        initialize->hide();
+                        state->setText("Snapshot out of date. Close and reopen Inspect folder to check this root again.");
+                    });
+                    connect(list, &QTreeWidget::itemSelectionChanged, layer, &QDialog::reject);
+                    connect(list, &QTreeWidget::currentItemChanged, layer, &QDialog::reject);
+                });
                 return;
             }
             const auto snapshot = data["checkout"].toObject();
@@ -1160,12 +1407,9 @@ private:
                 state->setText("Checkout unavailable. Reopen Inspect folder to check this root again.");
                 return;
             }
-            auto *actions = new ButtonActivation(dialog);
-            const auto current = [this, id, root] { return selectedId() == id && list->currentItem()->text(1) == root; };
             for (auto *action : {staged, working, worktrees}) {
                 action->setEnabled(true);
                 action->show();
-                connect(list, &QTreeWidget::itemSelectionChanged, action, [action] { action->setEnabled(false); });
             }
             for (auto *action : {working, staged}) {
                 actions->bind(action, [this, dialog, id, root, pin, base = snapshot["commit"], unstaged = action == working, current] {

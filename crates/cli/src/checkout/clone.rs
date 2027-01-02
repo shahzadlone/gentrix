@@ -9,10 +9,7 @@ use gentrix_local::project::files::{beneath, display_control, hash};
 use private::creation::{Approval, State};
 use serde::Deserialize;
 use serde_json::{Value, json};
-use std::{
-    ffi::CString,
-    os::{fd::AsRawFd, unix::fs::DirBuilderExt},
-};
+use std::{ffi::CString, os::unix::fs::DirBuilderExt};
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -49,17 +46,6 @@ struct Plan {
     parent: File,
     stage: CString,
     name: CString,
-}
-
-fn catalog(client: &mut Client) -> Result<Vec<Project>, Refusal> {
-    match client
-        .request(Action::Projects {})
-        .map_err(|_| Refusal::Offline)?
-    {
-        Outcome::Projects(projects) => Ok(projects),
-        Outcome::Refused(reason) => Err(reason),
-        _ => Err(Refusal::Invalid),
-    }
 }
 
 fn source<'a>(catalog: &'a [Project], id: ProjectId, root: &Path) -> Result<&'a Project, Refusal> {
@@ -209,25 +195,7 @@ impl Plan {
         }
         project::pin_directory(base, request.parent)?;
         project::pin_directory(&request.stage, identity)?;
-        // SAFETY: both names are single terminated components. Both sides of
-        // the no-replace rename use the same still-open directory descriptor.
-        let fd = self.parent.as_raw_fd();
-        if unsafe {
-            libc::renameat2(
-                fd,
-                self.stage.as_ptr(),
-                fd,
-                self.name.as_ptr(),
-                libc::RENAME_NOREPLACE,
-            )
-        } < 0
-        {
-            return Err(match io::Error::last_os_error().raw_os_error() {
-                Some(libc::EEXIST | libc::ENOTEMPTY) => Refusal::Conflict,
-                Some(libc::ENOSYS | libc::EINVAL) => Refusal::Unsupported,
-                _ => Refusal::StorageBlocked,
-            });
-        }
+        publish_directory(&self.parent, &self.stage, &self.parent, &self.name)?;
         // After publication an unconfirmed result must remain unknown.
         self.parent.sync_all().map_err(|_| Refusal::Unknown)?;
         project::pin_directory(&request.root, identity).map_err(|_| Refusal::Unknown)?;

@@ -129,6 +129,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix project-import FILE [--review ROW PIN [--locate DIRECTORY]] [--instance BOOT KEEPER]  (local .code-workspace folders only)\n\
   gentrix project-clone review PROJECT ABSOLUTE_DEST | project-clone apply|inspect REVIEW  (--instance BOOT KEEPER required; pass request JSON on stdin to apply or inspect)\n\
   gentrix project-clone receipts | project-clone verify OPERATION ABSOLUTE_DEST [--instance BOOT KEEPER]  (offline unless checking the catalog)\n\
+  gentrix project-init review PROJECT_ID BRANCH | project-init apply|inspect REVIEW  (--instance BOOT KEEPER required; pass request JSON on stdin to apply or inspect)\n\
+  gentrix project-init receipts | project-init verify OPERATION ABSOLUTE_ROOT  (offline; directory identity only)\n\
   gentrix files PROJECT_ID [--instance BOOT KEEPER]  (directory request on stdin; {} for root)\n\
   gentrix files-find PROJECT_ID [--instance BOOT KEEPER]  (query and hidden on stdin; file names only)\n\
   gentrix files-check PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; metadata only)\n\
@@ -702,6 +704,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     {
         match command.as_str() {
             "project-clone" => return checkout::clone::offline(rest),
+            "project-init" => return checkout::init::offline(rest),
             "scratch" => return folder_creation::Purpose::Scratch.offline(rest),
             "project-folder" => return folder_creation::Purpose::Project.offline(rest),
             _ => (),
@@ -800,6 +803,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "project-discover"
             | "project-import"
             | "project-clone"
+            | "project-init"
             | "project-repair"
             | "project-organize"
             | "project-visibility"
@@ -1191,6 +1195,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("project-review", [path]) => projects::review(&mut client, path)?,
         ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
         ("project-clone", args) if expected.is_some() => checkout::clone::run(&mut client, args)?,
+        ("project-init", args) if expected.is_some() => checkout::init::run(&mut client, args)?,
         ("project-discover", [path, options @ ..]) => {
             projects::discover::run(&mut client, path, options)?
         }

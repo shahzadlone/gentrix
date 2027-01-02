@@ -71,6 +71,11 @@ fn parse(text: &str) -> Result<Head, Refusal> {
     let name = line
         .strip_prefix("ref: refs/heads/")
         .ok_or(Refusal::Invalid)?;
+    validate(name)?;
+    Ok(Head::Branch(name.to_owned()))
+}
+
+pub(super) fn validate(name: &str) -> Result<(), Refusal> {
     if name.ends_with('.')
         || name.contains("..")
         || name.contains("@{")
@@ -82,7 +87,7 @@ fn parse(text: &str) -> Result<Head, Refusal> {
     {
         return Err(Refusal::Invalid);
     }
-    Ok(Head::Branch(name.to_owned()))
+    Ok(())
 }
 
 pub(crate) fn read(saved: &Project) -> Result<Head, Refusal> {

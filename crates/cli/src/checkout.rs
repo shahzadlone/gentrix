@@ -1,8 +1,10 @@
-//! Explicit, read-only Git evidence. Never discover a parent repository,
-//! contact a remote or treat a snapshot as a write grant.
+//! Read exact Git evidence. Never discover a parent repository, contact a
+//! remote or treat a snapshot as a write grant. Creating a clone or an empty
+//! repository requires an independent review and durable reservation.
 pub(super) mod branch;
 pub(super) mod clone;
 mod guard;
+pub(super) mod init;
 use super::*;
 pub(super) mod staged;
 pub(super) mod worktrees;
@@ -14,6 +16,45 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
 };
+
+fn catalog(client: &mut Client) -> Result<Vec<Project>, Refusal> {
+    match client
+        .request(Action::Projects {})
+        .map_err(|_| Refusal::Offline)?
+    {
+        Outcome::Projects(projects) => Ok(projects),
+        Outcome::Refused(reason) => Err(reason),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
+fn publish_directory(
+    source: &File,
+    stage: &std::ffi::CStr,
+    target: &File,
+    name: &std::ffi::CStr,
+) -> Result<(), Refusal> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: both NUL-terminated names are single components relative
+    // to the live, pinned directories. Never fall back to replacing a name.
+    if unsafe {
+        libc::renameat2(
+            source.as_raw_fd(),
+            stage.as_ptr(),
+            target.as_raw_fd(),
+            name.as_ptr(),
+            libc::RENAME_NOREPLACE,
+        )
+    } < 0
+    {
+        return Err(match io::Error::last_os_error().raw_os_error() {
+            Some(libc::EEXIST | libc::ENOTEMPTY) => Refusal::Conflict,
+            Some(libc::ENOSYS | libc::EINVAL) => Refusal::Unsupported,
+            _ => Refusal::StorageBlocked,
+        });
+    }
+    Ok(())
+}
 
 #[derive(Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
@@ -167,6 +208,29 @@ impl<'a> Git<'a> {
             .stdin(Stdio::null())
             .stdout(Stdio::piped())
             .stderr(Stdio::null());
+    }
+
+    // Only in a new, private staging directory. Both clone and project-init
+    // use an explicit object format, no templates and no inherited Git config.
+    fn initialize(&self, stage: &File, short: &str, format: &str) -> Result<(), Refusal> {
+        let mut command = Command::new("/usr/bin/git");
+        self.configure(&mut command);
+        command
+            .current_dir(project::descriptor(stage))
+            .args([
+                "init",
+                "--quiet",
+                "--template=",
+                &format!("--initial-branch={short}"),
+                &format!("--object-format={format}"),
+            ])
+            .stdout(Stdio::null());
+        guard::confine(&mut command, self.deadline)?;
+        let status = command.status().map_err(|_| Refusal::Unsupported)?;
+        if !status.success() {
+            return Err(Refusal::Denied);
+        }
+        Ok(())
     }
 
     fn bytes(&self, args: &[&str], limit: usize) -> Result<(i32, Vec<u8>), Refusal> {

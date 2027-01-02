@@ -128,6 +128,7 @@ pub(crate) fn show() -> io::Result<()> {
             READS,
             SNOOZES,
             CLONES,
+            PROJECT_INITS,
             PROJECT_FOLDERS,
             SCRATCH,
             ORGANIZATION,

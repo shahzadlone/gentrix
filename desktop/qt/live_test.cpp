@@ -37688,6 +37688,127 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("original-draft"));
     }
 
+    void initializeProject()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "original");
+        QTRY_VERIFY(origin->toPlainText().contains("original"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        projects->click();
+        auto *catalog = modal();
+        QVERIFY(catalog && catalog->objectName() == "projectsDialog");
+        auto *list = catalog->findChild<QTreeWidget *>("projectList");
+        auto *inspect = catalog->findChild<QPushButton *>("projectCheckout");
+        QTRY_COMPARE(list->topLevelItemCount(), 1);
+        auto *row = list->topLevelItem(0);
+        const auto root = panes[2], id = row->text(3);
+        QCOMPARE(row->text(1), root);
+        list->setCurrentItem(row);
+        for (int pass : {0, 1, 2}) {
+            QTRY_VERIFY(inspect->isEnabled());
+            QTest::keyClick(inspect, Qt::Key_Space);
+            auto *snapshot = modal();
+            QVERIFY(snapshot && snapshot->objectName() == "projectCheckoutDialog");
+            auto *initialize = snapshot->findChild<QPushButton *>("projectInit");
+            auto *state = snapshot->findChild<QLabel *>("checkoutState");
+            QTRY_VERIFY2(initialize->isVisible() && initialize->isEnabled(), qPrintable(state->text()));
+            QVERIFY(state->text().contains("Folder only"));
+            for (auto key : {"checkoutWorking", "checkoutStaged", "projectWorktrees"})
+                QVERIFY(!snapshot->findChild<QPushButton *>(key)->isVisible());
+            QTest::keyClick(initialize, Qt::Key_Space);
+            auto *layer = modal();
+            QVERIFY(layer && layer->objectName() == "projectInitDialog");
+            auto *branch = layer->findChild<QLineEdit *>("projectInitBranch");
+            auto *review = layer->findChild<QPushButton *>("projectInitReview");
+            auto *create = layer->findChild<QPushButton *>("projectInitCreate");
+            auto *check = layer->findChild<QPushButton *>("projectInitInspect");
+            auto *details = layer->findChild<QPlainTextEdit *>("projectInitDetails");
+            auto *status = layer->findChild<QLabel *>("projectInitStatus");
+            QTRY_VERIFY(branch->hasFocus());
+            QCOMPARE(branch->text(), "main");
+            QVERIFY(!create->isEnabled());
+            branch->clear();
+            QVERIFY(!review->isEnabled());
+            branch->setText("topic/new");
+            QTest::keyClick(branch, Qt::Key_Return);
+            QTRY_VERIFY2(create->isEnabled(), qPrintable(status->text()));
+            const auto preview = details->toPlainText();
+            QVERIFY(details->isReadOnly() && preview.contains(id) && preview.contains("topic/new") &&
+                    preview.contains(root + "/.git") && preview.contains(root + "/.gentrix-init-"));
+            QVERIFY(!QFile::exists(root + "/.git"));
+            if (!pass) {
+                QTest::keyClick(branch, Qt::Key_Return);
+                QVERIFY(create->isEnabled() && !holdClient(qApp, "project-init"));
+                QTest::mousePress(create, Qt::LeftButton);
+                branch->setText("other");
+                QVERIFY(!create->isEnabled() && !details->toPlainText().contains("topic/new"));
+                branch->setText("topic/new");
+                review->click();
+                QTRY_VERIFY(create->isEnabled());
+                QTest::mouseRelease(create, Qt::LeftButton);
+                QVERIFY(!holdClient(qApp, "project-init") && !QFile::exists(root + "/.git"));
+                QTest::keyClick(layer, Qt::Key_Escape);
+                QCOMPARE(modal(), snapshot);
+                QVERIFY(initialize->isEnabled());
+            } else if (pass == 1) {
+                QTest::keyPress(create, Qt::Key_Space);
+                list->setCurrentItem(nullptr);
+                list->setCurrentItem(row);
+                QTest::keyRelease(create, Qt::Key_Space);
+                QCOMPARE(modal(), snapshot);
+                QVERIFY(!initialize->isVisible() && !holdClient(qApp, "project-init") && !QFile::exists(root + "/.git"));
+            } else {
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(layer->grab().save(capture + ".project-init.png", "PNG"));
+                QTest::keyClick(create, Qt::Key_Space);
+                auto *write = holdClient(qApp, "project-init");
+                QVERIFY(write && write->arguments().value(1) == "apply");
+                write->closeReadChannel(QProcess::StandardOutput);
+                QVERIFY(!create->isEnabled() && branch->isReadOnly());
+                QTRY_VERIFY2(check->isEnabled() && status->text().contains("Repository created"), qPrintable(status->text()));
+                QVERIFY(!create->isVisible() && !review->isVisible());
+                check->click();
+                auto *read = holdClient(qApp, "project-init");
+                QVERIFY(read && read->arguments().value(1) == "inspect");
+                QTest::keyClick(layer, Qt::Key_Escape);
+                QCOMPARE(modal(), snapshot);
+                QVERIFY(!initialize->isVisible() && !snapshot->findChild<QPushButton *>("checkoutWorking")->isVisible());
+            }
+            QTest::keyClick(snapshot, Qt::Key_Escape);
+            QTRY_COMPARE(modal(), catalog);
+            catalog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(catalog));
+        }
+        inspect->click();
+        auto *snapshot = modal();
+        QVERIFY(snapshot && snapshot->objectName() == "projectCheckoutDialog");
+        auto *evidence = snapshot->findChild<QPlainTextEdit *>("checkoutEvidence");
+        QTRY_VERIFY(evidence->toPlainText().contains("Unborn branch"));
+        QVERIFY(evidence->toPlainText().contains("refs/heads/topic/new"));
+        QVERIFY(!snapshot->findChild<QPushButton *>("projectInit")->isVisible());
+        for (auto key : {"checkoutWorking", "checkoutStaged", "projectWorktrees"})
+            QVERIFY(snapshot->findChild<QPushButton *>(key)->isVisible());
+        QTest::keyClick(snapshot, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), catalog);
+        QCOMPARE(list->topLevelItemCount(), 1);
+        QCOMPARE(list->currentItem()->text(3), id);
+        QTest::keyClick(catalog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("original-draft"));
+    }
+
     void projectAccess()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -37727,6 +37848,9 @@ private slots:
                 QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
                 auto *checkout = QApplication::activeModalWidget();
                 QTRY_VERIFY(checkout->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+                auto *initialize = checkout->findChild<QPushButton *>("projectInit");
+                QCOMPARE(initialize->isVisible(), writable);
+                QCOMPARE(initialize->isEnabled(), writable);
                 for (auto id : {"checkoutWorking", "checkoutStaged", "projectWorktrees"})
                     QVERIFY(!checkout->findChild<QPushButton *>(id)->isVisible());
                 QTest::keyClick(checkout, Qt::Key_Escape);
@@ -44421,6 +44545,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
     if (test.panes.size() == 2 && test.panes.first() == "--project-folder")
         return QTest::qExec(&test, QStringList{app.applicationName(), "createProjectFolder"});
+    if (test.panes.size() == 3 && test.panes.first() == "--initialize-project")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "initializeProject"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-access")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAccess"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--projects")
