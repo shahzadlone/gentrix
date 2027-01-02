@@ -315,6 +315,29 @@ class Reminders(LocalDesk):
         self.assertEqual(json.loads(self.cli('address', opened['pane']))['space'], ticket['space'])
         self.assertEqual(self.status(opened['pane'])['grants']['writer']['generation'], '0')
 
+    def test_finish_scratch_preserves_the_same_origin_after_creation_history_is_gone(self):
+        source = self.scratch_source(self.root)
+        _, operation, path = source
+        space = self.layout['space']
+        plain = json.loads(self.cli('directory-review', space, '--cwd', path))
+        plan = json.loads(self.cli('directory-review', space, *source))
+        self.assertEqual(plan['scratch'], operation)
+        self.cli(*self.scope, '--cwd', path, '--review', plan['review'], failure='Review again')
+        self.cli(*self.scope, *source, '--review', plain['review'], failure='Review again')
+        ticket = interrupt_before_dispatch(self, *self.scope, *source, '--review', plan['review'])
+        self.assertTrue(ticket['needsDirectory'])
+        self.assertEqual(ticket['scratch'], operation)
+        self.assertNotIn(path.encode(), self.path.read_bytes())
+        (self.root / 'state/gentrix-desktop/scratch-folders').unlink()
+        op = ticket['operation']
+        self.cli('finish-review', op, '--cwd', self.root, failure='Stale')
+        original = json.loads(self.cli('finish-review', op, '--cwd', path))
+        self.assertEqual(original['scratch'], operation)
+        opened = json.loads(self.cli('finish', op, original['review'], '--cwd', path))['opened']
+        only, = json.loads(self.cli('search-folders', '--scratch'))['results']
+        self.assertEqual((only['operation'], only['starting'], only['target']), (operation, path, opened))
+        self.cli('finish', op, original['review'], '--cwd', path, failure='Conflict')
+
     def test_finish_directory_split_reenters_folder_and_keeps_placement(self):
         folder = self.root / 'private split folder'
         folder.mkdir()

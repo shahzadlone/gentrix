@@ -178,6 +178,8 @@ if select.select([gate], [], [], 20)[0]:
         self.assertTrue(methods['pane.arrange_history']['blocked'])
         self.assertTrue(methods['pane.arrange_group']['blocked'])
         self.assertTrue(methods['shell.directory']['blocked'])
+        self.assertTrue(methods['shell.scratch']['blocked'])
+        self.assertFalse(methods['run.scratch']['blocked'])
         self.assertTrue(methods['shell.first_slot']['blocked'])
         self.assertTrue(methods['layout.interrupted']['blocked'])
         self.assertTrue(methods['shell.split_directory']['blocked'])
@@ -1622,6 +1624,24 @@ assert os.read(0, 1) == b'q'
         self.cli('inspect', operation, failure='Missing')
         self.assertEqual(rpc(allocation=dict(request=request, check=False)), {'refused': 'launch_failed'})
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], live)
+
+    def test_scratch_launch_cannot_shed_directory_or_manual_open_authority(self):
+        layout = json.loads(self.cli('tabs'))['layout']
+        launch = dict(operation=OP, instance=layout['instance'], program='/bin/sh', args=[],
+                      cwd=str(self.root), size=dict(cols=80, rows=24))
+        request = dict(launch=launch, origin='manual', space=layout['space'], layout=layout['revision'],
+                       directory=dict(device='1', inode='2', createdSecs='3', createdNanos=0), scratch='4' * 32)
+        methods = ['space.open', 'operation.finish', 'shell.directory', 'shell.scratch']
+        for missing in methods:
+            rpc = self.connect([m for m in methods if m != missing])
+            with self.assertRaises(EOFError):
+                rpc(allocation=dict(request=request, check=False))
+        rpc = self.connect(methods + ['space.initialize'])
+        for invalid in [dict(request, origin='initial'), dict(request, directory=None)]:
+            self.assertEqual(rpc(allocation=dict(request=invalid, check=False)), {'refused': 'invalid'})
+        self.assertEqual(rpc(allocation=dict(request=request, check=True)), {'refused': 'stale'})
+        self.cli('inspect', OP, failure='Missing')
+        self.assertEqual(self.cli('list'), '[]')
 
     def test_managed_directory_cannot_drop_placement_or_budget_authority(self):
         desk = json.loads(self.cli('tabs'))['layout']

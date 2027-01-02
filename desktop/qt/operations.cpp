@@ -619,6 +619,8 @@ private:
                 authority += "Project: " + ticket["project"].toString() + "\n";
             if (ticket["budget"].isObject())
                 authority += managedBudgetText(ticket["budget"].toObject()) + '\n';
+            if (ticket["scratch"].isString())
+                authority += "Scratch folder operation: " + ticket["scratch"].toString() + " · Files remain on disk.\n";
             if (ticket["needsDirectory"].toBool())
                 authority += "Starting folder not saved. An unreserved launch requires the original folder.\n";
         }
@@ -702,7 +704,7 @@ private:
             if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
                 || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
                 || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
-                || plan["budget"] != ticket["budget"] || hostShellMode(plan).isEmpty()
+                || plan["budget"] != ticket["budget"] || plan["scratch"] != ticket["scratch"] || hostShellMode(plan).isEmpty()
                 || !plan["args"].isArray() || !plan["args"].toArray().isEmpty() || !plan["cwd"].toString().startsWith('/')
                 || plan["recoveryTask"] != ticket["recoveryTask"] || plan["review"].toString().size() != 64) {
                 details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "

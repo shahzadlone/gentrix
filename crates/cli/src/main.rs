@@ -171,8 +171,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address --explain label:TEXT|task:PREFIX|pane:PREFIX|run:PREFIX|tab:PREFIX|space:PREFIX|project:PREFIX [--instance BOOT KEEPER]  (task candidates only)\n\
   gentrix address --explain --stdin [--instance BOOT KEEPER]  (same selector on stdin, no trailing newline)\n\
   gentrix jobs PANE [--resources | --foreground] [--target JSON]\n\
-  gentrix jobs task:ID --folders --target JSON\n\
-  gentrix search-folders [--stdin] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]  (private paths; --stdin filters by literal case-sensitive substring)\n\
+  gentrix jobs task:ID --folders|--scratch --target JSON\n\
+  gentrix search-folders [--scratch] [--stdin] [--space ID] [--tab ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]  (private paths; --stdin filters by literal case-sensitive substring)\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
@@ -1413,11 +1413,18 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         }
         ("processes", args) => search::processes(&mut client, args)?,
         ("evidence", [task, args @ ..]) => search::evidence(&mut client, task, args)?,
-        ("jobs", [id, mode, flag, pin]) if mode == "--folders" && flag == "--target" => {
+        ("jobs", [id, mode, flag, pin])
+            if matches!(mode.as_str(), "--folders" | "--scratch") && flag == "--target" =>
+        {
             let Selector::Task(task) = selector(id, false)? else {
                 return Err(invalid());
             };
-            folder::inspect(&mut client, task, serde_json::from_str(pin)?)?;
+            let target = serde_json::from_str(pin)?;
+            if mode == "--scratch" {
+                scratch::inspect(&mut client, task, target)?;
+            } else {
+                folder::inspect(&mut client, task, target)?;
+            }
         }
         ("task-references", [id, flag, pin]) if flag == "--target" => {
             let Selector::Task(task) = selector(id, false)? else {

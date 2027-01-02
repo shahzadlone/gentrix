@@ -544,6 +544,7 @@ fn method(action: &Action) -> &'static str {
         Action::TaskReferences { .. } => "task.references",
         Action::Destinations {} => "task.search",
         Action::StartingFolder { .. } => "run.folders",
+        Action::ScratchFolder { .. } => "run.scratch",
         Action::Processes { .. } => "run.processes",
         Action::Resources { .. } => "run.resources",
         Action::Memory { .. } => "run.memory",
@@ -808,6 +809,8 @@ impl Channel {
                     _ => "space.open",
                 };
                 self.methods.iter().any(|method| method == needs)
+                    && (request.scratch.is_none()
+                        || self.methods.iter().any(|m| m == "shell.scratch"))
                     && (request.budget.is_none()
                         || self.methods.iter().any(|m| m == "shell.managed")
                             && self.methods.iter().any(|m| m == "run.managed")
@@ -1280,6 +1283,7 @@ impl Peer {
                         | "operation.finish"
                         | "shell.first_slot"
                         | "shell.directory"
+                        | "shell.scratch"
                         | "shell.split_directory"
                         | "shell.managed"
                         | "shell.managed_project"
@@ -1306,6 +1310,7 @@ impl Peer {
                         | "viewport.images"
                         | "viewport.image_notice"
                         | "run.folders"
+                        | "run.scratch"
                         | "run.resources"
                         | "run.memory"
                         | "run.pressure"

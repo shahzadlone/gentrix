@@ -4382,6 +4382,24 @@ os.read(0, 1)
         self.assertIsNone(self.status(remote)['grants']['writer']['owner'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_scratch_search_suppresses_plain_twins_and_returns_without_a_private_query(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Group')
+        source = self.scratch_source(self.root)
+        _, op, path = source
+        plain = self.cli('open', '--space', space, '--cwd', path, '--', '/bin/cat')
+        target = self.scratch_task(space, source)
+        address = json.loads(self.cli('address', target))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        before = [self.status(p)['grants'] for p in (plain, target)]
+        sp.run([self.bin / 'gentrix-qt-test', '--scratch-search', origin, target, op, address['task']],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual([self.status(p)['grants'] for p in (plain, target)], before)
+        self.assertIn('echo kept', self.cli('capture', origin))
+        self.assertEqual(list(Path(path).iterdir()), [])
+
     def test_folder_search_samples_real_paths_and_jumps_without_taking_input(self):
         origin = self.cli('open', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

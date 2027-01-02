@@ -113,6 +113,7 @@ pub struct Job {
     pub purpose: Option<String>,
     // Private job metadata, never part of Status, layout or the event feed.
     pub starting: String,
+    pub scratch: Option<(OperationId, DirectoryIdentity)>,
     pub parked: RwLock<bool>,
     pid: u32,
     pidfd: Weak<File>,
@@ -204,6 +205,7 @@ impl Job {
                 task,
                 purpose,
                 starting,
+                scratch: None,
                 pid,
                 pidfd,
                 parked: RwLock::new(false),

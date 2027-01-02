@@ -32052,6 +32052,56 @@ private slots:
                    !matches() && !preview->toPlainText().contains(QDir::currentPath()) && !holdClient(qApp, "search-folders");
         };
         show();
+        if (panes[0] == "--scratch-search") {
+            kind->setCurrentText("Scratch");
+            space->setCurrentText("Group");
+            query->setText(panes[3]);
+            QVERIFY(!matches() && scan->text() == "Read scratch" && !holdClient(qApp, "search-folders"));
+            scan->click();
+            auto *client = holdClient(qApp, "search-folders");
+            QVERIFY(client && client->arguments().contains("--scratch") && !client->arguments().contains(panes[3]));
+            QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains("Scratch · " + panes[3]));
+            QCOMPARE(matches(), 1);
+            QVERIFY(coverage->text().contains("2/2 · 1 scratch"));
+            QVERIFY(preview->toPlainText().contains("Starting folder: ") && !preview->toPlainText().contains("Original process"));
+            QVERIFY(rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains("Scratch · " + QSysInfo::machineHostName()));
+            query->setText("scratch-");
+            QVERIFY(!matches() && !jump->isEnabled());
+            for (const auto &term : QStringList{"Scratch-", panes[4], QSysInfo::machineHostName()}) {
+                query->setText(term);
+                QVERIFY(matches() == 1 && jump->isEnabled() && preview->toPlainText().contains(panes[2]));
+            }
+            query->setFocus();
+            query->setText(panes[3]);
+            QTest::keyPress(query, Qt::Key_Return);
+            QTest::keyClick(query, Qt::Key_F5);
+            QTRY_VERIFY(kind->isEnabled() && !matches() && !preview->toPlainText().contains(panes[3]));
+            scan->click();
+            QTRY_VERIFY(jump->isEnabled());
+            QTest::keyRelease(query, Qt::Key_Return);
+            QVERIFY(dialog->isVisible());
+            kind->setCurrentText("Folders");
+            QVERIFY(unread() && query->text().isEmpty());
+            kind->setCurrentText("Scratch");
+            query->setText("Scratch-");
+            scan->click();
+            QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[4]));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".scratch-search.png", "PNG"));
+            QTest::keyClick(query, Qt::Key_Return);
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+            auto *view = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+            QTRY_VERIFY(view->hasFocus() && !view->testAttribute(Qt::WA_InputMethodEnabled));
+            show();
+            QCOMPARE(kind->currentText(), "Scratch");
+            QCOMPARE(space->currentText(), "Group");
+            QVERIFY(query->text().isEmpty() && !matches() && !jump->isEnabled() && scan->text() == "Read scratch");
+            QVERIFY(!preview->toPlainText().contains(panes[3]));
+            QCOMPARE(QApplication::clipboard()->text(), "keep clipboard");
+            return;
+        }
         kind->setCurrentText("Folders");
         query->setText("Shared start");
         QVERIFY(scan->isVisible() && unread());
@@ -43827,7 +43877,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
-    if (test.panes.size() == 5 && test.panes.first() == "--folder-search")
+    if (test.panes.size() == 5 && (test.panes.first() == "--folder-search" || test.panes.first() == "--scratch-search"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "folderSearch"});
     if (test.panes.size() == 7 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});

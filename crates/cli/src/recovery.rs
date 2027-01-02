@@ -482,6 +482,7 @@ fn prepare(
         placement: None,
         project,
         directory,
+        scratch: None,
         budget,
     };
     if request.validate().is_err()

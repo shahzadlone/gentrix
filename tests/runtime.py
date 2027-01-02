@@ -82,6 +82,20 @@ class LocalDesk(unittest.TestCase):
     def status(self, pane):
         return next(s for s in json.loads(self.cli('list')) if s['target']['pane'] == pane)
 
+    def scratch_source(self, parent):
+        instance = json.loads(self.cli('tabs'))['layout']['instance']
+        guard = ['--instance', instance['boot'], instance['keeper']]
+        offer = json.loads(self.cli('scratch', 'review', parent, *guard))
+        result = json.loads(self.cli('scratch', 'apply', offer['review'], *guard, data=json.dumps(offer['request']).encode()))
+        self.assertEqual(result['state'], 'published')
+        return ('--scratch', result['operation'], result['root'])
+
+    def scratch_task(self, space, source):
+        preview = json.loads(self.cli('directory-review', space, *source))
+        owner = preview['instance']
+        return json.loads(self.cli('allocate', owner['boot'], owner['keeper'], space, preview['layout'],
+                                   *source, '--review', preview['review']))['target']['pane']
+
     def attach(self, pane, *flags, cleanup=None):
         return self.terminal('attach', pane, *flags, cleanup=cleanup)
 

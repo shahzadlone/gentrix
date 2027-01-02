@@ -52,7 +52,8 @@ struct WindowNames {
 };
 
 struct SearchFilter {
-    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches, Viewers, Folders };
+    enum Kind { All, Tasks, Empty, Processes, Tabs, SpaceOrBlocked, Recent, Branches, Viewers, Folders, Scratch };
+    static bool privateFolders(int type) { return type == Folders || type == Scratch; }
     struct QueryRange {
         int anchor, caret;
         static QueryRange capture(const QLineEdit *query);

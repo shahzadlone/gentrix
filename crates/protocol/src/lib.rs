@@ -460,6 +460,9 @@ pub struct Allocation {
     /// An explicit desktop folder is not an adoption or a project binding.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub directory: Option<DirectoryIdentity>,
+    /// Explicit launch origin, never inferred from a name or the process cwd.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scratch: Option<OperationId>,
     /// An explicitly reviewed managed shell. Omit on ordinary allocations
     /// to preserve their wire identity and existing operation digests.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -476,6 +479,13 @@ impl Allocation {
                 return Err(Refusal::Invalid);
             }
             budget.validate()?;
+        }
+        if self.scratch.is_some()
+            && (self.directory.is_none()
+                || self.origin != ShellOrigin::Manual
+                || self.placement.is_some())
+        {
+            return Err(Refusal::Invalid);
         }
         if !self.launch.args.is_empty()
             || self.launch.purpose.is_some()
@@ -722,6 +732,10 @@ pub enum Action {
         operation: OperationId,
     },
     StartingFolder {
+        task: TaskId,
+        target: Target,
+    },
+    ScratchFolder {
         task: TaskId,
         target: Target,
     },
@@ -1114,6 +1128,11 @@ pub enum Outcome {
         task: TaskId,
         target: Target,
         starting: String,
+    },
+    ScratchFolder {
+        task: TaskId,
+        target: Target,
+        folder: Option<Box<ScratchFolder>>,
     },
     Processes(Box<ProcessTree>),
     Memory(Box<MemorySample>),

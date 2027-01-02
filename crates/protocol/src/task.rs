@@ -27,6 +27,15 @@ pub struct RecoveryFolder {
 
 pub type FolderLink = TaskLink<RecoveryFolder>;
 
+/// Private launch evidence for this exact run, not current filesystem state.
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ScratchFolder {
+    pub operation: OperationId,
+    pub starting: String,
+    pub directory: DirectoryIdentity,
+}
+
 #[derive(Debug, Serialize, Deserialize, Clone, Copy, PartialEq, Eq)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct Binding {

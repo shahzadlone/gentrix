@@ -105,13 +105,14 @@ impl Keeper {
             Action::Allocation { request, .. } => request.budget,
             _ => None,
         };
-        let (allocation, directory) = if let Action::Allocation { request, .. } = &action {
+        let (allocation, directory, scratch) = if let Action::Allocation { request, .. } = &action {
             (
                 Some((request.layout, request.origin, request.space)),
                 request.directory,
+                request.scratch.zip(request.directory),
             )
         } else {
-            (None, None)
+            (None, None, None)
         };
         let (mut launch, placement, destination, project) = match action {
             Action::Allocation { request, .. } => {
@@ -207,6 +208,7 @@ impl Keeper {
             // The descriptor is only an exec mechanism, not the user's path.
             if let Some(path) = starting {
                 job.starting = path;
+                job.scratch = scratch;
             }
             Ok((job, start))
         })();
@@ -556,12 +558,26 @@ impl Keeper {
                     .map(Box::new)
                     .map(Outcome::Memory);
             }
-            Action::StartingFolder { task, target } => {
+            Action::StartingFolder { task, target } | Action::ScratchFolder { task, target } => {
                 // Temporary PTYs have no desk task and use private descriptors.
                 let state = self.state.lock().unwrap();
                 let job = state.jobs.get(&target.pane).ok_or(Refusal::Missing)?;
                 if job.target != target || job.task != task {
                     return Err(Refusal::Stale);
+                }
+                if matches!(action, Action::ScratchFolder { .. }) {
+                    let folder = job.scratch.map(|(operation, directory)| {
+                        Box::new(ScratchFolder {
+                            operation,
+                            directory,
+                            starting: job.starting.clone(),
+                        })
+                    });
+                    return Ok(Outcome::ScratchFolder {
+                        task,
+                        target,
+                        folder,
+                    });
                 }
                 return Ok(Outcome::StartingFolder {
                     task,

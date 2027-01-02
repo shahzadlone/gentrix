@@ -150,7 +150,7 @@ pub(super) fn reviewed_create(
         let action = if remember {
             reminders::remember(client, Allocation {
                 launch, origin: ShellOrigin::SpaceStartup, space, layout: created.revision,
-                placement: None, project: None, directory: None, budget: None,
+                placement: None, project: None, directory: None, scratch: None, budget: None,
             }, Some(probe)).map_err(|reason| io::Error::other(format!(
                 "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
             )))?

@@ -119,6 +119,50 @@ cd ..; echo shell-ready; read finish
         self.assertEqual(rpc(starting_folder=query), {'starting_folder': expected})
         self.assertEqual(self.status(pane)['grants'], before['grants'])
 
+    def test_scratch_collection_uses_exact_launch_not_cwd_folder_name_or_receipt_history(self):
+        from events import Events
+        space = self.cli('space-new', 'Experiment')
+        source = self.scratch_source(self.root)
+        _, operation, root = source
+        ordinary = self.cli('open', '--space', space, '--cwd', root, '--', '/bin/cat')
+        task = self.scratch_task(space, source)
+        here, other = [json.loads(self.cli('address', p)) for p in (task, ordinary)]
+        pin = dict(task=here['task'], target=here['target'])
+        direct = ('jobs', 'task:' + pin['task'], '--scratch', '--target', json.dumps(pin['target']))
+        with self.assertRaises(EOFError):
+            Events.connect(self, ['run.folders'])(scratch_folder=pin)
+        rpc = Events.connect(self, ['run.scratch'])
+        self.assertEqual(rpc(scratch_folder=dict(pin, task=other['task'])), {'refused': 'stale'})
+        self.assertEqual(rpc(scratch_folder=dict(pin, target=dict(pin['target'], occupant='2'))), {'refused': 'stale'})
+        sample = json.loads(self.cli(*direct))
+        self.assertEqual(sample, rpc(scratch_folder=pin)['scratch_folder'])
+        self.assertEqual(sample['folder']['operation'], operation)
+        self.assertEqual(sample['folder']['starting'], root)
+        with self.assertRaises(EOFError):
+            rpc(starting_folder=pin)
+        self.assertIsNone(json.loads(self.cli('jobs', 'task:' + other['task'], '--scratch', '--target', json.dumps(other['target'])))['folder'])
+        self.cli('send', task, data=b'cd ..; echo MOVED-THERE\n')
+        self.cli('wait-output', task, '3', '--screen', 'MOVED-THERE')
+        (self.root / 'state/gentrix-desktop/scratch-folders').unlink()
+        os.rename(root, self.root / 'moved')
+        os.mkdir(root)
+        self.assertEqual(json.loads(self.cli(*direct)), sample)
+        self.assertNotIn(operation, self.cli('tabs'))
+        self.assertNotIn(root, self.cli('list'))
+        self.assertNotIn(operation, self.cli('search'))
+        scan = ['search-folders', '--scratch', '--stdin', '--space', space]
+        book = json.loads(self.cli(*scan, data=b'Scratch-'))
+        self.assertEqual((book['eligible'], book['scanned'], book['limited']), (2, 2, False))
+        self.assertEqual(book['host'], os.uname().nodename.lower())
+        self.assertEqual(book['results'], [dict(pin, space=space, tab=here['tab'], starting=root, operation=operation, parked=False, ended=False)])
+        self.assertEqual(json.loads(self.cli(*scan, data=b'scratch-'))['results'], [])
+        self.assertEqual(json.loads(self.cli(*scan, '--tab', other['tab'], data=b'Scratch-'))['results'], [])
+        self.cli('park', here['tab'], here['tabRevision'], 'unlimited')
+        self.assertEqual(json.loads(self.cli(*scan, '--layout', book['revision'], data=b'Scratch-', failure='Stale')), {'refused': 'stale'})
+        self.assertEqual(json.loads(self.cli(*scan, '--state', 'open', data=b'Scratch-'))['results'], [])
+        held, = json.loads(self.cli(*scan, '--state', 'parked', data=b'Scratch-'))['results']
+        self.assertEqual(held, dict(book['results'][0], parked=True))
+
     def test_folder_search_scopes_before_literal_matching_and_keeps_all_task_hits(self):
         space = self.cli('space-new', 'Lab')
         shared = self.root / 'Shared folder'

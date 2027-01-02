@@ -260,7 +260,8 @@ private:
             const bool tool = foreground->isChecked();
             const bool current = inherit->isChecked() || tool;
             const auto job = leader["foreground"].toObject();
-            if (!current && !preferred->isChecked() && !scratchOperation.isEmpty() && data["cwd"] != path->text()) {
+            const bool scratch = !current && !preferred->isChecked() && !scratchOperation.isEmpty();
+            if (scratch ? data["cwd"] != path->text() || data["scratch"] != scratchOperation : data.contains("scratch")) {
                 details->setPlainText("Cannot verify the original scratch folder. Check the receipt and path. Nothing started.");
                 return;
             }
@@ -290,6 +291,7 @@ private:
             if (limits->limited()) text = managedBudgetText(data["budget"].toObject()) + '\n';
             text += "Folder: " + quotedLiteral(data["cwd"]) + "\nShell: " + quotedLiteral(data["program"]) + " · " + mode +
                 "\nSpace: " + quotedLiteral(data["spaceName"]) + " · " + space;
+            if (scratch) text += "\nScratch · " + scratchOperation + " · Files stay on disk after closing";
             if (current) {
                 text += (tool ? "\nUsing foreground group leader · PID " : "\nUsing original process · PID ") +
                         QString::number((tool ? job : leader)["pid"].toInteger());

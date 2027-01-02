@@ -298,6 +298,12 @@ const TASK: &[Route] = &[
         "Current owners, input modes and paste state. No screen text or permission to type.",
     ),
     Route(
+        "run.scratch",
+        "jobs",
+        "--scratch",
+        "Private scratch launch evidence only. No process lookup, filesystem check or permission to use the folder.",
+    ),
+    Route(
         "run.folders",
         "jobs",
         "--folders",

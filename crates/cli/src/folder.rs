@@ -254,6 +254,7 @@ pub(super) struct Folder {
     pub placement: Option<Placement>,
     pub budget: Option<MemoryBudget>,
     project: Option<ProjectId>,
+    scratch: Option<OperationId>,
     leader: Option<Leader>,
     preference: Option<String>,
 }
@@ -281,6 +282,7 @@ impl Folder {
             placement: None,
             budget: None,
             project: None,
+            scratch: None,
             leader: None,
             preference: None,
         })
@@ -324,6 +326,7 @@ impl Folder {
                 placement,
                 budget,
                 project: Some(id),
+                scratch: None,
                 leader: None,
                 preference: None,
             });
@@ -357,6 +360,9 @@ impl Folder {
             ));
         }
         let mut directory = Self::from_source(client, layout, space, folder)?;
+        if directory.scratch.is_some() {
+            return Err(invalid());
+        }
         if directory
             .leader
             .as_ref()
@@ -384,8 +390,15 @@ impl Folder {
                 return Self::resolve(client, path);
             }
             [flag, operation, path] if flag == "--scratch" => {
+                if !client.supports("shell.scratch") {
+                    return Err(io::Error::other(
+                        "Unsupported scratch origin. No shell requested.",
+                    ));
+                }
+                let operation = operation.parse().map_err(io::Error::other)?;
                 let identity = scratch::identity(operation, path)?;
-                let folder = Self::resolve(client, path)?;
+                let mut folder = Self::resolve(client, path)?;
+                folder.scratch = Some(operation);
                 if folder.root != *path || folder.identity != identity {
                     return Err(io::Error::other("Scratch folder changed. Nothing started."));
                 }
@@ -456,6 +469,7 @@ impl Folder {
             origin: ShellOrigin::Manual,
             placement: self.placement,
             directory: self.project.is_none().then_some(self.identity),
+            scratch: self.scratch,
             project: self.project.map(|id| Project {
                 id,
                 root: self.root,
@@ -493,6 +507,9 @@ impl Folder {
         );
         let mut hash = Sha256::new();
         serde_json::to_writer(&mut hash, &intent)?;
+        if let Some(operation) = self.scratch {
+            serde_json::to_writer(&mut hash, &("shell.scratch", operation))?;
+        }
         if let Some(revision) = &self.preference {
             serde_json::to_writer(&mut hash, &("starting-folder", revision))?;
         }
@@ -640,6 +657,9 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
         "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
         "cwd":directory.root, "program":program, "shell":probe.info(), "leader":directory.leader, "review":review,
     });
+    if let Some(operation) = directory.scratch {
+        preview["scratch"] = json!(operation);
+    }
     if let Some(revision) = &directory.preference {
         preview["preference"] = json!(revision);
     }

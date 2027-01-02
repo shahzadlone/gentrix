@@ -191,8 +191,7 @@ fn verify(
     Ok((receipt, witness.directory))
 }
 
-pub(super) fn identity(operation: &str, root: &str) -> io::Result<DirectoryIdentity> {
-    let operation = operation.parse().map_err(io::Error::other)?;
+pub(super) fn identity(operation: OperationId, root: &str) -> io::Result<DirectoryIdentity> {
     verify(operation, root)
         .and_then(|(status, directory)| {
             if status == "published" {
@@ -206,6 +205,38 @@ pub(super) fn identity(operation: &str, root: &str) -> io::Result<DirectoryIdent
                 "Scratch folder unavailable ({reason:?}). Nothing started."
             ))
         })
+}
+
+pub(super) fn origin(
+    client: &mut Client,
+    task: TaskId,
+    target: Target,
+) -> Result<Option<Box<ScratchFolder>>, Refusal> {
+    if target.instance != client.instance() {
+        return Err(Refusal::Stale);
+    }
+    if !client.supports("run.scratch") {
+        return Err(Refusal::Unsupported);
+    }
+    match client
+        .request(Action::ScratchFolder { task, target })
+        .map_err(|_| Refusal::Offline)?
+    {
+        Outcome::ScratchFolder {
+            task: found,
+            target: original,
+            folder,
+        } if task == found && target == original => Ok(folder),
+        Outcome::Refused(reason) => Err(reason),
+        _ => Err(Refusal::Invalid),
+    }
+}
+
+pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::Result<()> {
+    output(
+        origin(client, task, target)
+            .map(|folder| json!({"task":task,"target":target,"folder":folder})),
+    )
 }
 
 fn execute(client: &mut Client, args: &[String]) -> Result<Value, Refusal> {

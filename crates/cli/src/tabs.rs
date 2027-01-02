@@ -222,6 +222,7 @@ fn initialize(
             placement: None,
             project: None,
             directory: directory.map(|d| d.identity),
+            scratch: None,
             budget: None,
         };
         if remember {

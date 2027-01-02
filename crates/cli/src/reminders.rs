@@ -88,6 +88,7 @@ const DIRECTORY: &str = "directory:";
 // mistake an interrupted-layout review for an ordinary manual allocation.
 const RECOVERY: &str = "recovery:";
 const MANUAL: &str = "manual:";
+const SCRATCH: &str = "scratch:";
 // Keep the v1 book readable by older clients. Their untagged fingerprint
 // check cannot complete a managed request as a plain shell.
 const MANAGED: &str = "managed:";
@@ -111,6 +112,14 @@ impl Proof {
             return Err(io::Error::other("Damaged managed launch reminder"));
         };
         Ok((Some(gentrix_local::scope::budget(high, max, swap)?), digest))
+    }
+
+    fn scratch(scope: &str) -> io::Result<(Option<OperationId>, &str)> {
+        let Some(suffix) = scope.strip_prefix(SCRATCH) else {
+            return Ok((None, scope));
+        };
+        let (id, digest) = suffix.split_once(':').ok_or_else(invalid)?;
+        Ok((Some(id.parse().map_err(io::Error::other)?), digest))
     }
 
     fn recovery(scope: &str) -> Option<(TaskId, &str)> {
@@ -189,6 +198,9 @@ pub(super) fn local(args: &[String]) -> io::Result<()> {
                         }
                         if proof.fingerprint.starts_with(DIRECTORY) {
                             entry["needsDirectory"] = true.into();
+                        }
+                        if let (Some(id), _) = Proof::scratch(scope)? {
+                            entry["scratch"] = serde_json::json!(id);
                         }
                         if let Some((task, _)) = Proof::recovery(scope) {
                             entry["recoveryTask"] = serde_json::json!(task);
@@ -281,6 +293,9 @@ fn remember_as(client: &Client, request: Allocation, approval: Approval<'_>) -> 
                 digest
             }
         };
+        if let Some(id) = request.scratch {
+            fingerprint = format!("{SCRATCH}{id}:{fingerprint}");
+        }
         if let Some(budget) = request.budget {
             fingerprint = format!(
                 "{MANAGED}{}:{}:{}:{fingerprint}",
@@ -403,6 +418,12 @@ pub(super) fn finish(
         }
         (request, digest, probe)
     } else {
+        let (scratch, scope) = Proof::scratch(scope)?;
+        if scratch.is_some() && !client.supports("shell.scratch") {
+            return Err(io::Error::other(
+                "Unsupported scratch origin. Nothing sent.",
+            ));
+        }
         let expected = scope.strip_prefix(MANUAL);
         // Untagged project/directory reminders on an interrupted desk may
         // predate source binding. They cannot prove which review was used.
@@ -442,6 +463,7 @@ pub(super) fn finish(
             placement: ticket.placement,
             project,
             directory: folder.map(|f| f.identity),
+            scratch,
             budget,
         });
         let token = expected.unwrap_or(scope);
@@ -468,6 +490,9 @@ pub(super) fn finish(
         }
         if let Some(budget) = request.budget {
             report["budget"] = serde_json::json!(budget);
+        }
+        if let Some(id) = request.scratch {
+            report["scratch"] = serde_json::json!(id);
         }
         return print_private(&report);
     }
@@ -638,6 +663,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             project: binding,
             budget: None,
             directory: None,
+            scratch: None,
         },
         Approval::Host(None),
         progress,
