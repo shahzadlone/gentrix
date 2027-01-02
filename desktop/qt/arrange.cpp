@@ -15,6 +15,7 @@
 #include <QGridLayout>
 #include <QKeyEvent>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMouseEvent>
 #include <QPainter>
 #include <QPushButton>
@@ -30,6 +31,7 @@ public:
     using QDialog::QDialog;
     ButtonActivation activation{this};
     quint64 intent = 0;
+    bool shareEdited = false;
 
     void changed()
     {
@@ -454,7 +456,7 @@ QString splitSide(const QString &action)
 QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      bool hostAllowed, const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
                      const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
-                     const QString &selected, const KeyTable &keys)
+                     const QString &selected, const KeyTable &keys, bool autoBalance)
 {
     const auto pane = target.pane();
     auto *dialog = new SplitDialog(parent->window());
@@ -476,6 +478,9 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     auto *heading = label("Split · Local · " + QSysInfo::machineHostName() + " / " + space);
     heading->setStyleSheet("font-size: 17px; font-weight: 600");
     label("Tab " + target.tab + " · Revision " + target.revision + "\nPane " + pane)->setObjectName("splitTarget");
+    if (autoBalance)
+        label("Auto-balance on · Untouched rows or columns adjust here. Editing the share keeps this pair’s ratio.")
+            ->setObjectName("splitBalance");
     auto *options = new QHBoxLayout;
     box->addLayout(options);
     const auto fitKey = keys.shortcut("split.best");
@@ -585,7 +590,12 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
         if (dialog->isVisible()) dialog->adjustSize();
     };
     QObject::connect(group, &QButtonGroup::buttonToggled, dialog, describe);
-    QObject::connect(share, &QSpinBox::valueChanged, dialog, &SplitDialog::changed);
+    const auto edited = [dialog] {
+        dialog->shareEdited = true;
+        dialog->changed();
+    };
+    QObject::connect(share, &QSpinBox::valueChanged, dialog, edited);
+    QObject::connect(share->findChild<QLineEdit *>(), &QLineEdit::textEdited, dialog, edited);
     dialog->activation.bind(content,
                      [dialog, parent, space, pane, project, group, share, content, existing, describe, hostAllowed, keys = keys.listKeys("palette")] {
         const auto side = group->checkedButton()->objectName();
@@ -619,7 +629,7 @@ QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target
     dialog->activation.bind(open, [dialog, group, share, content, pane, best, commit = std::move(commit)] {
         const auto side = group->checkedButton()->objectName();
         const bool window = side == "window";
-        const SplitPlan plan{pane, window ? best : side, share->value(), window};
+        const SplitPlan plan{pane, window ? best : side, share->value(), window, dialog->shareEdited};
         if (!content->source.tab.isEmpty()) {
             commit(plan, content->source, false);
         } else {

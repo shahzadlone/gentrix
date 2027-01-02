@@ -534,6 +534,18 @@ public:
         });
         sharePair = visibility("shareDivider", "Set divider share…", Qt::SHIFT | Qt::Key_R, [this] { reviewSizes(DividerMode::Share); });
         balance = visibility("balanceSplits", "Balance visible splits…", Qt::Key_B, [this] { reviewSizes(DividerMode::Balance); });
+        auto *automatic = visibility("autoBalance", "Auto-balance untouched splits in this window", Qt::SHIFT | Qt::Key_B,
+                                     [this, tab](bool checked) {
+            if (tab != button || fence.composing || rebuilding || QApplication::activeModalWidget() || !tab->canEditInPlace()) {
+                static_cast<QAction *>(sender())->setChecked(autoBalance);
+                return;
+            }
+            autoBalance = checked;
+            updateTitle();
+        });
+        automatic->setCheckable(true);
+        automatic->setChecked(autoBalance);
+        automatic->setToolTip("Adjust untouched rows and columns on the next split or removal in this tab. No change now.");
         emphasize = visibility("emphasizePane", "Emphasize active pane…", Qt::Key_E, [this] { reviewSizes(DividerMode::Emphasize); });
         undoSizes = visibility("undoSizes", "Undo divider sizes", Qt::CTRL | Qt::Key_Z, [this] {
             if (fence.composing || rebuilding || undoCut.sizes.isEmpty())
@@ -545,6 +557,7 @@ public:
                 editDividers("pane.undoSizes", restore.fits, [&] {
                     for (const auto &entry : restore.sizes) {
                         entry.split->restoreState(entry.state);
+                        if (!entry.manual) manualShares.remove(entry.split->property("fork").toString());
                         if (!entry.docked.isEmpty()) savedSizes[entry.split] = entry.docked;
                     }
                 });
@@ -593,7 +606,9 @@ public:
                         if (dividerFixed(split) || split->sizes() == entry.sizes) continue;
                         // Undo must restore the preferred weights, not the
                         // temporary pixels at a narrow window's minimum.
-                        undoCut.sizes.append({split, split->saveState(), savedSizes.value(split)});
+                        const auto fork = split->property("fork").toString();
+                        undoCut.sizes.append({split, split->saveState(), savedSizes.value(split), manualShares.contains(fork)});
+                        manualShares.insert(fork);
                         split->setSizes(entry.sizes);
                         if (!savedSizes.isEmpty()) savedSizes[split] = split->sizes();
                     }
@@ -731,6 +746,7 @@ public:
     {
         QJsonObject view{{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
         if (movesLocked) view["paneMovesLocked"] = true;
+        if (autoBalance) view["autoBalance"] = true;
         if (!undoCut.receipt.isEmpty()) view["lastDividerEdit"] = undoCut.receipt;
         return view;
     }
@@ -1116,6 +1132,58 @@ public:
         }
     }
 
+    // Replay from the leaves: three adjacent columns take 1:2, then
+    // 1:1. A stack of rows occupies one column, not one per row.
+    using Shares = QHash<QString, std::pair<int, int>>;
+    static Shares runShares(const QJsonArray &branches, const QString &anchor = {}, const QString &side = {})
+    {
+        QHash<QString, QSize> spans;
+        Shares result;
+        const auto horizontal = [](const QString &side) { return side == "left" || side == "right"; };
+        if (!side.isEmpty()) spans.insert(anchor, horizontal(side) ? QSize(2, 1) : QSize(1, 2));
+        for (int i = branches.size() - 1; i >= 0; --i) {
+            const auto branch = branches.at(i).toObject();
+            const auto from = branch["anchor"].toString();
+            const auto a = spans.value(from, QSize(1, 1));
+            const auto b = spans.value(paneId(branch["target"]), QSize(1, 1));
+            const bool columns = horizontal(branch["side"].toString());
+            const int first = columns ? a.width() : a.height();
+            const int second = columns ? b.width() : b.height();
+            result.insert(forkId(branch, i), {first, second});
+            spans.insert(from, columns ? QSize(first + second, 1) : QSize(1, first + second));
+        }
+        return result;
+    }
+
+    Shares balanceChanges(const QJsonArray &before, const QJsonArray &after,
+                          const QString &anchor = {}, const QString &side = {}) const
+    {
+        auto shares = runShares(after, anchor, side);
+        const auto prior = runShares(before);
+        for (auto it = shares.begin(); it != shares.end();) {
+            if (manualShares.contains(it.key()) || fixedDivider(it.key()) || prior.value(it.key(), {1, 1}) == it.value())
+                it = shares.erase(it);
+            else ++it;
+        }
+        return shares;
+    }
+
+    void applyWeights(QSplitter *split, QList<int> weights, bool retain)
+    {
+        if (split->property("targetFirst").toBool()) weights.swapItemsAt(0, 1);
+        // QSplitter clamps each preferred weight to the child's minimum
+        // before distributing space. Scale both together to preserve ratios.
+        int scale = 1;
+        for (int i : {0, 1}) {
+            const auto minimum = split->widget(i)->minimumSizeHint();
+            const int span = split->orientation() == Qt::Horizontal ? minimum.width() : minimum.height();
+            scale = qMax(scale, (span + weights[i] - 1) / weights[i]);
+        }
+        for (auto &weight : weights) weight *= scale;
+        split->setSizes(weights);
+        if (retain) savedSizes.insert(split, weights);
+    }
+
     void updateTree(const QJsonObject &tab, const QHash<QString, QJsonObject> &bindings, bool detailedMaps,
                     bool claimAll, const QString &claimPane, const Arrival &arrival, bool cold, const QJsonArray &remembered)
     {
@@ -1230,6 +1298,7 @@ public:
                         return;
                     undoCut = {};
                     undoSizes->setEnabled(false);
+                    manualShares.insert(changed->property("fork").toString());
                     if (!savedSizes.isEmpty())
                         savedSizes[changed] = changed->sizes();
                     for (auto *pane : std::as_const(leaves))
@@ -1258,6 +1327,7 @@ public:
             if (!remembered.isEmpty()) {
                 const auto incoming = remembered.at(i).toObject()["incoming"].toInt();
                 weights = {10000 - incoming, incoming};
+                manualShares.insert(fork);
             }
             if (weights.isEmpty()) {
                 if (auto it = displacedFork(fork); it != displaced.cend()) {
@@ -1267,6 +1337,7 @@ public:
             }
             if (!rewrite && placed(branch)) {
                 weights = {100 - plan.percent, plan.percent};
+                if (plan.shareEdited) manualShares.insert(fork);
                 // Leave zoom before fit() can snapshot a just-inserted
                 // splitter at its temporary, minimum-constrained geometry.
                 explicitZoom = false;
@@ -1277,30 +1348,22 @@ public:
                 link->minimized = false;
             } else if (weights.isEmpty() || !weights[0] || !weights[1])
                 weights = {1, 1};
-            if (targetFirst(side))
-                weights.swapItemsAt(0, 1);
-            // QSplitter clamps each weight to its child's minimum *before*
-            // distributing space. The new branch may not have geometry yet.
-            // Scale both weights together, particularly on a change of axis.
-            int scale = 1;
-            for (int i : {0, 1}) {
-                const auto minimum = split->widget(i)->minimumSizeHint();
-                const int span = horizontal ? minimum.width() : minimum.height();
-                scale = qMax(scale, (span + weights[i] - 1) / weights[i]);
-            }
-            const QList<int> sizes{weights[0] * scale, weights[1] * scale};
-            split->setSizes(sizes);
-            // A zoomed rewrite or a compact first frame can hide siblings
-            // before Qt has room to distribute the intended proportions.
-            if ((rewrite && explicitZoom) || !remembered.isEmpty())
-                savedSizes.insert(split, sizes);
+            applyWeights(split, std::move(weights), (rewrite && explicitZoom) || !remembered.isEmpty());
+        }
+        if (autoBalance && old.size() != branches.size() && remembered.isEmpty()) {
+            // A projection edit only: no divider-fit request or PTY resize.
+            const auto changes = balanceChanges(old, branches);
+            for (auto it = changes.cbegin(); it != changes.cend(); ++it)
+                applyWeights(dividers.value(it.key()), {it->first, it->second}, rewrite && explicitZoom);
         }
         // Place retires a fork, but a shared undo or redo can bring it back.
         // Consume returning forks first, so a full history never evicts one
         // that this very update needs. Never retain a splitter or a pane.
         for (auto it = shares.begin(); it != shares.end(); ++it) {
-            if (displaced.size() == 16)
+            if (displaced.size() == 16) {
+                manualShares.remove(displaced.first().first);
                 displaced.removeFirst();
+            }
             displaced.append({it.key(), std::move(it.value())});
         }
         if (changed) {
@@ -1422,6 +1485,8 @@ public:
         };
         const auto remembered = tab["savedDividers"].toArray();
         const auto branches = tab["splits"].toArray();
+        const auto changes = page && page->autoBalance && !proposed.isEmpty()
+            ? page->balanceChanges(branches, branches, active, proposed) : Shares{};
         for (int i = 0; i < branches.size(); ++i) {
             const auto branch = branches.at(i).toObject();
             const auto side = branch["side"].toString();
@@ -1429,7 +1494,9 @@ public:
             if (page) {
                 const auto fork = forkId(branch, i);
                 QList<int> sizes;
-                if (auto *split = page->dividers.value(fork))
+                if (auto it = changes.constFind(fork); it != changes.cend())
+                    sizes = {it->first, it->second};
+                else if (auto *split = page->dividers.value(fork))
                     sizes = page->logicalSizes(split);
                 else if (auto it = page->displacedFork(fork); it != page->displaced.cend())
                     sizes = it->second;
@@ -1533,6 +1600,7 @@ public:
 
     QString id, revision, current, projectId;
     bool movesLocked = false; // Survives tab button recreation on space changes and recovery.
+    bool autoBalance = false;
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
@@ -1996,6 +2064,10 @@ private:
                           "\nZ zooms · R resizes · A arranges · B balances · E emphasizes · Ctrl+Z undoes sizes");
         auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
         if (movesLocked) description += " · Pane moves locked in this window · L to unlock";
+        if (autoBalance) {
+            tip += "\nAuto-balance untouched splits · Shift+B to turn off";
+            description += " · Auto-balance on · Shift+B to turn off";
+        }
         if (!collapsed())
             description += " · active pane " + current;
         if (!name.isEmpty())
@@ -2033,11 +2105,13 @@ private:
     }, [this](QString source, QString tab) { transfer(std::move(source), std::move(tab)); }};
     QHash<QString, QSplitter *> dividers;
     QList<std::pair<QString, QList<int>>> displaced;
+    QSet<QString> manualShares;
     QHash<QSplitter *, QList<int>> savedSizes;
     struct PriorDivider {
         QSplitter *split;
         QByteArray state;
         QList<int> docked;
+        bool manual;
     };
     struct {
         QList<PriorDivider> sizes;
@@ -3806,7 +3880,7 @@ private:
                 if (current())
                     allocate(proposal, plan, {}, delivery);
             });
-        }, selected == "best" ? best : selected, *fence.keys);
+        }, selected == "best" ? best : selected, *fence.keys, page->autoBalance);
     }
 
     void reviewTransfer(const QString &id, const QString &pane, const QString &destination, const SplitPlan &plan = {})

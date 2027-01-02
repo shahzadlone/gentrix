@@ -17,6 +17,7 @@ struct SplitPlan {
     QString anchor, side;
     int percent = 50;
     bool floating = false; // Local projection; side and percent describe the retained dock seat.
+    bool shareEdited = false;
 };
 
 struct SplitSource {
@@ -28,4 +29,4 @@ QString splitSide(const QString &action);
 QDialog *chooseSplit(QWidget *parent, const QString &space, const Ticket &target,
                      bool hostAllowed, const QString &project, const QString &best, std::function<QIcon(const QString &, int)> preview,
                      const QList<SplitSource> &existing, std::function<void(SplitPlan, SplitSource, bool)> commit,
-                     const QString &selected, const class KeyTable &keys);
+                     const QString &selected, const class KeyTable &keys, bool autoBalance);

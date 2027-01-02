@@ -2377,6 +2377,34 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
             self.assertEqual((self.root / 'window-path').read_text().strip(), str(root))
 
+    def test_auto_balance_changes_only_untouched_runs_on_join_and_departure(self):
+        from layout import transfer_args
+
+        left = self.cli('open', '--', '/bin/cat')
+        right = self.cli('split', left, 'right', '1', '--', '/bin/cat')
+        before = self.status(left)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GENTRIX_REDUCE_MOTION='1')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--auto-balance', left, right], cwd=self.root, env=env,
+                      stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'remove-column')
+        tab, = json.loads(self.cli('tabs'))['layout']['tabs']
+        moving = tab['splits'][2]['target']['pane']
+        request = json.loads(self.cli('move-pane-review', tab['id'], '5', moving, 'new'))['request']
+        self.cli(*transfer_args(request))
+        output, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        after = self.status(left)
+        for key in ('target', 'size', 'pid'):
+            self.assertEqual(after[key], before[key])
+        self.assertEqual(after['grants']['size'], before['grants']['size'])
+        self.assertEqual(after['grants']['writer']['generation'], '1')
+        self.assertEqual(self.cli('capture', left), 'origin')
+        self.assertEqual(self.cli('capture', right), '')
+        self.assertEqual(self.cli('capture', moving), '')
+
     def test_topology_change_cancels_divider_capture_before_carrying_over_weights(self):
         left = self.cli('open', '--', '/bin/cat')
         right = self.cli('split', left, 'right', '1', '--', '/bin/cat')

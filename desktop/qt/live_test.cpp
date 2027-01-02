@@ -16708,6 +16708,150 @@ private slots:
         QVERIFY(origin->toPlainText().contains("local"));
     }
 
+    void autoBalance()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(2840, 990);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *origin = desk->findChild<QWidget *>(panes[1]);
+        auto *input = origin->findChild<QPlainTextEdit *>();
+        auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
+        auto *automatic = tab->findChild<QAction *>("autoBalance");
+        auto *split = desk->findChild<QPushButton *>("splitPane");
+        QTRY_VERIFY(input->testAttribute(Qt::WA_InputMethodEnabled) && split->isEnabled());
+        const auto outer = [](QWidget *tile) {
+            auto *pair = qobject_cast<QSplitter *>(tile->parentWidget());
+            while (auto *parent = qobject_cast<QSplitter *>(pair->parentWidget())) pair = parent;
+            return pair;
+        };
+        const auto share = [](QSplitter *pair) {
+            const auto sizes = pair->sizes();
+            return qRound(100. * sizes[0] / (sizes[0] + sizes[1]));
+        };
+        const auto preview = [&] {
+            input->setFocus();
+            split->click();
+            auto *review = QApplication::activeModalWidget();
+            auto *right = review->findChild<QToolButton *>("right");
+            right->click();
+            return right->icon().pixmap(192, 104).toImage();
+        };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        QVERIFY(automatic && !automatic->isChecked());
+        const auto ordinary = preview();
+        QVERIFY(!QApplication::activeModalWidget()->findChild<QLabel *>("splitBalance"));
+        QTest::keyClick(QApplication::activeModalWidget(), Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        tab->setFocus();
+        QTest::keyClick(tab, Qt::Key_B, Qt::ShiftModifier);
+        QVERIFY(automatic->isChecked() && tab->accessibleDescription().contains("Auto-balance on"));
+        auto *seam = outer(origin)->handle(1);
+        seam->setFocus();
+        QTest::mousePress(seam, Qt::LeftButton);
+        QTest::mouseMove(seam, seam->rect().center() + QPoint(96, 0));
+        QVERIFY(share(outer(origin)) > 50);
+        QTest::keyClick(seam, Qt::Key_Escape);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(share(outer(origin)), 50);
+        const auto balanced = preview();
+        QVERIFY(ordinary != balanced);
+        auto *review = QApplication::activeModalWidget();
+        QVERIFY(review->findChild<QLabel *>("splitBalance")->isVisible());
+        review->findChild<QSpinBox *>("splitShare")->setValue(38);
+        if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".auto-preview.png", "PNG"));
+        review->findChild<QPushButton *>("splitOpen")->click();
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(desk->findChildren<QSplitter *>().size(), 2);
+        QTRY_COMPARE(share(outer(origin)), 67);
+        const auto requested = [&] { return qobject_cast<QSplitter *>(outer(origin)->widget(0)); };
+        QCOMPARE(share(requested()), 62);
+        // A reviewed balance followed by Undo restores both eligibility
+        // and manual protection, not just the current pixels.
+        tab->findChild<QAction *>("balanceSplits")->trigger();
+        review = QApplication::activeModalWidget();
+        QVERIFY(review && review->objectName() == "dividerReview");
+        review->findChild<QPushButton *>("dividerApply")->click();
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QCOMPARE(share(outer(origin)), 50);
+        tab->findChild<QAction *>("undoSizes")->trigger();
+        QCOMPARE(share(outer(origin)), 67);
+        QCOMPARE(share(requested()), 62);
+        auto append = [&](const QString &pane, const QString &side, int revision) {
+            QProcess cli;
+            cli.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                      {"split", pane, side, QString::number(revision), "--", "/bin/cat"});
+            QVERIFY(cli.waitForFinished(3000) && !cli.exitCode());
+            const auto added = QString::fromUtf8(cli.readAllStandardOutput()).trimmed();
+            QTRY_VERIFY(desk->findChild<QWidget *>(added));
+        };
+        append(panes[1], "left", 3);
+        QCOMPARE(share(outer(origin)), 75);
+        QCOMPARE(share(requested()), 62);
+        append(panes[2], "below", 4);
+        QCOMPARE(share(outer(origin)), 75);
+        QCOMPARE(share(requested()), 62);
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".auto-columns.png", "PNG"));
+        desk->resize(630, 540);
+        QTRY_VERIFY(!outer(origin)->handle(1)->isVisible());
+        desk->resize(2840, 990);
+        QTRY_VERIFY(outer(origin)->handle(1)->isVisible());
+        QCOMPARE(share(outer(origin)), 75);
+        QCOMPARE(share(requested()), 62);
+        {
+            auto observer = makeDesk({}, true);
+            observer->resize(desk->size());
+            observer->show();
+            QTRY_COMPARE(observer->findChildren<QSplitter *>().size(), 4);
+            auto *other = observer->findChild<QWidget *>(panes[1]);
+            QTRY_COMPARE(share(outer(other)), 50);
+            QVERIFY(!observer->findChild<QAction *>("autoBalance")->isChecked());
+            puts("remove-column");
+            fflush(stdout);
+            QTRY_COMPARE(desk->findChildren<QSplitter *>().size(), 3);
+            QTRY_COMPARE(observer->findChildren<QSplitter *>().size(), 3);
+            QCOMPARE(share(outer(other)), 50);
+            QCOMPARE(share(outer(origin)), 67);
+            QCOMPARE(share(requested()), 62);
+        }
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        seam = outer(origin)->handle(1);
+        seam->setFocus();
+        QTest::keyClick(seam, Qt::Key_L);
+        QVERIFY(seam->findChild<QAction *>("fixDivider")->isChecked());
+        append(panes[1], "left", 6);
+        QCOMPARE(share(outer(origin)), 67);
+        QTest::keyClick(seam, Qt::Key_L);
+        QVERIFY(!seam->findChild<QAction *>("fixDivider")->isChecked());
+        QTest::mousePress(seam, Qt::LeftButton);
+        QTest::mouseMove(seam, seam->rect().center() + QPoint(88, 0));
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        const int dragged = share(outer(origin));
+        QVERIFY(dragged > 67);
+        append(panes[1], "right", 7);
+        QCOMPARE(share(outer(origin)), dragged);
+        // Three terminals now have to fit in the original 62%. Only
+        // their combined minimum may push the divider farther right.
+        int minimum, maximum;
+        requested()->getRange(1, &minimum, &maximum);
+        const auto pixels = requested()->sizes();
+        QVERIFY(qAbs(pixels[0] - qBound(minimum, qRound(.62 * (pixels[0] + pixels[1])), maximum)) <= 2);
+        desk->resize(4140, 990);
+        QTRY_COMPARE(share(requested()), 62);
+        QCOMPARE(share(outer(origin)), dragged);
+        automatic->trigger();
+        QVERIFY(!automatic->isChecked() && !tab->accessibleDescription().contains("Auto-balance on"));
+        input->setFocus();
+        QTest::keyClicks(input, "origin");
+        QTRY_COMPARE(input->document()->firstBlock().text(), "origin");
+    }
+
     void replaceCapturedDivider()
     {
         auto desk = makeDesk({}, false);
@@ -46932,6 +47076,8 @@ int main(int argc, char **argv)
     }
     if (test.panes.size() == 3 && test.panes.first() == "--split-window")
         return QTest::qExec(&test, QStringList{app.applicationName(), "splitWindow"});
+    if (test.panes.size() == 3 && test.panes.first() == "--auto-balance")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "autoBalance"});
     if (test.panes.size() == 3 && test.panes.first() == "--divider-replacement")
         return QTest::qExec(&test, QStringList{app.applicationName(), "replaceCapturedDivider"});
     if (test.panes.size() == 2 && test.panes.first() == "--split-shares")

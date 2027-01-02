@@ -1964,6 +1964,10 @@ Press **L** on a focused divider or right-click → **Fix share in this window**
 
 **Show operation → Window** marks protected pairs with `fixedDivider: true`. `window-share` refuses that target, and a proposal copied before fixing the divider can’t be applied while it’s fixed.
 
+Press `F6` then `Shift+B`, or right-click a tab and choose **Auto-balance untouched splits in this window**. It starts off. Turning it on changes nothing until a pane joins or leaves that tab. Three adjacent columns aim for thirds; a stack of rows still counts as one column. The Split preview shows how the other tiles will adjust. Minimum sizes still apply.
+
+Dragging or adjusting a divider, entering a split percentage (even returning to 50%), fixing a divider or restoring saved proportions protects that ratio from automatic changes. Undoing a divider review also restores its previous eligibility. Automatic changes stay local, even with automatic grid fitting enabled. **Show operation → Window** reports `view.autoBalance: true` while enabled.
+
 On the focused tab, press `B` for **Balance visible splits** or `E` for **Emphasize active pane**. Review each affected pair before applying. Balance centers visible dividers. Emphasize grows the active tile toward two thirds of each pair along its path without hiding its neighbors. If a pane needs more room, **Minimum size** identifies the side and its limit in pixels. Enlarge the window and review again for more room. A change to pane sizes or limits invalidates the old review.
 
 Right-click a divider and choose **Set divider share…**, press `F6` then `Shift+R` or bind `pane.share`. Pick a visible divider by its ID and path. Set the **Left share** for columns or **Top share** for rows (10–90%). This is a share of that pair, not the whole tab. The preview shows the actual split after minimum sizes are applied. The sides stay physical even in a right-to-left window. Hidden dividers aren’t available until their panes are visible again.
