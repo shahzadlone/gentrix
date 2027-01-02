@@ -196,7 +196,7 @@ public:
             warnings->setObjectName("overviewWarnings");
             warnings->setAutoDefault(false);
             auto update = [this, feed, warnings] {
-                const bool known = feed->report()["instance"] == instance;
+                const bool known = feed->canInspect() && feed->instance() == instance;
                 warnings->setEnabled(known);
                 warnings->setText(known ? feed->text() + "…" : QString("Warnings unavailable"));
                 warnings->setToolTip(feed->toolTip());

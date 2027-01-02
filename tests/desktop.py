@@ -4250,7 +4250,7 @@ input()
                 str(self.status(worker)['pid']), held['task'], json.loads(self.cli('address', done))['task']]
         ui = sp.Popen(args, cwd=self.root, env=env, stdout=sp.PIPE)
         self.addCleanup(runtime.stop, ui)
-        runtime.until(ui.stdout.fileno(), b'resources-ready')
+        start = runtime.until(ui.stdout.fileno(), b'resources-ready')
         self.assertEqual((self.root / 'resource-proof').read_text(), 'kept-draft\n')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         self.assertEqual([self.status(p)['grants'] for p in (worker, parked, done)], before)
@@ -4261,7 +4261,7 @@ input()
         self.node = self.service('gentrix-node')
         (self.root / 'replacement').touch()
         tail, _ = ui.communicate(timeout=15)
-        self.assertEqual(ui.returncode, 0, tail)
+        self.assertEqual(ui.returncode, 0, start + tail)
         self.assertEqual(json.loads(self.cli('list')), [])
 
     def test_command_search_keeps_private_matches_separate_from_terminal_output(self):

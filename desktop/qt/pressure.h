@@ -15,6 +15,9 @@ public:
     bool receive(const QJsonObject &instance, const QJsonObject &data);
     void inspect(QWidget *parent);
     const QJsonObject &report() const { return snapshot; }
+    const QJsonObject &instance() const { return owner; }
+    bool checking() const { return connecting; }
+    bool canInspect() const { return attempted && !owner.isEmpty(); }
     bool current() const { return verified; }
     bool sharedPressure() const { return !sharedEpisodes.isEmpty(); }
     // A read-only desk supplies no stop route. The final predicate stays
@@ -30,4 +33,6 @@ private:
     QSet<QString> sharedEpisodes;
     QObject *subscription = nullptr;
     bool verified = false;
+    bool connecting = false;
+    bool attempted = false;
 };

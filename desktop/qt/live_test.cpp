@@ -29472,6 +29472,62 @@ private slots:
         overview->close();
     }
 
+    void pressureReconnect()
+    {
+        const auto target = QJsonDocument::fromJson(panes[2].toUtf8()).object()["target"].toObject();
+        const auto owner = target["instance"].toObject();
+        QWidget window;
+        auto *box = new QVBoxLayout(&window);
+        auto *draft = new QLineEdit;
+        auto *watch = new PressureNotice(true);
+        box->addWidget(draft);
+        box->addWidget(watch);
+        window.show();
+        QVERIFY(QTest::qWaitForWindowActive(&window));
+        draft->setFocus();
+        QTest::keyClicks(draft, "kept");
+        // The initial bounded check cannot reach the running desk. Restore
+        // the test runtime for the next explicit request only.
+        const auto runtime = qgetenv("XDG_RUNTIME_DIR");
+        qunsetenv("XDG_RUNTIME_DIR");
+        watch->follow(owner);
+        qputenv("XDG_RUNTIME_DIR", runtime);
+        QTRY_VERIFY(watch->isVisible() && watch->text().contains("paused"));
+        QVERIFY(watch->report().isEmpty() && !watch->current() && draft->hasFocus());
+        QVERIFY(!holdClient(qApp, "pressure"));
+        watch->inspect(&window);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && QTest::qWaitForWindowActive(dialog));
+        auto *retry = dialog->findChild<QPushButton *>("retryPressure");
+        auto *gate = dialog->findChild<QPushButton *>("buildAdmission");
+        auto *status = dialog->findChild<QLabel *>("pressureState");
+        QVERIFY(retry && retry->isVisible() && retry->isEnabled() && !gate->isEnabled());
+        QVERIFY(status->text().contains("Memory status unknown"));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".watch-paused.png", "PNG"));
+        retry->setFocus();
+        QTest::keyClick(retry, Qt::Key_Space);
+        QVERIFY(!retry->isEnabled() && !gate->isEnabled() && status->text().contains("Checking"));
+        watch->follow(owner);
+        auto *reader = holdClient(qApp, "pressure");
+        QVERIFY(reader && !reader->arguments().contains("--after"));
+        QCOMPARE(reader->arguments().last(), owner["keeper"].toString());
+        QTRY_VERIFY(watch->current() && retry->isHidden() && gate->isEnabled());
+        QCOMPARE(watch->report()["instance"].toObject(), owner);
+        QTRY_VERIFY(holdClient(qApp, "pressure") && holdClient(qApp, "pressure")->arguments().contains("--after"));
+        auto *stream = holdClient(qApp, "pressure");
+        stream->kill();
+        QTRY_VERIFY(!watch->current() && retry->isVisible() && retry->isEnabled());
+        QVERIFY(!gate->isEnabled() && !holdClient(qApp, "pressure"));
+        retry->click();
+        QTRY_VERIFY(watch->current() && gate->isEnabled());
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        window.activateWindow();
+        QTRY_VERIFY(draft->hasFocus());
+        QTest::keyClicks(draft, " draft");
+        QCOMPARE(draft->text(), "kept draft");
+    }
+
     void pressureEpisodes()
     {
         const auto target = QJsonDocument::fromJson(panes[2].toUtf8()).object()["target"].toObject();
@@ -29607,6 +29663,8 @@ private slots:
         QVERIFY(!notice->receive(owner, {{"instance", QJsonObject{}}, {"revision", "8"}}));
         QVERIFY(!notice->current() && notice->text().contains("paused"));
         QVERIFY(!inspect->isEnabled() && rows->topLevelItemCount() == 1);
+        QVERIFY(dialog->findChild<QLabel *>("pressureState")->text().contains("Earlier warnings only"));
+        QVERIFY(dialog->findChild<QPushButton *>("retryPressure")->isEnabled());
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!modal());
         QCOMPARE(draft->text(), "unsubmitted text");
@@ -29837,6 +29895,17 @@ private slots:
         fflush(stdout);
         QTRY_VERIFY(QFile::exists("replacement"));
         QTRY_VERIFY(!watch->current() && watch->text().contains("paused"));
+        dialog->findChild<QPushButton *>("overviewWarnings")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
+        auto *retry = modal()->findChild<QPushButton *>("retryPressure");
+        retry->click();
+        QVERIFY(!retry->isEnabled());
+        QTRY_VERIFY(retry->isEnabled());
+        QVERIFY(!watch->current() && !modal()->findChild<QPushButton *>("buildAdmission")->isEnabled());
+        QCOMPARE(watch->instance(), target["target"].toObject()["instance"].toObject());
+        QVERIFY(!holdClient(qApp, "pressure"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
         refresh = dialog->findChild<QPushButton *>("overviewRefresh");
         refresh->click();
         QTRY_VERIFY(refresh->isEnabled());
@@ -42193,7 +42262,7 @@ int main(int argc, char **argv)
     if (test.panes.size() == 3 && test.panes.first() == "--build-resources")
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
-        return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
+        return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureReconnect", "pressureEpisodes", "resourceComparison"});
     if (test.panes.size() == 4 && test.panes.first() == "--linked-owner")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedOwner"});
     if (test.panes.size() == 5 && test.panes.first() == "--linked-search")

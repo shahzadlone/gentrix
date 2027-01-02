@@ -121,6 +121,12 @@ public:
         auto *close = new QPushButton("Close");
         for (auto *button : {inspect, review, compare, close}) button->setAutoDefault(false);
         buttons->addWidget(compare);
+        retry->setObjectName("retryPressure");
+        retry->setAutoDefault(false);
+        buttons->addWidget(retry);
+        connect(retry, &QPushButton::clicked, this, [feed] {
+            if (!feed->current()) feed->follow(feed->instance());
+        });
         buttons->addStretch();
         buttons->addWidget(close);
         box->addLayout(buttons);
@@ -148,7 +154,7 @@ public:
     }
 
 private:
-    QJsonObject instance() const { return feed->report()["instance"].toObject(); }
+    QJsonObject instance() const { return feed->instance(); }
 
     void cancelInspection()
     {
@@ -293,6 +299,20 @@ private:
         displayGate();
         const auto &report = feed->report();
         const auto alerts = report["alerts"].toArray();
+        retry->setVisible(!feed->current());
+        retry->setEnabled(!feed->checking());
+        const bool completed = checking && !feed->checking();
+        checking = feed->checking();
+        if (checking) watchState = "Checking the original keeper…";
+        else if (!feed->current()) watchState = alerts.isEmpty() ?
+            "Watch paused · Memory status unknown. Check the original keeper again." :
+            "Watch paused · Earlier warnings only. Check the original keeper again.";
+        else watchState = alerts.isEmpty() ?
+            "No current warnings. Missing coverage or a departed group is not proof of recovery." :
+            "Watching for changes · Duration runs from signal onset to the last warning update.";
+        if (!feed->current() || completed) status->setText(watchState);
+        if (completed && isActiveWindow() && QApplication::activeModalWidget() == this)
+            announce(status, watchState);
         // A build policy change must not close a run picker or reset its
         // reading position when the warning set itself did not change.
         if (!initial && verified == feed->current() && previous == alerts) return;
@@ -300,9 +320,6 @@ private:
         verified = feed->current();
         evidence->setVisible(!alerts.isEmpty());
         const auto sampled = report["sampledMs"].toString().toULongLong();
-        watchState = !feed->current() ? "Watch paused · Earlier warnings only. Refresh the workspace to check the original keeper." :
-            alerts.isEmpty() ? "No current warnings. Missing coverage or a departed group is not proof of recovery." :
-            "Watching for changes · Duration runs from signal onset to the last warning update.";
         const auto place = TreePlace::capture(rows);
         const QSignalBlocker block(rows);
         const auto *current = rows->currentItem();
@@ -341,7 +358,8 @@ private:
     PressureNotice *feed;
     QWidget *evidence = new QWidget;
     QJsonArray previous;
-    bool verified = false;
+    bool verified = false, checking = false;
+    QPushButton *retry = new QPushButton("Retry watch");
     ButtonActivation activation{this};
     QObject *reading = nullptr;
     QString watchState;
@@ -372,14 +390,16 @@ PressureNotice::PressureNotice(bool writable) : writable(writable)
 
 void PressureNotice::inspect(QWidget *parent)
 {
-    if (!snapshot.isEmpty()) new Warnings(parent, this);
+    if (canInspect()) new Warnings(parent, this);
 }
 
 void PressureNotice::follow(const QJsonObject &instance)
 {
-    if (subscription || (!owner.isEmpty() && owner != instance)) return;
+    if (subscription || instance.isEmpty() || (!owner.isEmpty() && owner != instance)) return;
     owner = instance;
     subscription = new QObject(this);
+    connecting = true;
+    if (attempted) emit changed();
     next();
 }
 
@@ -400,18 +420,20 @@ void PressureNotice::next()
 
 bool PressureNotice::receive(const QJsonObject &instance, const QJsonObject &data)
 {
+    connecting = false;
     const auto revision = data["revision"].toString().toULongLong();
-    const auto prior = snapshot["revision"].toString().toULongLong();
+    const bool first = !std::exchange(attempted, true);
+    const auto prior = snapshot.value("revision").toString().toULongLong();
     const bool speaking = QAccessible::isActive() && QApplication::activeWindow() == window() && !QApplication::activeModalWidget();
     if (instance.isEmpty() || (!owner.isEmpty() && instance != owner) || data["instance"] != instance ||
         !revision || revision < prior || (verified && revision == prior) || !data["alerts"].isArray() || !data["sampledMs"].isString()) {
-        const bool paused = verified;
+        const bool paused = verified || first;
         verified = false;
         setText("Memory watch paused");
-        setToolTip(sharedPressure() ? "Background and motion remain paused. Refresh to check the original keeper." :
-                                      "Refresh the workspace to check the original keeper. No recovery inferred.");
+        setToolTip(sharedPressure() ? "Background and motion remain paused. Open to retry the original keeper." :
+                                      "Memory status unknown. Open to retry the original keeper.");
         setAccessibleName(text() + " · " + toolTip());
-        setVisible(!snapshot.isEmpty());
+        setVisible(!owner.isEmpty());
         if (speaking && paused) announce(this, text());
         emit changed();
         return false;
