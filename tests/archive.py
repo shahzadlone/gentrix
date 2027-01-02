@@ -1,5 +1,6 @@
 """Protected terminal text with a real isolated session bus and login keyring."""
 from concurrent.futures import ThreadPoolExecutor
+import fcntl
 import hashlib
 import json
 import os
@@ -37,8 +38,12 @@ class ArchiveDesk(LocalDesk):
 class WithoutService(ArchiveDesk):
     def test_no_implicit_storage_or_plaintext_fallback(self):
         self.assertFalse(self.area.exists())
+        self.assertEqual(self.archive('status'), {'state': 'absent'})
+        self.assertFalse(self.area.exists())
+        self.archive('status', *self.scope, failure='Invalid')
         plan = self.archive('review', *self.scope)
         self.assertTrue(plan['first'])
+        self.assertEqual(self.archive('status'), {'state': 'empty'})
         self.assertFalse(list(self.area.iterdir()))
         self.archive('save', *self.scope, review=plan['review'], failure='Offline')
         self.assertEqual(self.archive('list')['entries'], [])
@@ -50,6 +55,7 @@ class WithoutService(ArchiveDesk):
         self.archive('review', self.pane, *self.scope[1:], failure='Invalid')
         self.archive('review', 'task:' + 'f' * 32, *self.scope[1:], failure='Stale')
         (self.area / 'vault.stage').write_bytes(b'partial')
+        self.assertEqual(self.archive('status'), {'state': 'missing_header'})
         self.archive('list', failure='StorageBlocked')
         self.archive('review', *self.scope, failure='StorageBlocked')
         self.assertEqual((self.area / 'vault.stage').read_bytes(), b'partial')
@@ -169,6 +175,39 @@ class Protected(ArchiveDesk):
         self.assertEqual(self.archive('discard', item, review=review['review']), {'discarded': item})
         self.archive('read', item, failure='Missing')
         self.assertEqual(self.archive('list')['entries'], [])
+        self.assertIsNotNone(self.node.poll())
+        self.assertIsNotNone(self.keeper.poll())
+
+    def test_offline_status_distinguishes_slot_failures_without_disclosing_saved_text(self):
+        self.save()
+        self.save()
+        stop(self.node)
+        stop(self.keeper)
+        slots = {f'text-{n}': 'saved' if n <= 2 else 'empty' for n in range(1, 9)}
+        self.assertEqual(self.archive('status'), {'state': 'checked', 'slots': slots})
+        fd = os.open(self.area, os.O_DIRECTORY | os.O_RDONLY)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            self.assertEqual(self.archive('status'), {'state': 'busy'})
+        finally:
+            os.close(fd)
+        (self.area / 'text-2').unlink()
+        (self.area / 'text-3').write_bytes(b'torn')
+        (self.area / 'text-4').write_bytes((self.area / 'text-1').read_bytes())
+        (self.area / 'text-5').chmod(0o640)
+        slots.update({'text-2': 'missing', 'text-3': 'unreadable', 'text-4': 'unverified', 'text-5': 'unreadable'})
+        before = self.files()
+        self.assertEqual(self.archive('status'), {'state': 'partial', 'slots': slots})
+        self.assertEqual(self.files(), before)
+        (self.area / 'vault').write_bytes(b'torn')
+        self.assertEqual(self.archive('status'), {'state': 'unreadable_header'})
+        (self.area / 'vault').unlink()
+        self.assertEqual(self.archive('status'), {'state': 'missing_header'})
+        self.area.chmod(0o750)
+        self.assertEqual(self.archive('status'), {'state': 'unavailable'})
+        self.area.rename(self.root / 'preserved')
+        self.area.symlink_to(self.root / 'preserved')
+        self.assertEqual(self.archive('status'), {'state': 'unavailable'})
         self.assertIsNotNone(self.node.poll())
         self.assertIsNotNone(self.keeper.poll())
 
@@ -914,8 +953,10 @@ os.read(0, 1)
         sp.run(['secret-tool', 'clear', *attributes], cwd=self.root, env=self.env, timeout=5, check=True)
         self.archive('read', item, failure='Denied')
         self.archive('review', *self.scope, failure='Denied')
+        self.assertEqual(self.archive('status'), {'state': 'key_unavailable'})
         sp.run(['secret-tool', 'store', '--label=Unrelated test key', *attributes], input=b'A' * 43 + b'=',
                cwd=self.root, env=self.env, timeout=5, check=True)
+        self.assertEqual(self.archive('status'), {'state': 'unverified_header'})
         self.archive('list', failure='StorageBlocked')
         self.archive('read', item, failure='StorageBlocked')
         self.archive('review', *self.scope, failure='StorageBlocked')
@@ -926,11 +967,13 @@ os.read(0, 1)
         prior = self.files()
         bus = self.env.pop('DBUS_SESSION_BUS_ADDRESS')
         self.archive('read', item, failure='Offline')
+        self.assertEqual(self.archive('status'), {'state': 'keyring_unavailable'})
         self.archive('list', failure='Offline')
         self.env['DBUS_SESSION_BUS_ADDRESS'] = bus
         self.assertEqual(self.archive('read', item)['id'], item)
         sp.run(['secret-tool', 'lock'], cwd=self.root, env=self.env, timeout=5, check=True)
         self.archive('list', failure='Denied')
+        self.assertEqual(self.archive('status'), {'state': 'key_unavailable'})
         self.archive('review', *self.scope, failure='Denied')
         self.assertEqual(self.files(), prior)
         self.assertIn('private-screen', self.cli('capture', self.pane))

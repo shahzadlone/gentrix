@@ -25,7 +25,7 @@ pub(super) fn export(
     let (header, protection) = unlock(&record)?.ok_or(Refusal::Missing)?;
     let mut absent = Refusal::Missing;
     for name in SLOTS {
-        let Some((sealed, slot)) = read_slot(&mut record, &protection, name) else {
+        let Ok((sealed, slot)) = read_slot(&mut record, &protection, name) else {
             // An intact sibling can still be copied out of a damaged collection.
             absent = Refusal::StorageBlocked;
             continue;
@@ -167,7 +167,7 @@ pub(super) fn restore(path: &str, save: bool, approval: String) -> Result<Value,
     // collection lock. A failed read is not permission to restore again.
     let protection = archive.protection.as_ref().ok_or(Refusal::Unknown)?;
     let (_, slot) =
-        read_slot(&mut archive.record, protection, SLOTS[index]).ok_or(Refusal::Unknown)?;
+        read_slot(&mut archive.record, protection, SLOTS[index]).map_err(|_| Refusal::Unknown)?;
     let restored = slot
         .saved
         .filter(|s| slot.revision == revision && s.restored == Some(receipt))

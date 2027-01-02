@@ -93,6 +93,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-focus position task:ID --target JSON  (offline; exact reading position or null)\n\
   gentrix archive review task:ID --target JSON [--cells] [--explain]  (report a limit instead of Exhausted)\n\
   gentrix archive save task:ID --target JSON [--cells]  (review on stdin; local encrypted screen and recent history)\n\
+  gentrix archive status  (offline; verify saved text slots, no snapshot IDs or text; keyring may prompt)\n\
   gentrix archive list [task:ID --target JSON] | archive read|discard-review|discard ID  (offline)\n\
   gentrix archive search [task:ID --target JSON]  (offline; literal on stdin, first location per snapshot, no snippets)\n\
   gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\

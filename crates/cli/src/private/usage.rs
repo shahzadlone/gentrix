@@ -78,38 +78,11 @@ fn measure(dir: &File, root: &fs::Metadata, kind: Kind) -> Observation {
 }
 
 fn inspect(area: &str, read: impl FnOnce(&File, &fs::Metadata) -> Area) -> Area {
-    let Ok(path) = area_path(area) else {
-        return Area::Unavailable;
-    };
-    if !path.is_absolute() {
-        return Area::Unavailable;
+    match inspect_area(area, |dir, root| read(&dir, root)) {
+        Ok(Some(sample)) => sample,
+        Ok(None) => Area::Absent,
+        Err(_) => Area::Unavailable,
     }
-    let dir = match OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
-        .open(&path)
-    {
-        Ok(file) => file,
-        Err(e) if e.kind() == ErrorKind::NotFound => return Area::Absent,
-        Err(_) => return Area::Unavailable,
-    };
-    let Ok(root) = dir.metadata() else {
-        return Area::Unavailable;
-    };
-    // SAFETY: geteuid has no preconditions.
-    if root.uid() != unsafe { libc::geteuid() } || root.mode() & 0o077 != 0 {
-        return Area::Unavailable;
-    }
-    let result = read(&dir, &root);
-    if !fs::symlink_metadata(path).is_ok_and(|m| {
-        m.dev() == root.dev()
-            && m.ino() == root.ino()
-            && m.mode() == root.mode()
-            && m.uid() == root.uid()
-    }) {
-        return Area::Unavailable;
-    }
-    result
 }
 
 fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {

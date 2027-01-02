@@ -79,6 +79,40 @@ QString capacityText(const QJsonObject &fs, const QString &name, const QLocale &
              count("availableBytes"), count("availableInodes"));
 }
 
+QString textStorage(const QJsonObject &data)
+{
+    const auto state = data["state"].toString();
+    if (state == "absent") return "Directory not found. No saved text storage created.";
+    if (state == "empty") return "Directory empty. No key created.";
+    if (state == "busy") return "Collection busy. Check again after the other operation finishes.";
+    if (state == "missing_header") return "Header missing from a nonempty collection. Preserve the directory; no slots checked.";
+    if (state == "unreadable_header") return "Header unreadable or unsupported. Preserve the directory; no slots checked.";
+    if (state == "unverified_header") return "Header could not be verified with this key. Preserve the directory and original keyring. No slots checked.";
+    if (state == "keyring_unavailable") return "Keyring service unavailable. Check your login session and Secret Service. No slots checked.";
+    if (state == "key_unavailable") return "Original key unavailable. Check the login keyring and permissions. No slots checked.";
+    const QString unknown = "Storage unavailable or changed. Keep the files and check again.";
+    if (state != "checked" && state != "partial") return unknown;
+    const auto records = data["slots"].toObject();
+    if (records.isEmpty()) return unknown;
+    int saved = 0, empty = 0;
+    QStringList missing, unreadable, unverified;
+    for (auto it = records.begin(); it != records.end(); ++it) {
+        if (it.value() == "saved") ++saved;
+        else if (it.value() == "empty") ++empty;
+        else if (it.value() == "missing") missing.append(it.key());
+        else if (it.value() == "unreadable") unreadable.append(it.key());
+        else if (it.value() == "unverified") unverified.append(it.key());
+        else return unknown;
+    }
+    QStringList lines{QString("%1 saved · %2 verified empty").arg(saved).arg(empty)};
+    if (!missing.isEmpty()) lines << "Missing: " + missing.join(", ");
+    if (!unreadable.isEmpty()) lines << "Unreadable or unsupported: " + unreadable.join(", ");
+    if (!unverified.isEmpty()) lines << "Could not verify: " + unverified.join(", ");
+    lines << (state == "partial" ? "Preserve the collection. Open Saved text to read or export intact snapshots. Changes are blocked." :
+                                   "All slots readable now. This does not verify a backup or guarantee a write.");
+    return lines.join('\n');
+}
+
 class DeviceData final : public QDialog {
 public:
     explicit DeviceData(QWidget *parent) : QDialog(parent)
@@ -95,14 +129,32 @@ public:
         rows->setObjectName("deviceRows");
         rows->setAccessibleName("Private record sizes and per-file limits in bytes");
         rows->setRootIsDecorated(false);
-        rows->setHeaderLabels({"Record", "Observation", "File bytes", "Allocated bytes", "Limit in bytes"});
+        rows->setHeaderLabels({"Record", "Last size check", "File bytes", "Allocated bytes", "Limit in bytes"});
         rows->header()->setStretchLastSection(false);
         rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
         rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
         box->addWidget(rows, 1);
-        auto *limits = new QLabel("Limits apply to file length, including encryption or checksums, not allocated space. An encrypted slot can be empty. Size does not establish readability. Preserve unavailable or oversized files.\n\nSaved text may prompt for keyring access. It can contain secrets and drafts.");
+        auto *limits = new QLabel("Limits apply to file length, including encryption or checksums, not allocated space. Size does not establish readability. Preserve unavailable or oversized files.");
         limits->setWordWrap(true);
         box->addWidget(limits);
+        auto *textActions = new QHBoxLayout;
+        auto *privacy = new QLabel("Checking or opening saved text may prompt for keyring access. The check shows slot status, not private text or IDs.");
+        privacy->setWordWrap(true);
+        textActions->addWidget(privacy, 1);
+        verify->setObjectName("deviceTextCheck");
+        verify->setAutoDefault(false);
+        activation.bind(verify, [this] { check(true); });
+        textActions->addWidget(verify);
+        saved->setObjectName("manageSavedOutput");
+        saved->setAutoDefault(false);
+        activation.bind(saved, [this] {
+            room->hide();
+            room->clear();
+            manageSavedOutput(this);
+        });
+        textActions->addWidget(saved);
+        box->addLayout(textActions);
+        room->setTextFormat(Qt::PlainText);
         room->setObjectName("deviceRoom");
         room->setWordWrap(true);
         room->hide();
@@ -117,13 +169,8 @@ public:
         bar->addWidget(refresh);
         capacity->setObjectName("deviceCapacity");
         capacity->setAutoDefault(false);
-        activation.bind(capacity, [this] { checkCapacity(); });
+        activation.bind(capacity, [this] { check(false); });
         bar->addWidget(capacity);
-        auto *saved = new QPushButton("Saved text…");
-        saved->setObjectName("manageSavedOutput");
-        saved->setAutoDefault(false);
-        activation.bind(saved, [this] { manageSavedOutput(this); });
-        bar->addWidget(saved);
         auto *report = new QPushButton("Check saved diagnostics…");
         report->setObjectName("savedDiagnostics");
         report->setAutoDefault(false);
@@ -140,14 +187,29 @@ public:
         read();
     }
 private:
-    void checkCapacity()
+    void checking(bool busy)
     {
-        if (capacity->hasFocus()) rows->setFocus();
-        capacity->setEnabled(false);
-        refresh->setEnabled(false);
-        room->setText("Checking device filesystems…");
+        refresh->setEnabled(!busy);
+        capacity->setEnabled(!busy);
+        verify->setEnabled(!busy);
+    }
+
+    void check(bool text)
+    {
+        if (capacity->hasFocus() || verify->hasFocus()) rows->setFocus();
+        checking(true);
+        saved->setEnabled(!text);
+        room->setText(text ? "Checking encrypted slots…" : "Checking device filesystems…");
         room->show();
-        fetch(this, {"footprint", "--device", "--capacity"}, [this](const QJsonObject &data) {
+        const auto command = text ? QStringList{"archive", "status"} : QStringList{"footprint", "--device", "--capacity"};
+        fetch(this, command, [this, text](const QJsonObject &data) {
+            checking(false);
+            saved->setEnabled(true);
+            if (text) {
+                room->setText("Saved text · " + textStorage(data) + "\nFile sizes above are separate. Press F5 to refresh them.");
+                if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(room, room->text());
+                return;
+            }
             QStringList lines;
             for (const auto &key : {"desktop", "savedText"}) {
                 const auto area = data[key].toObject();
@@ -158,8 +220,6 @@ private:
             }
             lines << "The directories may share space. Do not add the readings. Free space is not a write guarantee.";
             room->setText(lines.join('\n'));
-            capacity->setEnabled(true);
-            refresh->setEnabled(true);
             if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(room, room->text());
         });
     }
@@ -169,8 +229,7 @@ private:
         activation.cancel();
         room->hide();
         room->clear();
-        capacity->setEnabled(false);
-        refresh->setEnabled(false);
+        checking(true);
         const auto previous = rows->currentItem() ? rows->currentItem()->text(0) : QString();
         rows->clear();
         new QTreeWidgetItem(rows, {"Checking…"});
@@ -210,12 +269,13 @@ private:
                 }
             }
             rows->setCurrentItem(selected ? selected : rows->topLevelItem(0));
-            refresh->setEnabled(true);
-            capacity->setEnabled(true);
+            checking(false);
         });
     }
     QLabel *room = new QLabel;
     QPushButton *capacity = new QPushButton("Check available space");
+    QPushButton *verify = new QPushButton("Check text storage");
+    QPushButton *saved = new QPushButton("Saved text…");
     ButtonActivation activation{this};
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");

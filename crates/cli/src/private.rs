@@ -90,6 +90,40 @@ fn area_path(area: &str) -> io::Result<PathBuf> {
         .join(area))
 }
 
+// Read an existing private area through one directory handle. A replacement
+// while sampling (including during a keyring prompt) invalidates the result.
+fn inspect_area<T>(
+    area: &str,
+    read: impl FnOnce(File, &fs::Metadata) -> T,
+) -> io::Result<Option<T>> {
+    let path = area_path(area)?;
+    if !path.is_absolute() {
+        return Err(io::Error::other("expected absolute path"));
+    }
+    let dir = match OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+        .open(&path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == ErrorKind::NotFound => return Ok(None),
+        Err(e) => return Err(e),
+    };
+    let root = dir.metadata()?;
+    // SAFETY: geteuid has no preconditions.
+    if root.uid() != unsafe { libc::geteuid() } || root.mode() & 0o077 != 0 {
+        return Err(io::Error::other("Unsafe private directory"));
+    }
+    let result = read(dir, &root);
+    let now = fs::symlink_metadata(path)?;
+    if (now.dev(), now.ino(), now.mode(), now.uid())
+        != (root.dev(), root.ino(), root.mode(), root.uid())
+    {
+        return Err(io::Error::other("Private directory changed"));
+    }
+    Ok(Some(result))
+}
+
 pub(super) struct Record {
     dir: File,
     root: PathBuf,
@@ -101,6 +135,14 @@ impl Record {
     // Never hold the desktop metadata lock while waiting for Secret Service.
     pub fn output() -> io::Result<Self> {
         Self::in_area(OUTPUT, "vault", OUTPUT_LIMIT, true)
+    }
+
+    pub fn inspect_output<T>(read: impl FnOnce(&mut Self) -> T) -> io::Result<Option<T>> {
+        inspect_area(OUTPUT, |dir, _| {
+            dir.try_lock_shared()?;
+            Ok(read(&mut Self::at(dir, "vault", OUTPUT_LIMIT)))
+        })?
+        .transpose()
     }
 
     fn in_area(area: &str, name: &'static str, limit: u64, wait: bool) -> io::Result<Self> {
@@ -115,18 +157,22 @@ impl Record {
         } else {
             dir.try_lock()?;
         }
-        let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
         let meta = dir.metadata()?;
         // SAFETY: geteuid has no preconditions.
         if meta.uid() != unsafe { libc::geteuid() } || meta.mode() & 0o077 != 0 {
             return Err(io::Error::other("Unsafe private directory"));
         }
-        Ok(Self {
+        Ok(Self::at(dir, name, limit))
+    }
+
+    fn at(dir: File, name: &'static str, limit: u64) -> Self {
+        let root = PathBuf::from(format!("/proc/self/fd/{}", dir.as_raw_fd()));
+        Self {
             dir,
             root,
             name,
             limit,
-        })
+        }
     }
 
     pub fn is_empty(&self) -> io::Result<bool> {

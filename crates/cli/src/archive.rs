@@ -95,11 +95,58 @@ fn read_slot(
     record: &mut private::Record,
     protection: &Protection,
     name: &'static str,
-) -> Option<(Envelope, Slot)> {
+) -> Result<(Envelope, Slot), &'static str> {
     record.select(name);
-    let sealed = record.read::<Envelope>().ok()??;
-    let slot = protection.open(name, &sealed).ok()?;
-    Some((sealed, slot))
+    let sealed = record
+        .read::<Envelope>()
+        .map_err(|_| "unreadable")?
+        .ok_or("missing")?;
+    let slot = protection.open(name, &sealed).map_err(|_| "unverified")?;
+    Ok((sealed, slot))
+}
+
+// No output, identifiers or approvals. Only classify a slot after the
+// collection header has been verified with the original device key.
+fn status() -> serde_json::Value {
+    let sample = private::Record::inspect_output(|record| {
+        let header = match record.read::<Envelope>() {
+            Ok(Some(header)) => header,
+            Ok(None) => {
+                return json!({"state":match record.is_empty() {
+                    Ok(true) => "empty", Ok(false) => "missing_header", Err(_) => "unavailable",
+                }});
+            }
+            Err(_) => return json!({"state":"unreadable_header"}),
+        };
+        let protection = match Protection::unlock(&header) {
+            Ok(protection) => protection,
+            Err(Refusal::Offline | Refusal::Unsupported) => {
+                return json!({"state":"keyring_unavailable"});
+            }
+            Err(Refusal::Denied) => return json!({"state":"key_unavailable"}),
+            Err(_) => return json!({"state":"unverified_header"}),
+        };
+        let mut slots = serde_json::Map::new();
+        let mut complete = true;
+        for name in SLOTS {
+            let state = match read_slot(record, &protection, name) {
+                Ok((_, slot)) if slot.saved.is_some() => "saved",
+                Ok(_) => "empty",
+                Err(reason) => {
+                    complete = false;
+                    reason
+                }
+            };
+            slots.insert(name.into(), state.into());
+        }
+        json!({"state":if complete {"checked"} else {"partial"}, "slots":slots})
+    });
+    match sample {
+        Ok(Some(report)) => report,
+        Ok(None) => json!({"state":"absent"}),
+        Err(e) if e.kind() == io::ErrorKind::WouldBlock => json!({"state":"busy"}),
+        Err(_) => json!({"state":"unavailable"}),
+    }
 }
 
 impl Archive {
@@ -114,7 +161,11 @@ impl Archive {
         };
         let slots = SLOTS
             .into_iter()
-            .map(|name| read_slot(&mut record, &protection, name).map(|(_, slot)| slot))
+            .map(|name| {
+                read_slot(&mut record, &protection, name)
+                    .ok()
+                    .map(|(_, slot)| slot)
+            })
             .collect();
         Ok(Self {
             record,
@@ -229,6 +280,7 @@ fn scope(task: &str, exact: &str) -> Result<(TaskId, Target), Refusal> {
 
 fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
     match args {
+        [verb] if verb == "status" => Ok(status()),
         [group, verb, id, folder]
             if group == "export" && matches!(verb.as_str(), "review" | "save") =>
         {

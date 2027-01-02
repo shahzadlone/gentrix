@@ -1643,6 +1643,10 @@ On Linux the first save creates a random device key using `/usr/bin/secret-tool`
 - To restore offline, send the `check-copy` review on stdin to `gentrix archive restore review FILE`. Inspect the destination and cut, then send **that new review** to `gentrix archive restore save FILE`. Recheck after a file or collection change. `archive list` reports `restored.source`, `original` and `restoredUnixMs` for restored entries without printing text.
 - A damaged or missing slot is counted under `unavailable`. Read intact snapshots separately. Changes are blocked until the original set is recovered. An incomplete first setup or unreadable header blocks the collection, not terminal use.
 
+To identify affected files, open **Device data… → Check text storage** or run `gentrix archive status`. This separate check may prompt for the original login keyring. It works offline, does not initialize a missing collection, and reports `busy` rather than waiting behind a writer. It prints no paths, snapshot IDs or text. A missing, unreadable or unverified header or unavailable key prevents all slot checks.
+
+After the header is verified, `slots` lists each record as `saved`, `empty`, `missing`, `unreadable` (including unsafe permissions or an unsupported file), or `unverified` (the encrypted record could not be verified or decoded for this slot). Only verified empty records count as empty slots. Preserve the entire directory and keyring if a check fails. A successful check does not prove freshness or verify separate backups.
+
 To exercise the protected path, set `GENTRIX_TEST_KEYRING` to an absolute `gnome-keyring-daemon` executable and run `python3 -B tests/archive.py`. Add `GENTRIX_TEST_ARCHIVE_QT=1` after building the desktop to test keyboard review, cold viewing and discard. The tests start a separate session bus and temporary login collection, never the desktop's keyring.
 
 ### Choose a return point
