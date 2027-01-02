@@ -164,9 +164,37 @@ fn process_folders(client: &mut Client, target: Target) -> io::Result<(Value, Va
     Ok((leader, foreground))
 }
 
-pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::Result<()> {
+#[derive(serde::Serialize)]
+pub(super) struct Sample {
+    task: TaskId,
+    target: Target,
+    starting: String,
+    leader: Value,
+    foreground: Value,
+}
+
+impl Sample {
+    pub(super) fn matches(&self, query: &str) -> bool {
+        self.starting.contains(query)
+            || [&self.leader, &self.foreground].iter().any(|process| {
+                process["cwd"]
+                    .as_str()
+                    .is_some_and(|cwd| cwd.contains(query))
+            })
+    }
+
+    pub(super) fn unavailable(&self) -> bool {
+        self.leader["state"] == "unavailable" || self.foreground["state"] == "unavailable"
+    }
+}
+
+pub(super) fn sample(
+    client: &mut Client,
+    task: TaskId,
+    target: Target,
+) -> io::Result<Result<Sample, Refusal>> {
     if target.instance != client.instance() {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
+        return Ok(Err(Refusal::Stale));
     }
     let starting = match client.request(Action::StartingFolder { task, target })? {
         Outcome::StartingFolder {
@@ -174,13 +202,24 @@ pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::
             target: original,
             starting,
         } if found == task && original == target && starting.starts_with('/') => starting,
-        Outcome::Refused(reason) => return print_outcome(Outcome::Refused(reason)),
+        Outcome::Refused(reason) => return Ok(Err(reason)),
         _ => return Err(invalid()),
     };
     let (leader, foreground) = process_folders(client, target)?;
-    print_private(
-        &json!({"task":task, "target":target, "starting":starting, "leader":leader, "foreground":foreground}),
-    )
+    Ok(Ok(Sample {
+        task,
+        target,
+        starting,
+        leader,
+        foreground,
+    }))
+}
+
+pub(super) fn inspect(client: &mut Client, task: TaskId, target: Target) -> io::Result<()> {
+    match sample(client, task, target)? {
+        Ok(sample) => print_private(&sample),
+        Err(reason) => print_outcome(Outcome::Refused(reason)),
+    }
 }
 
 impl Leader {

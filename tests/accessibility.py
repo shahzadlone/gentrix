@@ -120,7 +120,9 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
 
     def test_process_coverage_omits_names_and_only_the_scoped_cell_reports_the_pid(self):
-        pane = self.cli('open', '--purpose', 'PrivateWorker', '--', '/bin/cat')
+        private = self.root / 'privatepath'
+        private.mkdir()
+        pane = self.cli('open', '--purpose', 'PrivateWorker', '--cwd', private, '--', '/bin/cat')
         unopened = self.cli('space-new', 'Unopened')
         other = self.cli('open', '--space', unopened, '--purpose', 'Unrelated', '--', '/bin/cat')
         before = self.status(other)
@@ -1103,12 +1105,32 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, ['Up'])
         wait_for(lambda: read_node(bus, query).focused, 'back to the sampled query')
         focus(kind)
+        type_keys(screen, ['End'])
+        find('Read folders')
+        focus(query)
+        type_keys(screen, ['Control_L+a', *'privatepath'])
+        assert detail(read_node(bus, query)) == 'No destination selected'
+        press('Read folders')
+        expect(['Tasks checked: 2/2 · Processes observed: 2 · Jump opens the task, not the sampled PID.',
+                'Tasks checked: 2/2 · Jump opens the task, not the folder.'])
+        focus(query)
+        wait_for(lambda: 'Result 1 of 1' in detail(read_node(bus, query)), 'sampled folder')
+        worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')
+        assert 'Matched folders: Starting, Original' in detail(worker), detail(worker)
+        assert 'privatepath' not in detail(worker) and 'Process at check:' not in detail(worker)
+        preview = find('Destination preview')
+        assert 'privatepath' in read_node(bus, preview).text
+        capture_desktop(screen, '.folder-scope.png')
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'back to the folder query')
+        focus(kind)
         type_keys(screen, ['Home'])
+        assert read_node(bus, query).text == '' and 'privatepath' not in read_node(bus, preview).text
         focus(query)
         type_keys(screen, ['Control_L+a', *'privateworker'])
         worker = focused_cell(screen, bus, events, 'Down', 'PrivateWorker')
         assert 'Process at check:' not in detail(worker) and source in detail(worker), detail(worker)
-        assert len(announcements()) == 1
+        assert 'Matched folders:' not in detail(worker) and len(announcements()) == 2
         type_keys(screen, ['Escape'])
         return_to_desk()
         wait_for(lambda: current().focused, 'returned terminal')

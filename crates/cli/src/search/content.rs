@@ -3,6 +3,7 @@
 use super::*;
 use gentrix_client::Grid;
 
+pub(crate) mod folders;
 pub(crate) mod prompts;
 
 #[derive(Default)]
@@ -64,6 +65,36 @@ impl Scope {
             args = rest;
         }
         Ok(scope)
+    }
+
+    fn validate(&self, layout: &Layout) -> Result<(), Refusal> {
+        if self.revision.is_some_and(|r| r != layout.revision) {
+            return Err(Refusal::Stale);
+        }
+        if self
+            .space
+            .is_some_and(|id| !gentrix_core::layout::has_space(layout, id))
+        {
+            return Err(Refusal::Missing);
+        }
+        Ok(())
+    }
+
+    fn tabs<'a>(&self, layout: &'a Layout) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
+        layout.tabs.iter().filter_map(move |tab| {
+            let space = tab.space.unwrap_or(layout.space);
+            let state = if tab.end.is_some() {
+                State::Ended
+            } else if tab.hold.is_some() {
+                State::Parked
+            } else {
+                State::Open
+            };
+            if self.space.is_some_and(|s| space != s) || self.state.is_some_and(|s| state != s) {
+                return None;
+            }
+            Some((tab, space, state))
+        })
     }
 }
 
@@ -187,14 +218,8 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let bytes = output::read_literal()?;
     let query = bytes.as_str();
     let (layout, _) = tabs::tabs(client)?;
-    if scope.revision.is_some_and(|r| r != layout.revision) {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
-    }
-    if scope
-        .space
-        .is_some_and(|s| !gentrix_core::layout::has_space(&layout, s))
-    {
-        return print_outcome(Outcome::Refused(Refusal::Missing));
+    if let Err(reason) = scope.validate(&layout) {
+        return print_outcome(Outcome::Refused(reason));
     }
     // Command search never requests a viewport. In particular, a missing
     // mark cannot silently expand the read to an unfinished input line.
@@ -232,18 +257,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         results: Vec::new(),
     };
     let deadline = Instant::now() + Duration::from_secs(3);
-    for tab in &layout.tabs {
-        let space = tab.space.unwrap_or(layout.space);
-        let state = if tab.end.is_some() {
-            State::Ended
-        } else if tab.hold.is_some() {
-            State::Parked
-        } else {
-            State::Open
-        };
-        if scope.space.is_some_and(|s| space != s) || scope.state.is_some_and(|s| state != s) {
-            continue;
-        }
+    for (tab, space, state) in scope.tabs(&layout) {
         for target in tab.targets() {
             report.eligible += 1;
             if report.eligible > 64 || Instant::now() >= deadline {

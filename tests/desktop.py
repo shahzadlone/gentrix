@@ -3990,6 +3990,49 @@ os.read(0, 1)
         self.assertIsNone(self.status(remote)['grants']['writer']['owner'])
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_folder_search_samples_real_paths_and_jumps_without_taking_input(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Group')
+        start = self.root / 'Shared start'
+        for folder in (start, self.root / 'Live shell', self.root / 'Live [Tool]'):
+            folder.mkdir()
+        launch = ('open', '--space', space, '--purpose', 'Builder', '--cwd', start, '--')
+        duplicate = self.cli(*launch, '/bin/sh', '-i')
+        # Leave the original shell waiting in a different folder from its foreground job.
+        target = self.cli(*launch, '/bin/sh', '-i', '-c', '''cd "../Live shell" || exit 1
+/bin/sh -c 'cd "../Live [Tool]" && printf ready && exec cat'
+exit $?''')
+        self.cli('wait-output', target, '3', '--screen', 'ready')
+        ended = self.cli(*launch, '/bin/true')
+        self.cli('wait', ended, '3')
+        # Process exit alone doesn't end the tab. Review that exact parked tab.
+        from layout import Layout
+        address = json.loads(self.cli('address', ended))
+        self.cli('park', address['tab'], address['tabRevision'], 'unlimited')
+        held = next(tab for tab in Layout.tabs(self) if tab['id'] == address['tab'])
+        fd, proc, _ = Layout.review(self, held, held['hold']['operation'])
+        os.write(fd, f"end {held['id']}\n".encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+        def inventory():
+            return {s['target']['pane']: s for s in json.loads(self.cli('list'))}
+        before = inventory()
+        status = before[target]
+        self.assertNotEqual(status['pid'], status['foreground'])
+        screen = self.cli('capture', target)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--folder-search', origin, target,
+                str(status['pid']), str(status['foreground'])],
+               cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'kept-draft\n')
+        after = inventory()
+        self.assertEqual(before.keys(), after.keys())
+        self.assertEqual(after[origin]['grants']['writer']['generation'], '1')
+        for pane in (duplicate, target, ended):
+            self.assertEqual(after[pane]['grants'], before[pane]['grants'])
+        self.assertEqual(self.cli('capture', target), screen)
+
     def test_process_filters_do_not_use_titles_or_take_input(self):
         origin = self.cli('open', '--purpose', 'cat', '--', '/bin/sh', '-i')
         space = self.cli('space-new', 'Group')

@@ -155,6 +155,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix address --explain --stdin [--instance BOOT KEEPER]  (same selector on stdin, no trailing newline)\n\
   gentrix jobs PANE [--resources | --foreground] [--target JSON]\n\
   gentrix jobs task:ID --folders --target JSON\n\
+  gentrix search-folders [--stdin] [--space ID] [--state open|parked|ended] [--layout REV] [--instance BOOT KEEPER]  (private paths; --stdin filters by literal case-sensitive substring)\n\
   gentrix resources [--instance BOOT KEEPER]  (compare local task samples without attaching)\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
@@ -753,6 +754,7 @@ fn run() -> io::Result<()> {
             | "browse"
             | "search"
             | "search-output"
+            | "search-folders"
             | "command-at"
             | "search-blocked"
             | "search-branches"
@@ -1274,6 +1276,7 @@ fn run() -> io::Result<()> {
             print_outcome(client.request(action)?)?;
         }
         ("search-output", args) => search::scan(&mut client, args)?,
+        ("search-folders", args) => search::folders::scan(&mut client, args)?,
         ("search-blocked", [space, args @ ..]) => search::blocked(&mut client, space, args)?,
         ("search-branches", args) => search::branches(&mut client, args)?,
         ("browse", []) => screen::browse(client, "")?,

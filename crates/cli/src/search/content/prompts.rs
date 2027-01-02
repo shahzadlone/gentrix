@@ -87,14 +87,8 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let query = bytes.as_str();
     let units = query.encode_utf16().count();
     let (layout, _) = tabs::tabs(client)?;
-    if scope.revision.is_some_and(|r| r != layout.revision) {
-        return print_outcome(Outcome::Refused(Refusal::Stale));
-    }
-    if scope
-        .space
-        .is_some_and(|id| !gentrix_core::layout::has_space(&layout, id))
-    {
-        return print_outcome(Outcome::Refused(Refusal::Missing));
+    if let Err(reason) = scope.validate(&layout) {
+        return print_outcome(Outcome::Refused(reason));
     }
     let state = scope.state.map(|state| match state {
         State::Open => "open",

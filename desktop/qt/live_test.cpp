@@ -27730,6 +27730,161 @@ private slots:
         QTRY_VERIFY(QFile::exists("proof"));
     }
 
+    void folderSearch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QTRY_VERIFY(search->isEnabled());
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo kept");
+        QTRY_VERIFY(origin->toPlainText().contains("echo kept"));
+        QApplication::clipboard()->setText("keep clipboard");
+
+        QWidget *dialog = nullptr;
+        QComboBox *kind = nullptr, *space = nullptr, *state = nullptr;
+        QPushButton *scan = nullptr, *jump = nullptr;
+        QLineEdit *query = nullptr;
+        QTreeWidget *rows = nullptr;
+        QLabel *coverage = nullptr;
+        QPlainTextEdit *preview = nullptr;
+        const auto show = [&] {
+            QTRY_VERIFY(search->isEnabled());
+            search->click();
+            dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "taskSearch");
+            kind = dialog->findChild<QComboBox *>("searchKind");
+            space = dialog->findChild<QComboBox *>("searchSpace");
+            state = dialog->findChild<QComboBox *>("searchState");
+            query = dialog->findChild<QLineEdit *>("searchQuery");
+            rows = dialog->findChild<QTreeWidget *>("searchResults");
+            preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
+            scan = dialog->findChild<QPushButton *>("searchSample");
+            coverage = dialog->findChild<QLabel *>("sampleCoverage");
+            jump = dialog->findChild<QPushButton *>("searchJump");
+            QTRY_VERIFY(kind->isEnabled());
+        };
+        const auto matches = [&] {
+            int count = 0;
+            for (int i = 0; i < rows->topLevelItemCount(); ++i) count += !rows->topLevelItem(i)->isHidden();
+            return count;
+        };
+        const auto unread = [&] {
+            return scan->isEnabled() && scan->text() == "Read folders" && !jump->isEnabled() && !rows->currentItem() &&
+                   !matches() && !preview->toPlainText().contains(QDir::currentPath()) && !holdClient(qApp, "search-folders");
+        };
+        show();
+        kind->setCurrentText("Folders");
+        query->setText("Shared start");
+        QVERIFY(scan->isVisible() && unread());
+        scan->click();
+        auto *client = holdClient(qApp, "search-folders");
+        QVERIFY(client && !client->arguments().contains("--stdin") && !client->arguments().join(' ').contains(query->text()));
+        space->setCurrentText("Group");
+        QTRY_VERIFY(unread());
+        state->setCurrentText("Ended");
+        QCOMPARE(query->text(), "Shared start");
+        scan->click();
+        QTRY_VERIFY(coverage->text().startsWith("Tasks checked: 1/1"));
+        const auto root = "\"" + QDir::currentPath() + "/";
+        const auto starting = "Starting folder: " + root + "Shared start\"";
+        QVERIFY(!jump->isEnabled() && preview->toPlainText().contains(starting));
+        QVERIFY(rows->currentItem() && rows->currentItem()->text(7) == "Starting");
+
+        state->setCurrentText("Open");
+        QVERIFY(unread());
+        scan->setFocus();
+        QTest::keyClick(scan, Qt::Key_Space);
+        QTRY_VERIFY(coverage->text().startsWith("Tasks checked: 2/2"));
+        QCOMPARE(scan->text(), "Refresh folders");
+        QCOMPARE(matches(), 2);
+        QVERIFY(!rows->isColumnHidden(7) && !rows->currentItem() && !jump->isEnabled());
+        QVERIFY(preview->toPlainText().contains("Press Down to browse"));
+        query->setFocus();
+        QTest::keyClick(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && !rows->currentItem());
+        QTest::keyClick(query, Qt::Key_Down);
+        QVERIFY(rows->hasFocus() && jump->isEnabled() && preview->toPlainText().contains(starting));
+
+        query->setFocus();
+        query->setText("Live shell");
+        const auto original = "Original process · PID " + panes[3] + ": " + root + "Live shell\"";
+        const auto foreground = "Foreground group leader · PID " + panes[4] + ": " + root;
+        QVERIFY(rows->currentItem() && preview->toPlainText().contains(original));
+        QCOMPARE(rows->currentItem()->text(7), "Original");
+        QVERIFY(!preview->toPlainText().contains(starting) && !preview->toPlainText().contains(foreground));
+        const auto task = rows->currentItem()->data(0, Qt::UserRole).toString();
+        for (const auto &miss : QStringList{"Builder", "label:Builder", "task:" + task, panes[2],
+                                          "live [Tool]", " Live [Tool]", "Live [Tool] "}) {
+            query->setText(miss);
+            QVERIFY2(!matches() && !rows->currentItem() && !jump->isEnabled(), qPrintable(miss));
+        }
+        query->setText("Live [Tool]");
+        QVERIFY(jump->isEnabled() && preview->toPlainText().contains(foreground + "Live [Tool]\""));
+        QCOMPARE(rows->currentItem()->text(7), "Foreground");
+        QVERIFY(!preview->toPlainText().contains(original) && !preview->toPlainText().contains(starting));
+
+        // Editing searches the previous read, even after the real foreground cwd moves.
+        QVERIFY(QDir().rename("Live [Tool]", "Live [Moved]"));
+        query->setText("Live [Moved]");
+        QVERIFY(!matches() && !holdClient(qApp, "search-folders"));
+        query->setText("Live ");
+        QCOMPARE(matches(), 1);
+        QVERIFY(rows->currentItem());
+        QCOMPARE(rows->currentItem()->text(7), "Original, Foreground");
+        QVERIFY(preview->toPlainText().contains(original) && preview->toPlainText().contains(foreground + "Live [Tool]\""));
+        QTest::keyPress(query, Qt::Key_Return);
+        scan->click();
+        QVERIFY(!jump->isEnabled() && !preview->toPlainText().contains(original));
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(foreground + "Live [Moved]\""));
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(dialog->isVisible() && !desk->findChild<QWidget *>(panes[2]));
+
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(kind->isEnabled() && unread());
+        QCOMPARE(query->text(), "Live ");
+        scan->click();
+        QVERIFY(!scan->isEnabled());
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(kind->isEnabled() && unread());
+        kind->setCurrentText("Tasks");
+        QVERIFY(query->text().isEmpty() && !scan->isVisible());
+        kind->setCurrentText("Folders");
+        query->setText("[Moved]");
+        QVERIFY(unread());
+        scan->click();
+        QTRY_VERIFY(jump->isEnabled() && preview->toPlainText().contains(foreground + "Live [Moved]\""));
+        QVERIFY(preview->toPlainText().contains("task:" + task) && preview->toPlainText().contains(panes[2]));
+        query->setFocus();
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".folder-search.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[2]));
+        auto *observer = desk->findChild<QWidget *>(panes[2])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(observer->hasFocus() && !observer->testAttribute(Qt::WA_InputMethodEnabled));
+        show();
+        QCOMPARE(kind->currentText(), "Folders");
+        QCOMPARE(space->currentText(), "Group");
+        QCOMPARE(state->currentText(), "Open");
+        QVERIFY(query->text().isEmpty() && unread());
+        QCOMPARE(QApplication::clipboard()->text(), "keep clipboard");
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("proof"));
+    }
+
     void processSearch()
     {
         auto desk = makeDesk({}, false);
@@ -37507,6 +37662,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "blockedSearch"});
+    if (test.panes.size() == 5 && test.panes.first() == "--folder-search")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "folderSearch"});
     if (test.panes.size() == 7 && test.panes.first() == "--processes")
         return QTest::qExec(&test, QStringList{app.applicationName(), "processSearch"});
     if (test.panes.size() == 2 && test.panes.first() == "--plain-history")

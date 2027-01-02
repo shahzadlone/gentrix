@@ -4,7 +4,7 @@ mod content;
 use super::*;
 pub(super) use blocked::blocked;
 pub(super) use branches::branches;
-pub(super) use content::{prompts, scan};
+pub(super) use content::{folders, prompts, scan};
 use serde::Serialize;
 use std::collections::{HashMap, HashSet};
 use std::io::Write;

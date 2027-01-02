@@ -22,8 +22,9 @@ inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJ
         client->setStandardInputFile(QProcess::nullDevice());
     client->setStandardErrorFile(QProcess::nullDevice());
     QObject::connect(owner, &QObject::destroyed, client, &QProcess::kill);
-    // A full portable map may be 4 MiB before its per-row review labels.
-    const auto limit = (args.value(0) == "map" ? 8 : 2) * 1024 * 1024;
+    // A full portable map may be 4 MiB before review labels. A folder
+    // sample can include three JSON-escaped paths for each of 64 tasks.
+    const auto limit = (args.value(0) == "map" || args.value(0) == "search-folders" ? 8 : 2) * 1024 * 1024;
     QObject::connect(client, &QProcess::readyReadStandardOutput, client, [client, limit] {
         if (client->bytesAvailable() > limit)
             client->kill();

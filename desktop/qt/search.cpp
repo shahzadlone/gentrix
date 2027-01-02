@@ -37,6 +37,7 @@
 #include <QShortcut>
 #include <QSignalBlocker>
 #include <QScrollBar>
+#include <QSet>
 #include <QTextBlock>
 #include <QSysInfo>
 #include <QTreeWidget>
@@ -89,6 +90,51 @@ void SearchFilter::QueryRange::restore(QLineEdit *query) const
 }
 
 namespace {
+
+QString quotedFolder(const QJsonValue &path)
+{
+    // A literal newline or direction control must not introduce another heading.
+    const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
+    return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
+}
+
+// Keep raw paths only with the explicit sample. Rows and their accessible
+// descriptions identify the matching roles; render paths only in the preview.
+struct FolderSample {
+    QJsonObject data;
+    enum Role { Starting = 1, Original = 2, Foreground = 4 };
+    int roles = 0;
+
+    int match(const QString &query, QStringList &names)
+    {
+        roles = 0;
+        int best = 4;
+        const auto consider = [&](Role role, const QString &name, const QString &path) {
+            if (path.isEmpty()) return;
+            const auto at = path.indexOf(query);
+            if (at < 0) return;
+            roles |= role;
+            names << name;
+            best = qMin(best, query.isEmpty() ? 0 : at ? 3 : query.size() == path.size() ? 1 : 2);
+        };
+        consider(Starting, "Starting", data["starting"].toString());
+        consider(Original, "Original", data["leader"].toObject()["cwd"].toString());
+        consider(Foreground, "Foreground", data["foreground"].toObject()["cwd"].toString());
+        return best;
+    }
+
+    QString preview() const
+    {
+        QString text;
+        if (roles & Starting) text += "\nStarting folder: " + quotedFolder(data["starting"]);
+        const auto process = [&](const QString &label, const QJsonObject &row) {
+            text += "\n" + label + " · PID " + QString::number(row["pid"].toInteger()) + ": " + quotedFolder(row["cwd"]);
+        };
+        if (roles & Original) process("Original process", data["leader"].toObject());
+        if (roles & Foreground) process("Foreground group leader", data["foreground"].toObject());
+        return text;
+    }
+};
 
 // Sorting must not use the previous query's ordering to break a tie.
 class Destination final : public QTreeWidgetItem {
@@ -199,7 +245,8 @@ public:
                 if (!treeWidget()->isColumnHidden(6) && !text(6).isEmpty())
                     info += " · Process at check: " + text(6);
                 if (!treeWidget()->isColumnHidden(7)) {
-                    if (inclusion.isString()) info += " · Project HEAD at check: " + text(7);
+                    if (folders.roles) info += " · Matched folders: " + text(7);
+                    else if (inclusion.isString()) info += " · Project HEAD at check: " + text(7);
                     else if (inclusion.isObject()) info += " · Reported block · Unverified";
                     else if (inclusion.isNull()) info += " · In selected space · Reports not checked";
                     else if (!readers.isEmpty()) info += " · Read-only viewers: " + text(7);
@@ -264,7 +311,14 @@ public:
             return;
         }
         const auto &query = scope.query;
-        if (scope.kind == SearchFilter::Processes) {
+        if (scope.kind == SearchFilter::Folders) {
+            QStringList roles;
+            if (!folders.data.isEmpty()) {
+                const auto rank = folders.match(query, roles);
+                if (folders.roles) score = rank;
+            }
+            setText(7, roles.join(", "));
+        } else if (scope.kind == SearchFilter::Processes) {
             matchProcesses(query);
         } else if (by == MatchBy::Viewer) {
             for (const auto &reader : std::as_const(readers)) {
@@ -329,6 +383,7 @@ public:
     const QJsonObject record;
     const QString route;
     QString fixed, reported, alias, processPreview;
+    FolderSample folders;
     // Undefined: excluded. Null: included by space. Object: blocked claim. String: branch hint.
     QJsonValue inclusion{QJsonValue::Undefined};
     QList<Destination *> members;
@@ -393,7 +448,8 @@ public:
         auto by = MatchBy::Text;
         std::optional<DestinationAddress> address;
         QStringList words;
-        if (scope.kind != SearchFilter::Processes) {
+        const bool literal = scope.kind == SearchFilter::Processes || scope.kind == SearchFilter::Folders;
+        if (!literal) {
             if (scope.kind == SearchFilter::Viewers && scope.query.startsWith("viewer:", Qt::CaseInsensitive)) {
                 by = MatchBy::Viewer;
                 scope.query = scope.query.mid(7).trimmed();
@@ -411,7 +467,7 @@ public:
         const QSignalBlocker blocker(this);
         Destination *match = nullptr;
         const bool checkNames = !scope.query.isEmpty() && !address && by != MatchBy::Purpose && by != MatchBy::Viewer &&
-                                scope.kind != SearchFilter::Processes && scope.kind != SearchFilter::Branches;
+                                !literal && scope.kind != SearchFilter::Branches;
         int matches = 0, named = 0;
         for (int i = 0; i < topLevelItemCount(); ++i) {
             auto *entry = static_cast<Destination *>(topLevelItem(i));
@@ -456,10 +512,10 @@ public:
             entry->total = matches;
         }
         publishOrder();
-        // A branch is neither a project nor a task identity. The same
-        // label can describe unrelated roots and many panes in one root.
+        // Neither a branch nor a folder uniquely identifies a task.
         auto *first = topLevelItem(0);
-        const bool chooseFirst = ambiguity.isEmpty() && (scope.kind != SearchFilter::Branches || matches < 2);
+        const bool shared = scope.kind == SearchFilter::Branches || scope.kind == SearchFilter::Folders;
+        const bool chooseFirst = ambiguity.isEmpty() && (!shared || matches < 2);
         setCurrentItem(origin ? match : chooseFirst && first && !first->isHidden() ? first : nullptr, 0,
                        QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
         return ambiguity;
@@ -517,13 +573,6 @@ public:
     }
 
 private:
-    static QString quoted(const QJsonValue &path)
-    {
-        // Also escape line breaks and tabs so a path cannot add another heading.
-        const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
-        return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
-    }
-
     static QString observation(const QJsonObject &process, bool foreground)
     {
         const auto state = process["state"];
@@ -532,7 +581,7 @@ private:
         const auto pid = process["pid"].toInteger();
         if (state != "observed" || pid <= 0 || !process["cwd"].toString().startsWith('/'))
             return "Folder unavailable";
-        return "PID " + QString::number(pid) + " · Observed\n" + quoted(process["cwd"]);
+        return "PID " + QString::number(pid) + " · Observed\n" + quotedFolder(process["cwd"]);
     }
 
     void read()
@@ -547,7 +596,7 @@ private:
                 paths->setPlainText("No verified folders. The task changed, the desk is offline or this keeper lacks folder reporting.");
                 return;
             }
-            paths->setPlainText("Starting folder · Requested at launch\n" + quoted(data["starting"]) +
+            paths->setPlainText("Starting folder · Requested at launch\n" + quotedFolder(data["starting"]) +
                                 "\n\nOriginal process · " + observation(data["leader"].toObject(), false) +
                                 "\n\nForeground group leader · " + observation(data["foreground"].toObject(), true));
         });
@@ -838,7 +887,7 @@ public:
         auto *filters = new QHBoxLayout;
         kind->setObjectName("searchKind");
         kind->setAccessibleName("Destination type");
-        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere", "Recent tasks", "Branches", "Open viewers"});
+        kind->addItems({"All destinations", "Tasks", "Empty spaces", "Processes", "All tabs", "Space or blocked elsewhere", "Recent tasks", "Branches", "Open viewers", "Folders"});
         kind->setCurrentIndex(filter.kind);
         space->setObjectName("searchSpace");
         space->setAccessibleName("Space");
@@ -851,8 +900,14 @@ public:
             state->addItem(label, label);
         if (!filter.state.isEmpty())
             state->setCurrentIndex(state->findData(filter.state));
-        connect(kind, &QComboBox::currentIndexChanged, this, [this, activeSpace] {
+        connect(kind, &QComboBox::currentIndexChanged, this, [this, activeSpace, wasFolders = checkingFolders()]() mutable {
             const QSignalBlocker initializing(space);
+            if (wasFolders) {
+                const QSignalBlocker editing(query);
+                query->setText({});
+                blurredRange.reset();
+            }
+            wasFolders = checkingFolders();
             space->setItemText(0, checkingBlocks() ? "Choose a space" : "All spaces");
             if (checkingBlocks() && !space->currentIndex())
                 space->setCurrentIndex(qMax(0, space->findData(activeSpace)));
@@ -862,7 +917,7 @@ public:
             if (needsSample()) discardSample();
         });
         connect(state, &QComboBox::currentIndexChanged, this, [this] {
-            if (checkingProcesses()) discardSample();
+            if (checkingProcesses() || checkingFolders()) discardSample();
         });
         for (auto *choice : {kind, space, state}) {
             filters->addWidget(choice, 1);
@@ -1062,7 +1117,7 @@ private:
     {
         // Output search accepts one space, not an arbitrary set of tasks.
         // Never silently widen the user's intended read scope.
-        output->setEnabled(loaded && !checkingBlocks() && !checkingBranches() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
+        output->setEnabled(loaded && !checkingBlocks() && !checkingBranches() && !checkingFolders() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
                            kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
     }
 
@@ -1224,6 +1279,11 @@ private:
     SearchFilter returnPoint() const
     {
         auto point = scope();
+        if (checkingFolders()) {
+            // Keep the scope but never carry a private path or selection into a visit.
+            point.query.clear();
+            return point;
+        }
         point.position = position();
         if (revealedFrom) point.position->top = *revealedFrom;
         return point;
@@ -1233,7 +1293,8 @@ private:
     bool checkingBlocks() const { return kind->currentIndex() == SearchFilter::SpaceOrBlocked; }
     bool checkingBranches() const { return kind->currentIndex() == SearchFilter::Branches; }
     bool checkingProcesses() const { return kind->currentIndex() == SearchFilter::Processes; }
-    bool needsSample() const { return checkingProcesses() || checkingBlocks() || checkingBranches(); }
+    bool checkingFolders() const { return kind->currentIndex() == SearchFilter::Folders; }
+    bool needsSample() const { return checkingProcesses() || checkingBlocks() || checkingBranches() || checkingFolders(); }
 
     void discardSample()
     {
@@ -1244,6 +1305,7 @@ private:
                 entry->inclusion = QJsonValue::Undefined;
                 entry->readers.clear();
                 entry->setProcesses({});
+                entry->folders = {};
                 entry->setText(7, {});
             }
             sampled = false;
@@ -1262,6 +1324,14 @@ private:
                 entry->setText(7, numbers.join(", "));
             }
             sampled = true;
+        }
+        if (checkingFolders()) {
+            const bool eligible = state->currentData() != "Empty";
+            sample->setEnabled(loaded && eligible);
+            sample->setText("Read folders");
+            sampleCoverage->setText(eligible ? "Read private starting and process folders in the selected spaces and tab states. Text filters after the read." :
+                "Empty spaces have no task folders. Choose Open, Parked, Ended or All states.");
+            return;
         }
         if (checkingProcesses()) {
             const auto filter = state->currentData().toString();
@@ -1373,6 +1443,48 @@ private:
         return true;
     }
 
+    bool applyFolders(const QJsonObject &data)
+    {
+        const auto here = space->currentData().toString(), filter = state->currentData().toString().toLower();
+        const int eligible = data["eligible"].toInt(-1), scanned = data["scanned"].toInt(-1);
+        const int unavailable = data["unavailable"].toInt(-1);
+        const auto results = data["results"].toArray();
+        if (data["instance"] != owner || data["revision"] != revision || !data["results"].isArray() ||
+            (here.isEmpty() ? !data["space"].isNull() : data["space"] != here) ||
+            (filter.isEmpty() ? !data["state"].isNull() : data["state"] != filter) ||
+            !data["limited"].isBool() || data["limited"].toBool() != (scanned < eligible) || scanned > eligible ||
+            scanned != results.size() || unavailable < 0 || unavailable > scanned) return false;
+        QSet<Destination *> expected;
+        for (auto *entry : std::as_const(tasks)) {
+            const auto &row = entry->record;
+            const auto placement = row["ended"].toBool() ? "ended" : row["parked"].toBool() ? "parked" : "open";
+            if ((here.isEmpty() || row["space"] == here) && (filter.isEmpty() || filter == placement)) expected.insert(entry);
+        }
+        if (expected.size() != eligible) return false;
+        for (const auto &value : results) {
+            const auto group = value.toObject();
+            auto *entry = tasks.value(group["task"].toString());
+            if (!expected.remove(entry) || !group["starting"].toString().startsWith('/')) return false;
+            for (const auto *key : {"target", "space", "tab", "parked", "ended"})
+                if (group[key] != entry->record[key]) return false;
+            for (const auto *key : {"leader", "foreground"}) {
+                const auto process = group[key].toObject();
+                if (process["state"] == "observed") {
+                    if (process["pid"].toInteger() <= 0 || !process["cwd"].toString().startsWith('/')) return false;
+                } else if (process.contains("cwd")) return false;
+            }
+        }
+        for (const auto &value : results) {
+            const auto group = value.toObject();
+            tasks.value(group["task"].toString())->folders.data = group;
+        }
+        QString message = QString("Tasks checked: %1/%2").arg(scanned).arg(eligible);
+        if (unavailable) message += QString(" · %1 with unavailable folders").arg(unavailable);
+        if (scanned < eligible) message += " · Scan limit reached";
+        sampleCoverage->setText(message + " · Jump opens the task, not the folder.");
+        return true;
+    }
+
     bool applyProcesses(const QJsonObject &data)
     {
         const auto here = space->currentData().toString(), filter = state->currentData().toString().toLower();
@@ -1418,9 +1530,9 @@ private:
         sample->setEnabled(false);
         const auto here = space->currentData().toString();
         QStringList request;
-        if (checkingProcesses()) {
-            sampleCoverage->setText("Reading local process names and PIDs in scope…");
-            request << "processes";
+        if (checkingProcesses() || checkingFolders()) {
+            sampleCoverage->setText(checkingFolders() ? "Reading private folders in scope…" : "Reading local process names and PIDs in scope…");
+            request << (checkingFolders() ? "search-folders" : "processes");
             if (!here.isEmpty()) request << "--space" << here;
             if (state->currentIndex()) request << "--state" << state->currentData().toString().toLower();
         } else if (checkingBranches()) {
@@ -1438,9 +1550,12 @@ private:
             sampleLookup->deleteLater();
             sampleLookup = nullptr;
             sample->setEnabled(true);
-            const bool ok = checkingProcesses() ? applyProcesses(data) : checkingBranches() ? applyBranches(data) : applyBlocks(data);
+            const bool ok = checkingFolders() ? applyFolders(data) : checkingProcesses() ? applyProcesses(data) :
+                            checkingBranches() ? applyBranches(data) : applyBlocks(data);
             if (!ok) {
-                sampleCoverage->setText(checkingProcesses() ? "No verified process list. Refresh the desk list, then read processes again." :
+                sampleCoverage->setText(checkingFolders() ? (data["refused"] == "unsupported" ? "This keeper cannot report task folders." :
+                    "No verified folder list. Refresh the desk list, then read folders again.") :
+                    checkingProcesses() ? "No verified process list. Refresh the desk list, then read processes again." :
                     checkingBranches() ? "No verified sample. Refresh the desk list, then check branches again." :
                     data["refused"] == "unsupported" ? "This keeper cannot check counts without report text." :
                     "No verified sample. Refresh the desk list, then check reports again.");
@@ -1451,7 +1566,8 @@ private:
                 announce(sampleCoverage, sampleCoverage->text());
             if (!ok) return;
             sampled = true;
-            sample->setText(checkingProcesses() ? "Refresh processes" : checkingBranches() ? "Recheck branches" : "Recheck reports");
+            sample->setText(checkingFolders() ? "Refresh folders" : checkingProcesses() ? "Refresh processes" :
+                            checkingBranches() ? "Recheck branches" : "Recheck reports");
             projectRows();
         });
     }
@@ -1469,11 +1585,11 @@ private:
         auto selection = scope();
         const bool processes = selection.kind == SearchFilter::Processes;
         const auto trimmed = selection.query.trimmed();
-        const bool purpose = !processes && trimmed.startsWith("label:", Qt::CaseInsensitive);
+        const bool purpose = !processes && !checkingFolders() && trimmed.startsWith("label:", Qt::CaseInsensitive);
         if (purpose) {
             // Keep the exact payload, including any trailing whitespace.
             selection.query.remove(0, selection.query.indexOf(':') - 5);
-        } else selection.query = trimmed;
+        } else if (!checkingFolders()) selection.query = trimmed;
         selector.clear();
         if (!switching && linked.isEmpty() && !needsSample()) {
             if (purpose) {
@@ -1498,15 +1614,18 @@ private:
         rows->headerItem()->setText(5, grouped ? "Project" : "Window name");
         rows->setColumnHidden(5, needsSample() || (!grouped && !hasNames));
         rows->setColumnHidden(6, !processes);
-        rows->headerItem()->setText(7, viewing() ? "Viewers" : checkingBranches() ? "Branch" : "Included for");
-        rows->setColumnHidden(7, !checkingBranches() && !checkingBlocks() && !viewing());
+        rows->headerItem()->setText(7, viewing() ? "Viewers" : checkingFolders() ? "Matched folders" : checkingBranches() ? "Branch" : "Included for");
+        rows->setColumnHidden(7, !checkingFolders() && !checkingBranches() && !checkingBlocks() && !viewing());
         rows->setAccessibleName(viewing() ? "Tasks with read-only viewers in this app" : grouped ? "Tabs across spaces" : selection.kind == SearchFilter::Recent ?
                                 "Recent tasks in this window" : "Task destinations");
-        query->setToolTip(processes ? QString("Match an executable or PID, not a task address.") :
+        query->setInputMethodHints(checkingFolders() ? Qt::ImhSensitiveData | Qt::ImhNoPredictiveText : Qt::ImhNone);
+        query->setToolTip(checkingFolders() ? QString("Match a literal path substring. Case and spaces count. No paths are read until you choose Read folders.") :
+                          processes ? QString("Match an executable or PID, not a task address.") :
                           (checkingBranches() ? QString("Match a branch name · name: for an ID-shaped branch") :
                            QString("Match words in any order · label: exact purpose · name: names and paths only")) +
                           "\nID prefixes: task:  pane:  run:  tab:  space:  project:");
         query->setPlaceholderText(viewing() ? "viewer:number, task address or name" : checkingBranches() ? "Branch name or task address" :
+                                  checkingFolders() ? "Part of a folder path · case sensitive" :
                                   processes ? "Executable name or exact PID" : grouped ? "Tab, pane, space, project path or ID" :
                                   "Purpose, tab, title, machine, space, project path or ID");
         sample->setVisible(needsSample());
@@ -1527,7 +1646,7 @@ private:
                     ambiguity = "Purpose count unavailable. Select a result or enter a task ID.";
                 break;
             }
-        } else if (const auto colon = selection.query.indexOf(':'); !processes && colon >= 0) {
+        } else if (const auto colon = selection.query.indexOf(':'); !processes && !checkingFolders() && colon >= 0) {
             const auto field = selection.query.left(colon).toLower();
             const auto prefix = QStringView(selection.query).sliced(colon + 1).trimmed();
             if (prefix.size() < 32 && (field == "task" || field == "pane" || field == "run")) {
@@ -1743,6 +1862,10 @@ private:
                 : kind->currentIndex() == SearchFilter::Processes ? "No process selected."
                 : checkingBlocks() && !sampled ? "No report sample. Previous results are not reused."
                 : checkingBranches() && !sampled ? "No branch sample. Previous results are not reused."
+                : checkingFolders() && !sampled ? "No folder sample. Previous results are not reused."
+                : checkingFolders() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
+                    "Select a task to preview its folders. Press Down to browse."
+                : checkingFolders() ? "No matching folders in the sample. Check coverage above."
                 : !ambiguity.isEmpty() ? ambiguity
                 : checkingBranches() && rows->topLevelItem(0) && !rows->topLevelItem(0)->isHidden() ?
                     "Select a task to preview its branch and project. Press Down to browse."
@@ -1792,8 +1915,9 @@ private:
         const auto icon = map(tab, current.pane());
         diagram->setPixmap(icon.pixmap(144, 88));
         diagram->show();
-        QString text = "Local · " + machine + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
-            + "\nTab: " + current.tab;
+        QString text = "Local · " + machine + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal");
+        if (checkingFolders()) text += entry->folders.preview();
+        text += "\nTab: " + current.tab;
         if (!entry->route.isEmpty()) text += "\nDocked: " + entry->route;
         text += "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)

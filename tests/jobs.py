@@ -46,6 +46,11 @@ cd ..; echo shell-ready; read finish
         original = dict(state='observed', pid=leader, cwd=str(shell))
         foreground = dict(state='observed', pid=fg, cwd=str(tool), startedTicks=ticks)
         self.assertEqual(folders(), (original, foreground))
+        for needle in (b'private shell', b'private tool'):
+            report = json.loads(self.cli('search-folders', '--stdin', data=needle))
+            row, = report['results']
+            self.assertEqual((row['target'], row['leader'], row['foreground']), (target, original, foreground))
+            self.assertEqual(report['unavailable'], 0)
         self.assertEqual(self.status(pane)['grants'], status['grants'])
         for args in [('jobs', pane), ('jobs', pane, '--foreground'), ('list',), ('tabs',), ('events',)]:
             self.assertNotIn(str(self.root), self.cli(*args))
@@ -56,6 +61,9 @@ cd ..; echo shell-ready; read finish
         self.assertEqual(current, original)
         self.assertEqual(unavailable['state'], 'unavailable')
         self.assertIsNone(unavailable.get('cwd'))
+        report = json.loads(self.cli('search-folders', '--stdin', data=b'private tool'))
+        self.assertEqual((report['eligible'], report['scanned'], report['unavailable']), (1, 1, 1))
+        self.assertEqual(report['results'], [])
         self.cli('send', pane, data=b'next\n')
         self.cli('wait-output', pane, '3', '--screen', 'tool-moved')
         self.assertEqual(folders(), (original, dict(foreground, cwd=str(shell))))
@@ -110,6 +118,84 @@ cd ..; echo shell-ready; read finish
         self.assertEqual(view['leader'], dict(state='observed', pid=before['pid'], cwd=str(moved)))
         self.assertEqual(rpc(starting_folder=query), {'starting_folder': expected})
         self.assertEqual(self.status(pane)['grants'], before['grants'])
+
+    def test_folder_search_scopes_before_literal_matching_and_keeps_all_task_hits(self):
+        space = self.cli('space-new', 'Lab')
+        shared = self.root / 'Shared folder'
+        private = self.root / 'unrelated-private'
+        shared.mkdir()
+        private.mkdir()
+        first = self.cli('open', '--space', space, '--cwd', shared, '--', '/bin/cat')
+        second = self.cli('split', first, 'right', '1', '--cwd', shared, '--', '/bin/cat')
+        other = self.cli('open', '--space', space, '--purpose', 'private-label', '--cwd', private, '--', '/bin/cat')
+        held = self.cli('open', '--space', space, '--cwd', shared, '--', '/bin/cat')
+        self.cli('open', '--cwd', shared, '--', '/bin/cat')
+        address = json.loads(self.cli('address', held))
+        self.cli('park', address['tab'], address['tabRevision'], 'unlimited')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner = layout['instance']
+        pin = ('--layout', layout['revision'], '--instance', owner['boot'], owner['keeper'])
+        grants = [self.status(p)['grants'] for p in (first, second, other, held)]
+
+        def sample(state, query, count, expected):
+            args = ['search-folders']
+            if query is not None:
+                args.append('--stdin')
+            args.extend(['--space', space])
+            if state:
+                args.extend(['--state', state])
+            raw = self.cli(*args, *pin, data=query or b'')
+            self.assertNotIn('private-label', raw)
+            if other not in expected:
+                self.assertNotIn(str(private), raw)
+            report = json.loads(raw)
+            self.assertEqual((report['space'], report['state']), (space, state))
+            self.assertEqual((report['instance'], report['revision']), (owner, layout['revision']))
+            self.assertEqual((report['eligible'], report['scanned'], report['unavailable']), (count, count, 0))
+            self.assertFalse(report['limited'])
+            self.assertEqual([row['target']['pane'] for row in report['results']], expected)
+            for row, pane in zip(report['results'], expected, strict=True):
+                location = json.loads(self.cli('address', pane))
+                for key in ('task', 'target', 'tab', 'space'):
+                    self.assertEqual(row[key], location[key])
+                self.assertEqual((row['parked'], row['ended']), (pane == held, False))
+                self.assertEqual(row['starting'], str(private if pane == other else shared))
+                self.assertEqual(row['leader']['cwd'], row['starting'])
+                self.assertEqual(row['foreground'], {'state': 'same'})
+
+        sample('open', b'Shared fold', 3, [first, second])
+        sample('parked', None, 1, [held])
+        sample('ended', None, 0, [])
+        sample(None, None, 4, [first, second, other, held])
+        for query in (b'shared folder', b'Shared folder ', b'private-label', b'observed', address['task'].encode()):
+            sample(None, query, 4, [])
+        self.assertEqual([self.status(p)['grants'] for p in (first, second, other, held)], grants)
+        self.assertEqual(json.loads(self.cli('search', 'Shared folder'))['results'], [])
+
+    def test_folder_search_rejects_invalid_or_stale_scope_without_private_output(self):
+        import subprocess
+        path = self.root / 'private-path'
+        path.mkdir()
+        pane = self.cli('open', '--cwd', path, '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        space = layout['space']
+        self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', 'unlimited')
+        for bad in [('--space',), ('--state', 'removed'), ('--state', 'open', '--state', 'parked'),
+                    ('--space', space, '--space', space), ('--layout', '01'), ('--stdin', '--stdin'),
+                    ('--recent', '2'), ('--command',)]:
+            self.assertEqual(self.cli('search-folders', *bad, failure='Gentrix'), '')
+        for args, reason in [(('--layout', layout['revision']), 'Stale'),
+                             (('--instance', layout['instance']['boot'], 'f' * 32), 'Stale'),
+                             (('--space', 'a' * 32), 'Missing')]:
+            refused = self.cli('search-folders', '--stdin', *args, data=bytes(path), failure=reason)
+            self.assertEqual(json.loads(refused), {'refused': reason.lower()})
+        for flags, data in [([path], b''), (['--stdin'], b''), (['--stdin'], bytes(path) + b'\n'),
+                            (['--stdin'], bytes(path) + b'\xff'), (['--stdin'], bytes(path) + b'a' * 4096)]:
+            result = subprocess.run([self.bin / 'gentrix', 'search-folders', *flags], cwd=self.root,
+                                    env=self.env, input=data, capture_output=True, timeout=10)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertNotIn(bytes(path), result.stderr)
 
     def test_shell_job_groups_and_private_arguments(self):
         background = self.fifo('background')
@@ -495,6 +581,15 @@ exit 23
         self.assertEqual(choices['status'], 'ambiguous')
         result, = json.loads(self.cli('search', 'label:private-task'))['results']
         self.assertEqual((result['target']['pane'], result['ended'], result['purposeMatches']), (sibling, True, 2))
+        report = json.loads(self.cli('search-folders', '--state', 'ended'))
+        self.assertEqual((report['eligible'], report['scanned'], report['unavailable']), (1, 1, 0))
+        retained, = report['results']
+        self.assertTrue(retained['ended'])
+        self.assertEqual(retained['target'], locations[1]['target'])
+        self.assertEqual(retained['starting'], str(self.root))
+        self.assertEqual(retained['leader'], {'state': 'exited'})
+        self.assertEqual(retained['foreground'], {'state': 'exited'})
+        self.assertEqual(json.loads(self.cli('search-folders'))['eligible'], 1)
         self.assertEqual(choices['candidates'], [{k:r[k] for k in ('task', 'target', 'space', 'tab', 'tabRevision', 'state')}
                                                   for r in rows])
         keys = ('frame', 'historyRows', 'historyGap', 'alternate', 'encodedBytes')
