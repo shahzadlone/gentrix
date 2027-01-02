@@ -353,6 +353,10 @@ class Managed(LocalDesk):
         self.assertIn(b'Offline', error)
         self.assertNotEqual(proc.returncode, 0)
         self.assertEqual(json.loads(self.cli('inspect', opening['operation']))['opened'], target)
+        owner = target['instance']
+        result = self.cli('wait', '--status', 'operation:' + opening['operation'], '3', '--exit',
+                          '--instance', owner['boot'], owner['keeper'], failure='Offline')
+        self.assertEqual(json.loads(result), {'refused':'offline'})
 
     def test_exec_failure_and_fast_exit(self):
         self.cli('managed', '64', '96', '0', '--operation', OP, '--', '/nonexistent/gentrix', failure='LaunchFailed')

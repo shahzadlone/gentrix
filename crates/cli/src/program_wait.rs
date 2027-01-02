@@ -15,6 +15,23 @@ fn line(value: &impl serde::Serialize) -> io::Result<()> {
     out.flush()
 }
 
+/// A reservation is not evidence of a launch. Never use Inspect here: it
+/// can reconcile the journal, even for a zero-second observation.
+pub(super) fn published(client: &mut Client, operation: OperationId) -> io::Result<Target> {
+    let refused = |reason| io::Error::other(gentrix_client::Refused(reason));
+    match client.request(Action::Receipt { operation })? {
+        Outcome::Opened(target) if target.instance == client.instance() => Ok(target),
+        Outcome::Opened(_) => Err(refused(Refusal::Stale)),
+        Outcome::Unpublished {} => Err(refused(Refusal::Unknown)),
+        Outcome::Refused(reason) => Err(refused(reason)),
+        outcome @ Outcome::RecordedRefusal(reason) => {
+            line(&outcome)?;
+            Err(io::Error::other(format!("Recorded refusal: {reason:?}")))
+        }
+        _ => Err(refused(Refusal::Invalid)),
+    }
+}
+
 pub(super) fn wait(
     client: &mut Client,
     target: Target,
@@ -52,7 +69,8 @@ pub(super) fn wait(
         } else {
             return Err(io::ErrorKind::TimedOut.into());
         }
-        return Ok(status.exit);
+        // A drain deadline can carry a known exit without satisfying the wait.
+        return Ok(status.exit.filter(|_| observed));
     }
 }
 
@@ -75,6 +93,10 @@ pub(super) fn opened(
     let exit = wait(client, target, timeout, true, true).map_err(|error| {
         io::Error::other(format!("Opened pane {}; exit observation failed: {error}. Check the original pane, do not relaunch", target.pane))
     })?;
+    code(exit)
+}
+
+pub(super) fn code(exit: Option<i32>) -> io::Result<ExitCode> {
     Ok(ExitCode::from(match exit {
         Some(code @ 0..=255) => code as u8,
         Some(signal @ -64..=-1) => (128 - signal) as u8,

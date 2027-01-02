@@ -761,6 +761,12 @@ with open('drain') as gate:
         self.assertEqual(proc.returncode, 23)
         self.assertEqual(final, dict(target=target, observed=True, until='exit', exit=23, eof=False))
         self.cli('wait-output', pane, '3', '--screen', 'still-open')
+        owner = target['instance']
+        for ref in [pane, 'operation:' + OP, 'task:' + json.loads(self.cli('address', pane))['task']]:
+            check = sp.run([self.bin / 'gentrix', 'wait', '--status', ref, '0', '--instance', owner['boot'], owner['keeper']],
+                           cwd=self.root, env=self.env, capture_output=True, timeout=3)
+            self.assertEqual(check.returncode, 124, check.stderr)
+            self.assertEqual(json.loads(check.stdout), dict(final, until='drain', observed=False))
         replay = sp.run([self.bin / 'gentrix', *args[:4], '0', *args[5:]], cwd=self.root, env=self.env, capture_output=True, timeout=4)
         self.assertEqual(replay.returncode, 23, replay.stderr)
         self.assertEqual(list(map(json.loads, replay.stdout.splitlines())), [opened, final])

@@ -311,7 +311,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix capture PANE --command|--output [--format text|ansi|html] [--frame REV] [--target JSON]  (--frame requires --target)\n\
   gentrix resize PANE COLS ROWS [--generation REV] [--target JSON]\n\
       --generation requires --target and the free writer generation from controls (size generation for resize)\n\
-  gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait [--observe|--status] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait --observe|--status operation:ID SECONDS [--exit] --instance BOOT KEEPER  (published launch only; no retry)\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, USAGE)
@@ -732,11 +733,12 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     ) {
         config::check_host(false)?;
     }
-    let (rest, observe_wait) = match (command.as_str(), rest) {
+    let (rest, observe_wait, child_status) = match (command.as_str(), rest) {
         ("wait" | "wait-close" | "wait-output", [flag, args @ ..]) if flag == "--observe" => {
-            (args, true)
+            (args, true, false)
         }
-        _ => (rest, false),
+        ("wait", [flag, args @ ..]) if flag == "--status" => (args, true, true),
+        _ => (rest, false, false),
     };
     // Guard the request on the same verified connection. Pinned commands
     // never bootstrap a missing authority, even for a catalog preview.
@@ -1422,7 +1424,14 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             println!("{}", serde_json::to_string(&location)?);
         }
         (_, [pane, options @ ..]) => {
-            let lookup = if let Some(value) = pane.strip_prefix("temporary:") {
+            let lookup = if command == "wait"
+                && let Some(value) = pane.strip_prefix("operation:")
+            {
+                if !observe_wait || expected.is_none() {
+                    return Err(invalid());
+                }
+                program_wait::published(&mut client, value.parse().map_err(io::Error::other)?)
+            } else if let Some(value) = pane.strip_prefix("temporary:") {
                 let id: PaneId = value.parse().map_err(io::Error::other)?;
                 client.temporaries().and_then(|sessions| {
                     sessions
@@ -1672,8 +1681,12 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
                         _ => return Err(invalid()),
                     };
                     let timeout = program_wait::timeout(secs)?;
-                    program_wait::wait(&mut client, target, timeout, exit_only, observe_wait)
-                        .inspect_err(report)?;
+                    let result =
+                        program_wait::wait(&mut client, target, timeout, exit_only, observe_wait)
+                            .inspect_err(report)?;
+                    if child_status {
+                        *exit_code = program_wait::code(result)?;
+                    }
                 }
                 ("key", args) => keys::send(client, target, args, generation)?,
                 ("send" | "paste", args) => {

@@ -487,13 +487,18 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
     let host = Pin::Host(instance);
     let focus = match context {
         Scope::Operation { operation } => {
-            if method != RECEIPT.0 {
-                return None;
-            }
-            Pin::Operation {
+            let scope = Pin::Operation {
                 instance,
                 id: *operation,
+            };
+            if method != RECEIPT.0 {
+                return if wait::can_read_receipt(info) {
+                    wait::example(method, scope)
+                } else {
+                    None
+                };
             }
+            scope
         }
         Scope::Task(_)
             if matches!(
@@ -539,7 +544,7 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
         .map(|r| (focus, r))
         .or_else(|| host.route(method).map(|r| (host, r)))
     else {
-        return wait::example(method, context).or_else(|| {
+        return wait::example(method, focus).or_else(|| {
             if info.storage_fault.is_some() {
                 None
             } else {
@@ -710,17 +715,15 @@ pub(super) fn schema(info: &Description) -> Value {
     let reference =
         record(json!({"reference":record(json!({"instance":instance,"task":id,"target":target}))}));
     let tab = record(json!({"tab":record(json!({"instance":instance,"id":id}))}));
-    wait::schemas(info, &task, &tab, &mut choices);
+    let operation = record(json!({"operation":record(json!({"instance":instance,"id":id}))}));
+    wait::schemas(info, &task, &tab, &operation, &mut choices);
     let space = record(
         json!({"space":record(json!({"instance":instance,"id":id,"layoutRevision":revision}))}),
     );
     preview::schemas(info, &tab, &space, &mut choices);
     for (scope, routes) in [
         (record(json!({"host":instance})), HOST),
-        (
-            record(json!({"operation":record(json!({"instance":instance,"id":id}))})),
-            OPERATION,
-        ),
+        (operation, OPERATION),
         (tab, TAB),
         (space, SPACE),
         (task, TASK),

@@ -95,6 +95,23 @@ impl Wait<'_> {
                     seconds,
                 ]);
             }
+            (Until::Exit | Until::Drain, Pin::Operation { instance, id }) => {
+                let mut args = vec![
+                    "wait".into(),
+                    "--observe".into(),
+                    format!("operation:{id}"),
+                    seconds,
+                ];
+                if self.until == Until::Exit {
+                    args.push("--exit".into());
+                }
+                args.extend([
+                    "--instance".into(),
+                    instance.boot.to_string(),
+                    instance.keeper.to_string(),
+                ]);
+                return Ok(args);
+            }
             (Until::Tab, _) => return Err(Refusal::Invalid),
             (_, Pin::Task { id, target }) => (id, target),
             _ => return Err(Refusal::Invalid),
@@ -140,10 +157,13 @@ impl Wait<'_> {
     }
 }
 
-pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
-    let Scope::Task(task) = context else {
-        return None;
-    };
+pub(super) fn can_read_receipt(info: &Description) -> bool {
+    info.methods
+        .iter()
+        .any(|m| m.capability == RECEIPT.0 && !m.blocked)
+}
+
+pub(super) fn example(method: &str, scope: Pin) -> Option<Example> {
     let (until, boundary) = match method {
         "program.exit" => (
             Until::Exit,
@@ -155,9 +175,12 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
         ),
         _ => return None,
     };
-    let scope = Pin::Task {
-        id: task.task,
-        target: task.target,
+    let boundary = match scope {
+        Pin::Task { .. } => boundary,
+        Pin::Operation { .. } => {
+            "Only a published launch identifies a terminal. No reconciliation or retry. Check observed, not the command’s exit code."
+        }
+        _ => return None,
     };
     let wait = Wait {
         until,
@@ -183,7 +206,13 @@ pub(super) fn example(method: &str, context: &Scope) -> Option<Example> {
     })
 }
 
-pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &mut Vec<Value>) {
+pub(super) fn schemas(
+    info: &Description,
+    task: &Value,
+    tab: &Value,
+    operation: &Value,
+    choices: &mut Vec<Value>,
+) {
     for until in [
         Until::Exit,
         Until::Drain,
@@ -222,6 +251,15 @@ pub(super) fn schemas(info: &Description, task: &Value, tab: &Value, choices: &m
             );
         }
         let scope = if until == Until::Tab { tab } else { task };
-        choices.push(record(json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":scope,"wait":record(fields)})));
+        let wait = record(fields);
+        let variant = |scope: &Value| {
+            record(
+                json!({"version":{"const":VERSION},"capability":{"enum":[capability]},"scope":scope,"wait":wait}),
+            )
+        };
+        choices.push(variant(scope));
+        if matches!(until, Until::Exit | Until::Drain) && can_read_receipt(info) {
+            choices.push(variant(operation));
+        }
     }
 }

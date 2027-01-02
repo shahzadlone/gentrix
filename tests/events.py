@@ -420,7 +420,10 @@ if select.select([gate], [], [], 20)[0]:
         for method, read in references.items():
             self.assertNotIn(method, json.dumps(restricted))
             self.cli('observe', data=json.dumps(read).encode(), failure='StorageBlocked')
-        self.cli('observe', data=json.dumps(requests['operation']['operation.receipt']).encode(), failure='StorageBlocked')
+        for request in requests['operation'].values():
+            self.cli('observe', data=json.dumps(request).encode(), failure='StorageBlocked')
+        self.assertNotIn('operation', {v['properties']['scope']['required'][0] for v in restricted['oneOf']})
+        self.assertEqual(json.loads(self.cli('describe', '--examples', 'operation:' + OP, *guard))['examples'], {})
         self.assertEqual(json.loads(self.cli('observe', data=json.dumps(requests['host']['storage.stage']).encode())),
                          {'storage': {'fault': 'access', 'stage': 'request'}})
         limits = json.loads(self.cli('observe', data=json.dumps(requests['host']['host.capacity']).encode()))
@@ -569,13 +572,18 @@ if select.select([gate], [], [], 20)[0]:
         self.cli('describe', '--examples', 'operation:' + OP, failure='Gentrix · local runtime')
         report = json.loads(self.cli('describe', '--examples', 'operation:' + OP, *guard))
         self.assertEqual(report['scope'], dict(operation=OP))
-        sample, = report['examples'].values()
-        query = sample['request']
+        query = report['examples']['operation.receipt']['request']
+        exit_read = report['examples']['program.exit']['request']
+        drain_read = report['examples']['program.wait']['request']
         self.assertEqual(query, dict(version=1, capability='operation.receipt', scope=dict(operation=dict(instance=owner, id=OP))))
         def read(request, failure=None):
             return json.loads(self.cli('observe', data=json.dumps(request).encode(), failure=failure))
         before = self.cli('journal')
         self.assertEqual(read(query, 'Missing'), {'refused': 'missing'})
+        self.assertEqual(read(exit_read, 'Missing'), {'refused': 'missing'})
+        self.assertEqual(read(drain_read, 'Missing'), {'refused': 'missing'})
+        for method, until in [('events.subscribe', 'pane'), ('output.wait', 'bytes'), ('output.bells', 'bells')]:
+            self.assertEqual(read(dict(query, capability=method, wait=dict(until=until, seconds=0)), 'Invalid'), {'refused':'invalid'})
         self.assertEqual(read(dict(query, capability='run.inspect'), 'Unsupported'), {'refused': 'unsupported'})
         self.assertEqual(read(dict(query, scope=dict(host=owner)), 'Unsupported'), {'refused': 'unsupported'})
         self.assertEqual(read(dict(query, wait=dict(until='exit', seconds=0)), 'Invalid'), {'refused': 'invalid'})
@@ -589,8 +597,52 @@ if select.select([gate], [], [], 20)[0]:
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
         self.assertEqual(read(query), dict(instance=owner, operation=OP, state='published', outcome={'refused': 'launch_failed'}))
         self.assertEqual(self.connect(['operation.receipt'])(receipt=dict(operation=OP)), {'recorded_refusal': 'launch_failed'})
+        for request in (exit_read, drain_read):
+            self.assertEqual(read(request, 'LaunchFailed'), {'recorded_refusal': 'launch_failed'})
         self.cli('inspect', OP, failure='LaunchFailed')
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_operation_wait_recovers_the_published_target_not_a_name_or_new_foreground(self):
+        pane = self.cli('open', '--operation', OP, '--purpose', 'same', '--', '/bin/sh', '-c', 'read line; kill -TERM $$')
+        other = self.cli('open', '--purpose', 'same', '--', '/bin/true')
+        self.cli('wait', other, '3')
+        target = self.status(pane)['target']
+        owner = target['instance']
+        pin = ['--instance', owner['boot'], owner['keeper']]
+        ref = 'operation:' + OP
+        self.cli('wait', '--observe', ref, '0', '--exit', failure='Gentrix')
+        self.cli('wait', ref, '0', *pin, failure='Gentrix')
+        self.cli('wait', '--observe', ref, '0', *pin[:-1], 'e'*32, failure='Stale')
+        self.cli('wait', '--observe', ref, '0', '--target', json.dumps(self.status(other)['target']), *pin, failure='Stale')
+        before = self.status(pane)
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        examples = json.loads(self.cli('describe', '--examples', ref, *pin))['examples']
+        current = self.cli('journal')
+        for name, until in [('program.exit', 'exit'), ('program.wait', 'drain')]:
+            example = examples[name]
+            args = shlex.split(example['command'])[1:]
+            self.assertEqual(args, ['wait', '--observe', ref, '0', *(['--exit'] if until == 'exit' else []), *pin])
+            status = json.loads(self.cli(*args))
+            self.assertEqual(status, dict(until=until, observed=False, target=target, exit=None, eof=False))
+            self.assertEqual(json.loads(self.cli('observe', data=json.dumps(example['request']).encode())), status)
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(self.cli('journal'), current)
+        waiter = sp.Popen([BIN / 'gentrix', 'wait', '--status', ref, '10', '--exit', *pin],
+                          env=self.env, cwd=self.root, stdout=sp.PIPE, stderr=sp.DEVNULL)
+        self.addCleanup(stop, waiter)
+        self.assertFalse(select.select([waiter.stdout], [], [], .1)[0])
+        self.cli('send', pane, data=b'end\n')
+        observed = json.loads(waiter.communicate(timeout=3)[0])
+        self.assertEqual((waiter.returncode, observed['exit'], observed['target']), (143, -15, target))
+        original = json.loads(self.cli('wait', '--observe', ref, '3', *pin))
+        self.assertTrue(original['observed'] and original['eof'])
+        self.assertEqual(original['exit'], -15)
+        held = json.loads(self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', 'unlimited'))['changed']
+        op = held['hold']['operation']
+        self.assertEqual(json.loads(self.cli('wait', '--observe', 'operation:' + op, '0', *pin, failure='Invalid')), {'refused':'invalid'})
+        self.assertEqual(json.loads(self.cli('wait', '--observe', ref, '0', *pin)), original)
+        self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['hold']['operation'], op)
 
     def test_json_observations_reject_ambiguous_input_mixed_scopes_and_unsafe_files(self):
         requests = json.loads(self.cli('describe', '--examples'))['examples']

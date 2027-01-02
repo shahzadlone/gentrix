@@ -53,6 +53,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertTrue({'host.components', 'host.power', 'storage.capacity', 'host.capacity'} <= old_gaps)
         self.assertEqual(json.loads(self.cli('health', '--limits', failure='Unsupported')), {'refused': 'unsupported'})
         self.cli('receipt', runtime.OP, '--instance', original['boot'], original['keeper'], failure='Unsupported')
+        self.assertEqual(json.loads(self.cli('wait', '--observe', 'operation:' + runtime.OP, '0', '--instance',
+                                            original['boot'], original['keeper'], failure='Unsupported')), {'refused':'unsupported'})
         self.cli('recovery-find', 'pane:' + pane, '--instance', original['boot'], original['keeper'], failure='Unsupported')
         self.cli('terminal', pane, 'reset', failure='unavailable on this host')
         self.assertEqual(json.loads(self.cli('gents', 'adapter', failure='Unsupported')), {'refused': 'unsupported'})
@@ -125,6 +127,9 @@ class Upgrade(runtime.LocalDesk):
         operation = page['events'][0]['activity']['opened']['operation']
         self.assertEqual(json.loads(self.cli('receipt', operation, '--instance', original['boot'], original['keeper']))['outcome'],
                          {'opened': initial['target']})
+        resumed = json.loads(self.cli('wait', '--observe', 'operation:' + operation, '0', '--exit',
+                                      '--instance', original['boot'], original['keeper']))
+        self.assertEqual(resumed, dict(until='exit', observed=False, target=initial['target'], exit=None, eof=False))
         self.assertIn('storage.footprint', names)
         self.assertIn('storage.capacity', names)
         self.assertFalse(json.loads(self.cli('footprint', '--capacity'))['capacity']['catalog']['readOnly'])
