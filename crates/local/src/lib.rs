@@ -384,6 +384,7 @@ impl Listener {
     }
 }
 
+pub mod footprint;
 pub mod memory;
 mod owner;
 pub use owner::OwnerPipe;

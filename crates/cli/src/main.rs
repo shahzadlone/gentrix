@@ -230,7 +230,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
     question: {scope, documentId, updatedAt}; message|reply|usage|tools: {scope, requestId, createdAt, documentId}\n\
     queue-review --stdin: {queue, source, destination}; queue-move --stdin REVIEW: returned request (1 MiB each; --instance required)\n\
   gentrix footprint [--capacity] [--instance BOOT KEEPER]  (measure catalog and layout files, or check filesystem space instead)\n\
-  gentrix footprint --device  (offline; device record sizes and bounds, no content or keyring access)\n\
+  gentrix footprint --device [--capacity]  (offline; device record sizes or filesystem space, no content or keyring access)\n\
   gentrix temporary [--instance BOOT KEEPER]  (use temporary:PANE for terminal commands)\n\
   gentrix temporary-open BOOT KEEPER FAULT OPERATION NAME  (explicit temporary /bin/sh, storage faults only)\n\
   gentrix events [--tab TAB|--personal] | events --after CURSOR [--wait MS|--wait-change] [--explain] [--instance BOOT KEEPER]\n\
@@ -649,11 +649,12 @@ fn run() -> io::Result<()> {
     {
         return checkout::clone::offline(rest);
     }
-    if command == "footprint" && rest.first().is_some_and(|arg| arg == "--device") {
-        if rest.len() != 1 {
-            return Err(invalid());
-        }
-        return private::usage::show();
+    if command == "footprint" && rest.iter().any(|arg| arg == "--device") {
+        return match rest {
+            [_] => private::usage::show(),
+            [a, b] if a == "--capacity" || b == "--capacity" => private::usage::capacity(),
+            _ => Err(invalid()),
+        };
     }
     if command == "diagnostics" {
         return health::export::run(rest);

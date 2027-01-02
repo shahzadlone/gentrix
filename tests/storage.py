@@ -814,6 +814,69 @@ os.write(1, b'finished')
         stop(self.node)
         self.cli('footprint', failure='cannot connect')
 
+    def test_offline_capacity_never_creates_a_store_or_waits_on_a_private_writer(self):
+        stop(self.node)
+        stop(self.keeper)
+        state = self.root / 'independent-state'
+        self.env['XDG_STATE_HOME'] = str(state)
+        self.env.pop('DBUS_SESSION_BUS_ADDRESS', None)
+        def check(*args):
+            raw = self.cli('footprint', *(args or ('--device', '--capacity')))
+            self.assertNotIn(str(state), raw)
+            self.assertNotIn('vault', raw)
+            return json.loads(raw)
+        absent = dict(state='absent')
+        unavailable = dict(state='unavailable')
+        self.assertEqual(check(), dict(desktop=absent, savedText=absent))
+        for args in [('--device', '--device'), ('--capacity', '--device', '--capacity'),
+                     ('--device', '--capacity', '--instance', '1' * 32, '2' * 32), ('--device', '--unknown')]:
+            self.cli('footprint', *args, failure='Gentrix')
+        self.assertFalse(state.exists())
+        desktop, output = state / 'gentrix-desktop', state / 'gentrix-output'
+        output.mkdir(parents=True, mode=0o700)
+        self.assertEqual(check('--capacity', '--device')['desktop'], absent)
+        desktop.mkdir(mode=0o700)
+        locked = os.open(output, os.O_DIRECTORY | os.O_RDONLY)
+        self.addCleanup(os.close, locked)
+        fcntl.flock(locked, fcntl.LOCK_EX)
+        vault = output / 'vault'
+        vault.write_bytes(b'private')
+        vault.chmod(0o600)
+        os.mkfifo(desktop / 'guide', 0o600)
+        libc = c.CDLL(None)
+        watch = libc.inotify_init1(os.O_NONBLOCK | os.O_CLOEXEC)
+        self.assertGreaterEqual(watch, 0)
+        self.addCleanup(os.close, watch)
+        for path in (vault, desktop / 'guide'):
+            self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(path), 0x21), 0)  # OPEN or ACCESS
+        report = check()
+        for name, path in [('desktop', desktop), ('savedText', output)]:
+            counters = report[name]
+            self.assertEqual(set(counters), {'state', 'availableBytes', 'availableInodes', 'readOnly'})
+            self.assertEqual(counters['state'], 'capacity')
+            stats = os.statvfs(path)
+            self.assertEqual(counters['readOnly'], bool(stats.f_flag & os.ST_RDONLY))
+            self.assertLessEqual(int(counters['availableBytes']), stats.f_blocks * stats.f_frsize)
+            self.assertEqual(int(counters['availableBytes']) % stats.f_frsize, 0)
+            if stats.f_files and stats.f_files < 2**64 - 1 and stats.f_favail <= stats.f_files:
+                self.assertLessEqual(int(counters['availableInodes']), stats.f_files)
+            else:
+                self.assertIsNone(counters['availableInodes'])
+        self.assertEqual(json.loads(self.cli('footprint', '--device'))['savedText'], dict(state='busy'))
+        desktop.chmod(0o750)
+        report = check()
+        self.assertEqual(report['desktop'], unavailable)
+        self.assertEqual(report['savedText']['state'], 'capacity')
+        output.rename(state / 'other')
+        output.symlink_to(state / 'other')
+        self.assertEqual(check(), dict(desktop=unavailable, savedText=unavailable))
+        self.env['XDG_STATE_HOME'] = 'independent-state'
+        self.assertEqual(check(), dict(desktop=unavailable, savedText=unavailable))
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+        self.assertIsNotNone(self.node.poll())
+        self.assertIsNotNone(self.keeper.poll())
+
     def test_device_footprint_never_initializes_reads_or_waits_for_private_records(self):
         stop(self.node)
         stop(self.keeper)

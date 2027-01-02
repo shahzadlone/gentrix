@@ -2,7 +2,7 @@
 //! wait behind keyring access or read a payload just to measure its size.
 use super::*;
 use crate::{archive::SLOTS, print_private};
-use gentrix_protocol::Revision;
+use gentrix_protocol::{DiskCapacity, Revision};
 use std::fs::TryLockError;
 
 #[derive(Serialize)]
@@ -18,7 +18,13 @@ enum Area {
     Absent,
     Unavailable,
     Busy,
-    Measured { records: Vec<Sample> },
+    Measured {
+        records: Vec<Sample>,
+    },
+    Capacity {
+        #[serde(flatten)]
+        counters: DiskCapacity,
+    },
 }
 
 #[derive(Serialize)]
@@ -71,7 +77,7 @@ fn measure(dir: &File, root: &fs::Metadata, kind: Kind) -> Observation {
     }
 }
 
-fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {
+fn inspect(area: &str, read: impl FnOnce(&File, &fs::Metadata) -> Area) -> Area {
     let Ok(path) = area_path(area) else {
         return Area::Unavailable;
     };
@@ -94,19 +100,7 @@ fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {
     if root.uid() != unsafe { libc::geteuid() } || root.mode() & 0o077 != 0 {
         return Area::Unavailable;
     }
-    match dir.try_lock_shared() {
-        Ok(()) => (),
-        Err(TryLockError::WouldBlock) => return Area::Busy,
-        Err(_) => return Area::Unavailable,
-    }
-    let records = kinds
-        .into_iter()
-        .map(|kind| Sample {
-            name: kind.name,
-            limit_bytes: Revision(kind.limit),
-            observation: measure(&dir, &root, kind),
-        })
-        .collect();
+    let result = read(&dir, &root);
     if !fs::symlink_metadata(path).is_ok_and(|m| {
         m.dev() == root.dev()
             && m.ino() == root.ino()
@@ -115,7 +109,37 @@ fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {
     }) {
         return Area::Unavailable;
     }
-    Area::Measured { records }
+    result
+}
+
+fn sample(area: &str, kinds: impl IntoIterator<Item = Kind>) -> Area {
+    inspect(area, |dir, root| {
+        match dir.try_lock_shared() {
+            Ok(()) => (),
+            Err(TryLockError::WouldBlock) => return Area::Busy,
+            Err(_) => return Area::Unavailable,
+        }
+        let records = kinds
+            .into_iter()
+            .map(|kind| Sample {
+                name: kind.name,
+                limit_bytes: Revision(kind.limit),
+                observation: measure(dir, root, kind),
+            })
+            .collect();
+        Area::Measured { records }
+    })
+}
+
+pub(crate) fn capacity() -> io::Result<()> {
+    let check = |dir: &File, _: &fs::Metadata| match gentrix_local::footprint::available(dir) {
+        Ok(counters) => Area::Capacity { counters },
+        Err(_) => Area::Unavailable,
+    };
+    print_private(&Report {
+        desktop: inspect(DESKTOP, check),
+        saved_text: inspect(OUTPUT, check),
+    })
 }
 
 pub(crate) fn show() -> io::Result<()> {

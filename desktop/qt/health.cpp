@@ -67,6 +67,18 @@ QString comparison(const QString &state)
 
 void investigateFile(QWidget *parent);
 
+QString capacityText(const QJsonObject &fs, const QString &name, const QLocale &locale)
+{
+    const auto count = [&](const char *key) {
+        bool ok;
+        const auto n = fs[key].toString().toULongLong(&ok);
+        return ok ? locale.toString(n) : QString("unknown");
+    };
+    return QString("%1 · %2\nAvailable bytes: %3 · Free inodes: %4")
+        .arg(name, fs["readOnly"].toBool() ? "Read-only mount" : "Not mounted read-only",
+             count("availableBytes"), count("availableInodes"));
+}
+
 class DeviceData final : public QDialog {
 public:
     explicit DeviceData(QWidget *parent) : QDialog(parent)
@@ -91,6 +103,10 @@ public:
         auto *limits = new QLabel("Limits apply to file length, including encryption or checksums, not allocated space. An encrypted slot can be empty. Size does not establish readability. Preserve unavailable or oversized files.\n\nSaved text may prompt for keyring access. It can contain secrets and drafts.");
         limits->setWordWrap(true);
         box->addWidget(limits);
+        room->setObjectName("deviceRoom");
+        room->setWordWrap(true);
+        room->hide();
+        box->addWidget(room);
         auto *bar = new QHBoxLayout;
         refresh->setObjectName("refreshDevice");
         refresh->setAutoDefault(false);
@@ -99,6 +115,10 @@ public:
         auto *reload = new QShortcut(QKeySequence(Qt::Key_F5), this, refresh, &QPushButton::click);
         reload->setAutoRepeat(false);
         bar->addWidget(refresh);
+        capacity->setObjectName("deviceCapacity");
+        capacity->setAutoDefault(false);
+        activation.bind(capacity, [this] { checkCapacity(); });
+        bar->addWidget(capacity);
         auto *saved = new QPushButton("Saved text…");
         saved->setObjectName("manageSavedOutput");
         saved->setAutoDefault(false);
@@ -120,9 +140,36 @@ public:
         read();
     }
 private:
+    void checkCapacity()
+    {
+        if (capacity->hasFocus()) rows->setFocus();
+        capacity->setEnabled(false);
+        refresh->setEnabled(false);
+        room->setText("Checking device filesystems…");
+        room->show();
+        fetch(this, {"footprint", "--device", "--capacity"}, [this](const QJsonObject &data) {
+            QStringList lines;
+            for (const auto &key : {"desktop", "savedText"}) {
+                const auto area = data[key].toObject();
+                const auto name = QString(QLatin1String(key) == "desktop" ? "Desktop records" : "Encrypted text");
+                if (area["state"] == "capacity" && area["readOnly"].isBool())
+                    lines << capacityText(area, name, locale());
+                else lines << name + (area["state"] == "absent" ? " · Directory not found" : " · Available space unknown");
+            }
+            lines << "The directories may share space. Do not add the readings. Free space is not a write guarantee.";
+            room->setText(lines.join('\n'));
+            capacity->setEnabled(true);
+            refresh->setEnabled(true);
+            if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(room, room->text());
+        });
+    }
+
     void read()
     {
         activation.cancel();
+        room->hide();
+        room->clear();
+        capacity->setEnabled(false);
         refresh->setEnabled(false);
         const auto previous = rows->currentItem() ? rows->currentItem()->text(0) : QString();
         rows->clear();
@@ -164,8 +211,11 @@ private:
             }
             rows->setCurrentItem(selected ? selected : rows->topLevelItem(0));
             refresh->setEnabled(true);
+            capacity->setEnabled(true);
         });
     }
+    QLabel *room = new QLabel;
+    QPushButton *capacity = new QPushButton("Check available space");
     ButtonActivation activation{this};
     QTreeWidget *rows = new QTreeWidget;
     QPushButton *refresh = new QPushButton("Refresh");
@@ -769,15 +819,7 @@ private:
                         "Available space unknown · The node must support this check and verify both original directories.");
                     return;
                 }
-                const auto count = [this, &fs](const char *key) {
-                    bool ok;
-                    const auto n = fs[key].toString().toULongLong(&ok);
-                    return ok ? locale().toString(n) : QString("unknown");
-                };
-                lines << QString("%1 · %2\nAvailable bytes: %3 · Free inodes: %4")
-                    .arg(QLatin1String(name) == "catalog" ? "Catalog filesystem" : "Checkpoint filesystem",
-                         fs["readOnly"].toBool() ? "Read-only mount" : "Not mounted read-only",
-                         count("availableBytes"), count("availableInodes"));
+                lines << capacityText(fs, QLatin1String(name) == "catalog" ? "Catalog filesystem" : "Checkpoint filesystem", locale());
             }
             room->setText(lines.join("\n\n"));
         });

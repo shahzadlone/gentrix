@@ -27,7 +27,12 @@ fn directory(path: &Path, expected: (u64, u64)) -> io::Result<File> {
 // Use the checked handle, not a second lookup by path. No directory walk,
 // probe file or reservation is needed, even if durable writes have failed.
 pub fn capacity(path: &Path, expected: (u64, u64)) -> io::Result<DiskCapacity> {
-    let file = directory(path, expected)?;
+    available(&directory(path, expected)?)
+}
+
+/// Check a directory the caller already opened and verified. Filesystem
+/// counters require neither a store lock nor access to the files inside.
+pub fn available(file: &File) -> io::Result<DiskCapacity> {
     let mut raw = std::mem::MaybeUninit::uninit();
     // SAFETY: file is live and raw has space for the complete statvfs.
     if unsafe { libc::fstatvfs(file.as_raw_fd(), raw.as_mut_ptr()) } != 0 {

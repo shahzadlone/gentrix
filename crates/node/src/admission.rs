@@ -67,7 +67,7 @@ impl Roots {
     }
 
     pub fn capacity(&self) -> io::Result<Outcome> {
-        use gentrix_catalog::footprint::capacity;
+        use gentrix_local::footprint::capacity;
         self.check()?;
         let catalog = capacity(&self.root.join("catalog"), self.identity[1])?;
         let layouts = capacity(&self.root.join("layouts"), self.identity[2])?;
@@ -76,7 +76,7 @@ impl Roots {
     }
 
     pub fn footprint(&self) -> io::Result<Outcome> {
-        use gentrix_catalog::footprint::measure;
+        use gentrix_local::footprint::measure;
         self.check()?;
         let catalog = measure(&self.root.join("catalog"), self.identity[1])?;
         let layouts = measure(&self.root.join("layouts"), self.identity[2])?;
