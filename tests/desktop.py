@@ -3931,6 +3931,20 @@ with open('gate') as f:
             refused = self.cli('events', '--after', cursor, '--wait-change', '--explain', failure=reason)
             self.assertEqual(json.loads(refused), {'refused': reason.lower()})
 
+    def _copied_watch_feed(self, filename, owner, cursor, page):
+        import select
+        import shlex
+        name, *args = shlex.split((self.root / filename).read_text())
+        self.assertEqual([name, *args], ['gentrix', 'events', '--after', cursor, '--follow', '--explain',
+                                         '--instance', owner['boot'], owner['keeper']])
+        process = sp.Popen([self.bin / name, *args], cwd=self.root, env=self.env,
+                           stdout=sp.PIPE, stderr=sp.DEVNULL)
+        self.addCleanup(runtime.stop, process)
+        self.assertTrue(select.select([process.stdout], [], [], 3)[0])
+        self.assertEqual(json.loads(process.stdout.readline()), {k: v for k, v in page.items() if k != 'next'})
+        process.stdout.close()
+        self.assertNotEqual(process.wait(timeout=2), 0)
+
     def test_watch_tab_keeps_the_snapshot_subscription_after_transfer_gap_and_replacement(self):
         from events import Events
         from layout import transfer_args
@@ -3964,6 +3978,7 @@ with open('gate') as f:
         page = json.loads(self.cli('observe', data=request))
         self.assertEqual([event['tab'] for event in page['events']], [tab])
         self.assertEqual(page['next']['scope'], json.loads(request)['scope'])
+        self._copied_watch_feed('tab-feed', owner, cursor, page)
         rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
         view = rpc(attach=dict(target=source['root']))['attached']['view']
         generation = rpc(grant=dict(view=view, right='size', expected='2'))['granted']['generation']
@@ -4017,6 +4032,7 @@ with open('gate') as f:
         self.assertEqual(page['events'][0]['tab'], tab)
         self.assertEqual(page['explanations'][0]['receipt']['scope']['operation']['id'], hold['operation'])
         self.assertEqual(page['next']['page'], dict(after=page['resume'], waitChange=True))
+        self._copied_watch_feed('watch-feed', owner, resume, page)
         release('after-park')
         phase('watch-due')
         self.assertEqual(self.status(other), job)

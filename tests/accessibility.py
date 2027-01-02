@@ -567,6 +567,11 @@ def watch_journey(screen, bus, events, cli, locations, focused, scoped):
     type_keys(screen, ['space'])
     focus_window(screen, 'Watch · Tab ' + second['tab'][:10] if scoped else 'Watch · Local activity')
     query = focused('Filter loaded events by name, sequence, address, operation or review')
+    command = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                       if n.name == 'Copy feed command' and n.showing), None), 'copy continuous feed')
+    description = prop(read_node(bus, command).obj, 'Accessible', 'Description')
+    assert (second['tab'] if scoped else 'All tabs') in description and 'local filter' in description, description
+    assert first['tab'] not in description and 'private-purpose' not in description, description
 
     def count(value):
         wait_for(lambda: prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(value + ' loaded'), value)

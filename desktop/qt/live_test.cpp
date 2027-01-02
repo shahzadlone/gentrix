@@ -26513,6 +26513,9 @@ private slots:
         const auto origin = QJsonDocument::fromJson(panes[2].toUtf8()).object();
         const auto target = origin["target"].toObject();
         const auto pane = target["pane"].toString(), run = target["run"].toString();
+        watchActivity(&host, target["instance"].toObject(), panes[1] + ";other", {});
+        watchActivity(&host, target["instance"].toObject(), panes[1], "bad tab");
+        QVERIFY(!host.findChild<QDialog *>("activityWatch"));
         watchActivity(&host, target["instance"].toObject(), panes[1], {});
         auto *watch = host.findChild<QDialog *>("activityWatch");
         QVERIFY(watch && QTest::qWaitForWindowActive(watch));
@@ -26558,7 +26561,31 @@ private slots:
         if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-pane.png", "PNG"));
         watch->findChild<QPushButton *>("watchCopy")->click();
         QCOMPARE(QApplication::clipboard()->text(), panes[7]);
+        auto *status = watch->findChild<QLabel *>("watchStatus");
+        auto *pause = watch->findChild<QPushButton *>("watchPause");
+        auto *command = watch->findChild<QPushButton *>("watchCommand");
+        const auto feed = []() -> QProcess * {
+            for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly))
+                if (client->arguments().contains("--follow") && client->state() == QProcess::Running) return client;
+            return nullptr;
+        };
+        auto *live = feed();
+        QVERIFY(live);
+        const auto reading = details->toPlainText();
+        live->kill();
+        QTRY_VERIFY(status->text().startsWith("Watch interrupted"));
+        QVERIFY(command->isEnabled() && pause->isEnabled() && pause->text() == "Resume");
+        QCOMPARE(details->toPlainText(), reading);
+        command->click();
+        const auto continuation = QApplication::clipboard()->text();
+        QVERIFY(continuation.startsWith("gentrix events --after " + panes[7] + " --follow --explain --instance "));
+        pause->click();
+        QTRY_VERIFY(feed());
+        QCOMPARE("gentrix " + feed()->arguments().join(' '), continuation);
+        QCOMPARE(rows->topLevelItemCount(), total);
+        QCOMPARE(details->toPlainText(), reading);
         watch->close();
+        QTRY_VERIFY(!feed());
     }
 
     void watchRetirement()
@@ -26582,6 +26609,7 @@ private slots:
         QCOMPARE(status->text().contains("Prior interval unavailable"), lost);
         QVERIFY(!reset->isVisible() && !source->findChild<QPushButton *>("watchPause")->isEnabled());
         QVERIFY(!source->findChild<QPushButton *>("watchFollow")->isEnabled());
+        QVERIFY(!source->findChild<QPushButton *>("watchCommand")->isEnabled());
         source->findChild<QPushButton *>("watchCopy")->click();
         QCOMPARE(QApplication::clipboard()->text(), panes[6]);
         QCOMPARE(rows->topLevelItemCount(), lost ? 0 : 1);
@@ -26605,6 +26633,7 @@ private slots:
         QCOMPARE(incoming->topLevelItem(1)->text(1), "Program observation");
         QVERIFY(dest->findChild<QPushButton *>("watchPause")->isEnabled());
         QVERIFY(dest->findChild<QPushButton *>("watchFollow")->isEnabled());
+        QVERIFY(dest->findChild<QPushButton *>("watchCommand")->isEnabled());
         QVERIFY(!source->findChild<QPushButton *>("watchFollow")->isEnabled());
     }
 
@@ -26662,6 +26691,16 @@ private slots:
         QVERIFY(request.open(QIODevice::WriteOnly));
         QVERIFY(request.write(QApplication::clipboard()->text().toUtf8()) > 0);
         request.close();
+        auto *command = watch->findChild<QPushButton *>("watchCommand");
+        QVERIFY(command && command->isEnabled() && command->accessibleDescription().contains(tab));
+        watch->resize(660, 500);
+        command->setFocus();
+        QTRY_VERIFY(command->hasFocus() && watch->rect().contains(command->geometry()));
+        QTest::keyClick(command, Qt::Key_Space);
+        QFile feed("tab-feed");
+        QVERIFY(feed.open(QIODevice::WriteOnly));
+        QVERIFY(feed.write(QApplication::clipboard()->text().toUtf8()) > 0);
+        feed.close();
         if (!capture.isEmpty()) QVERIFY(watch->grab().save(capture + ".watch-tab.png", "PNG"));
         // Reopening this scope preserves the paused reader. A keeper-wide
         // reader must not adopt or replace the narrower subscription.
@@ -26688,6 +26727,7 @@ private slots:
         QTRY_VERIFY(QFile::exists("tab-gap"));
         pause->click();
         QTRY_VERIFY(reset->isVisible() && !follow->isEnabled());
+        QVERIFY(!command->isEnabled());
         QCOMPARE(rows->topLevelItemCount(), 2);
         reset->click();
         QTRY_VERIFY(follow->isEnabled() && status->text().startsWith("New snapshot"));
@@ -26695,8 +26735,13 @@ private slots:
         QCOMPARE(rows->topLevelItemCount(), 0);
         QCOMPARE(filter->text(), "transfer");
         filter->clear();
+        QVERIFY(command->isEnabled());
+        QApplication::clipboard()->setText("keep this");
+        QTest::mousePress(command, Qt::LeftButton);
         puts("tab-reset"); fflush(stdout);
         QTRY_COMPARE(rows->topLevelItemCount(), 1);
+        QTest::mouseRelease(command, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "keep this");
         QCOMPARE(rows->topLevelItem(0)->text(2), tab);
         pause->click();
         puts("tab-replace"); fflush(stdout);
@@ -26704,6 +26749,7 @@ private slots:
         pause->click();
         QTRY_VERIFY(status->text().contains("Keeper changed"));
         QVERIFY(!pause->isEnabled() && !follow->isEnabled() && !reset->isVisible());
+        QVERIFY(!command->isEnabled());
         QCOMPARE(rows->topLevelItemCount(), 1);
         watch->close();
     }
@@ -26790,6 +26836,14 @@ private slots:
         QTRY_VERIFY(pause->width() >= pause->sizeHint().width());
         if (const auto file = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !file.isEmpty())
             QVERIFY(watch->grab().save(file + ".watch-request.png", "PNG"));
+        auto *command = watch->findChild<QPushButton *>("watchCommand");
+        QVERIFY(command && command->isEnabled() && command->accessibleDescription().contains("All tabs"));
+        command->click();
+        QVERIFY(handoff->text().contains("Feed command copied · All tabs after " + cursor.section(':', 1, 1)));
+        QFile feed("watch-feed");
+        QVERIFY(feed.open(QIODevice::WriteOnly));
+        QVERIFY(feed.write(QApplication::clipboard()->text().toUtf8()) > 0);
+        feed.close();
         QTest::keyClick(query, Qt::Key_Down);
         QVERIFY(query->hasFocus());
         query->setText(QString(32, '1'));
@@ -27037,6 +27091,10 @@ private slots:
         auto *bar = events->verticalScrollBar();
         bar->setValue(bar->value() + 5);
         QCOMPARE(events->visualItemRect(top).top(), -5);
+        QPointer<QProcess> stream;
+        for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly))
+            if (client->arguments().contains("--follow") && client->state() == QProcess::Running) stream = client;
+        QVERIFY(stream);
         const auto read = detail->toPlainText();
         auto selection = detail->textCursor();
         selection.select(QTextCursor::LineUnderCursor);
@@ -27046,6 +27104,7 @@ private slots:
         QVERIFY(!selection.selectedText().isEmpty());
         stage("watch-scrolled");
         QTRY_COMPARE(events->topLevelItem(255)->text(0).toULongLong(), previous + 256 + 38);
+        QVERIFY(stream && stream->state() == QProcess::Running);
         QCOMPARE(events->currentItem(), held);
         QCOMPARE(events->itemAt(1, 0), top);
         QCOMPARE(events->visualItemRect(top).top(), -5);

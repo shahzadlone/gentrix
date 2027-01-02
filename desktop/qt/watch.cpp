@@ -2,6 +2,7 @@
 #include "filtered_tree.h"
 #include "announce.h"
 #include "fetch.h"
+#include "launch_progress.h"
 #include "list_activation.h"
 #include "method_scope.h"
 #include "shelf.h"
@@ -26,6 +27,16 @@
 #include <utility>
 
 namespace {
+// The scope is part of the cursor, not another CLI argument. Only canonical
+// identifiers and a decimal sequence may enter a copied shell command.
+bool exactCursor(const QString &value, const QJsonObject &instance, const QString &tab)
+{
+    bool ok = false;
+    const auto number = value.section(':', 1, 1).toULongLong(&ok);
+    return ok && value == instance["keeper"].toString() + ':' + QString::number(number) +
+                           (tab.isEmpty() ? QString() : ':' + tab);
+}
+
 class Watch final : public QDialog {
 public:
     bool watches(const QJsonObject &owner, const QString &id) const { return owner == instance && id == tab; }
@@ -53,14 +64,19 @@ public:
         copy->setObjectName("watchCopy");
         follow->setObjectName("watchFollow");
         follow->setToolTip(scopeName() + " · Copy a gentrix observe request for one nonempty page after this sequence. No time limit.");
-        for (auto *button : {pause, reset, copy, follow}) {
+        command->setObjectName("watchCommand");
+        command->setToolTip(scopeName() + " · Copy a continuous gentrix events command after this sequence. "
+                            "Does not include the local filter or run the command.");
+        command->setAccessibleDescription(command->toolTip());
+        for (auto *button : {pause, reset, copy, follow, command}) {
             button->setAutoDefault(false);
             stream->addWidget(button);
         }
         handoff->setObjectName("watchHandoff");
         handoff->setWordWrap(true);
-        stream->addWidget(handoff, 1);
+        stream->addStretch();
         box->addLayout(stream);
+        box->addWidget(handoff);
         auto *search = new QHBoxLayout;
         query->setObjectName("watchQuery");
         query->setPlaceholderText("Filter loaded events by name, sequence, address, operation or review");
@@ -168,6 +184,10 @@ public:
             QApplication::clipboard()->setText(QString::fromUtf8(request()));
             copied("Watch request");
         });
+        cut.bind(command, [this] {
+            QApplication::clipboard()->setText("gentrix " + feed().join(' '));
+            copied("Feed command");
+        });
         choice.bind(receipt, notice, [this] {
             if (const auto *item = selected()) {
                 const auto request = item->data(0, Receipt).toJsonObject();
@@ -180,10 +200,7 @@ public:
         });
         connect(pause, &QPushButton::clicked, this, [this] {
             if (subscription) {
-                // Destroy the request context before a late child reply can
-                // advance the cursor. Resume always starts at the last cut.
-                delete subscription;
-                subscription = nullptr;
+                cancelFeed();
                 pause->setText("Resume");
                 status->setText("Paused after " + sequence() + " · Resume checks for a gap.");
             } else {
@@ -215,6 +232,7 @@ private:
 
     QString sequence() const { return cursor.section(':', 1, 1); }
     QStringList pin() const { return {"--instance", instance["boot"].toString(), instance["keeper"].toString()}; }
+    QStringList feed() const { return QStringList{"events", "--after", cursor, "--follow", "--explain"} + pin(); }
 
     void copied(const QString &kind)
     {
@@ -416,7 +434,7 @@ private:
             const auto snapshot = data["snapshot"].toObject();
             const auto layout = snapshot["layout"].toObject();
             if (layout["instance"] != instance || snapshot["cursor"].toObject()["tab"].toString() != tab ||
-                data["resume"].toString().isEmpty() ||
+                !exactCursor(data["resume"].toString(), instance, tab) ||
                 !layout["tabs"].isArray() || !snapshot["programs"].isArray()) {
                 reset->setEnabled(true);
                 if (data["refused"] == "stale") return stop("stale");
@@ -427,6 +445,7 @@ private:
             }
             advance(data["resume"].toString());
             follow->setEnabled(true);
+            command->setEnabled(true);
             handoff->clear();
             const auto scope = tab.isEmpty() ? QString::number(layout["tabs"].toArray().size()) + " tabs" : "Tab " + tab.left(10);
             baseline = QString("New snapshot at %1 · %2 · %3 programs · Prior interval unavailable. ")
@@ -444,12 +463,16 @@ private:
         }, request(true));
     }
 
+    void cancelFeed()
+    {
+        // Disarm callbacks before killing the process. Pause never advances
+        // over unread lines, even if Resume starts before the old child exits.
+        if (auto *previous = std::exchange(subscription, nullptr)) previous->kill();
+    }
+
     void stop(const QString &reason)
     {
-        if (subscription) {
-            subscription->deleteLater();
-            subscription = nullptr;
-        }
+        cancelFeed();
         const bool gap = reason == "gap";
         const bool stale = reason == "stale";
         const bool retired = reason == "retired";
@@ -458,6 +481,7 @@ private:
         pause->setText(retired ? "Stopped" : "Resume");
         pause->setEnabled(resumable);
         follow->setEnabled(resumable);
+        command->setEnabled(resumable);
         if (!resumable) handoff->clear();
         reset->setVisible(gap);
         if (retired) {
@@ -474,51 +498,76 @@ private:
 
     void resume()
     {
-        subscription = new QObject(this);
         pause->setText("Pause");
         status->setText(baseline + "Watching after " + sequence() + "…");
-        read();
+        auto *client = new QProcess(qApp);
+        subscription = client;
+        client->setWorkingDirectory(QDir::homePath());
+        client->setStandardInputFile(QProcess::nullDevice());
+        client->setStandardErrorFile(QProcess::nullDevice());
+        connect(this, &QObject::destroyed, client, &QProcess::kill);
+        connect(client, &QProcess::finished, client, &QObject::deleteLater);
+        connect(client, &QProcess::errorOccurred, client, [client](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) client->deleteLater();
+        });
+        connect(client, &QProcess::errorOccurred, this, [this, client](QProcess::ProcessError error) {
+            if (subscription == client && error == QProcess::FailedToStart) stop({});
+        });
+        connect(client, &QProcess::readyReadStandardOutput, this, [this, client] { drain(client); });
+        connect(client, &QProcess::finished, this, [this, client] {
+            drain(client);
+            if (subscription == client) stop({});
+        });
+        client->start(QCoreApplication::applicationDirPath() + "/gentrix", feed());
     }
 
-    void read()
+    void drain(QProcess *client)
     {
-        // Send the same pinned request that Copy watch request exports. A
-        // cursor from a different tab or keeper is refused before following.
-        fetch(subscription, {"observe"}, [this](const QJsonObject &data) {
-            const auto events = data["events"].toArray();
-            const auto explanations = data["explanations"].toArray();
-            const auto next = data["resume"].toString();
-            if (next.isEmpty() || !data["events"].isArray() || !data["explanations"].isArray() ||
-                explanations.size() != events.size())
-                return stop(data["refused"].toString());
-            // The CLI validated continuity in this scope. Check the projection join
-            // before appending any part of the page to this window.
-            for (int i = 0; i < events.size(); ++i)
-                if (events[i].toObject()["sequence"] != explanations[i].toObject()["sequence"])
-                    return stop("gap");
-            // Filtering changes only the loaded view. Trim the entire feed,
-            // including hidden events, and preserve the reader's top sequence.
-            const auto place = rows->topLevelItemCount() + events.size() > limit
-                ? TreePlace::capture(rows) : TreePlace{};
-            bool retired = false;
-            for (int i = 0; i < events.size(); ++i) {
-                const auto event = events[i].toObject();
-                append(event, explanations[i].toObject());
-                if (!tab.isEmpty()) {
-                    // Both sides report this move. Only the source retires.
-                    const auto transfer = event["activity"].toObject()["transferred"].toObject();
-                    if (transfer["retired"].toBool() && transfer["source"].toObject()["tab"] == tab) retired = true;
-                }
+        // One read may contain a fraction of a page or several complete
+        // pages. Apply only terminated records; EOF never commits a prefix.
+        constexpr int maxLine = 2 * 1024 * 1024;
+        while (subscription == client && client->canReadLine()) {
+            const auto line = client->readLine(maxLine + 2);
+            if (line.size() > maxLine || !line.endsWith('\n')) return stop({});
+            receive(QJsonDocument::fromJson(line).object());
+        }
+        if (subscription == client && client->bytesAvailable() > maxLine) stop({});
+    }
+
+    void receive(const QJsonObject &data)
+    {
+        const auto events = data["events"].toArray();
+        const auto explanations = data["explanations"].toArray();
+        const auto next = data["resume"].toString();
+        if (!exactCursor(next, instance, tab) || events.isEmpty() || events.size() > 64 || !data["snapshot"].isNull() ||
+            explanations.size() != events.size())
+            return stop(data["refused"].toString());
+        // The CLI validated continuity in this scope. Check the projection join
+        // before appending any part of the page to this window.
+        for (int i = 0; i < events.size(); ++i)
+            if (events[i].toObject()["sequence"] != explanations[i].toObject()["sequence"])
+                return stop("gap");
+        // Filtering changes only the loaded view. Trim the entire feed,
+        // including hidden events, and preserve the reader's top sequence.
+        const auto place = rows->topLevelItemCount() + events.size() > limit
+            ? TreePlace::capture(rows) : TreePlace{};
+        bool retired = false;
+        for (int i = 0; i < events.size(); ++i) {
+            const auto event = events[i].toObject();
+            append(event, explanations[i].toObject());
+            if (!tab.isEmpty()) {
+                // Both sides report this move. Only the source retires.
+                const auto transfer = event["activity"].toObject()["transferred"].toObject();
+                if (transfer["retired"].toBool() && transfer["source"].toObject()["tab"] == tab) retired = true;
             }
-            if (!events.isEmpty() && trimmed) rows->publishOrder();
-            updateCount();
-            place.restore(rows);
-            advance(next);
-            if (retired) return stop("retired");
-            status->setText(baseline + "Watching after " + sequence() +
-                            (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
-            QTimer::singleShot(0, subscription, [this] { read(); });
-        }, request(), FetchLifetime::Subscription);
+        }
+        if (!events.isEmpty() && trimmed) rows->publishOrder();
+        updateCount();
+        place.restore(rows);
+        advance(next);
+        if (retired) return stop("retired");
+        status->setText(baseline + "Watching after " + sequence() +
+                        (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
     }
 
     void append(const QJsonObject &event, const QJsonObject &explanation)
@@ -578,7 +627,7 @@ private:
     const QJsonObject instance;
     const QString tab;
     QString cursor, baseline;
-    QObject *subscription = nullptr;
+    QProcess *subscription = nullptr;
     bool trimmed = false;
     QLabel *status = new QLabel;
     FilteredTree *rows = new FilteredTree;
@@ -590,6 +639,7 @@ private:
     QPushButton *pause = new QPushButton("Resume"), *reset = new QPushButton("New snapshot"),
                 *lookup = new QPushButton("Copy inspect command"), *receipt = new QPushButton("Copy receipt request");
     QPushButton *follow = new QPushButton("Copy watch request");
+    QPushButton *command = new QPushButton("Copy feed command");
     QLabel *handoff = new QLabel;
     ButtonActivation cut{this};
     ListActivation activation{this, rows, lookup};
@@ -601,6 +651,8 @@ private:
 
 void watchActivity(QWidget *desk, const QJsonObject &instance, const QString &cut, const QString &tab)
 {
+    if (!canonicalId(instance["boot"].toString()) || !canonicalId(instance["keeper"].toString()) ||
+        (!tab.isEmpty() && !canonicalId(tab)) || !exactCursor(cut, instance, {})) return;
     for (auto *window : desk->findChildren<QDialog *>("activityWatch")) {
         // A closed WA_DeleteOnClose peer may still be awaiting deferred deletion.
         auto *watch = dynamic_cast<Watch *>(window);
