@@ -188,6 +188,7 @@ fn initialize(
     }
     let id = Client::operation_id()?;
     let launch = home_shell(client.instance(), id);
+    let mut checked_shell = None;
     if workspace {
         let program = launch.as_ref().ok().map(|launch| launch.program.as_str());
         if program.is_none() && shell().is_ok() {
@@ -195,12 +196,13 @@ fn initialize(
             data["initialHomeUnavailable"] = true.into();
             return Ok(data);
         }
-        let info = shell_preview(program);
-        if info["status"] != "executable" {
+        let probe = shell_probe(program);
+        if probe.file.is_none() {
             let mut data = blocked(client)?;
-            data["initialShell"] = serde_json::json!({"program":program,"shell":info});
+            data["initialShell"] = serde_json::json!({"program":program,"shell":probe.info()});
             return Ok(data);
         }
+        checked_shell = Some(probe);
     }
     let mut launch = launch?;
     if let Some(folder) = directory {
@@ -219,7 +221,7 @@ fn initialize(
             budget: None,
         };
         if remember {
-            reminders::remember(client, request).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?
+            reminders::remember(client, request, checked_shell).map_err(|e| io::Error::other(format!("Cannot save private reminder. No shell requested. Refresh to inspect Operations. {e}")))?
         } else {
             Action::Allocation {
                 request: Box::new(request),

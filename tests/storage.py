@@ -255,6 +255,64 @@ class Reminders(LocalDesk):
         self.assertEqual(tab['splits'], [dict(anchor=self.anchor, side='below', target=target)])
         self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
 
+    def test_reviewed_program_cannot_change_at_the_same_path_or_reappear_in_finish(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        shell = self.root / 'private-shell'
+        self.env['SHELL'] = shell
+        shell.symlink_to('/bin/sh')
+        space = self.layout['space']
+        folder = ('--cwd', self.root)
+        review = json.loads(self.cli('directory-review', space, *folder))
+        desk = json.loads(self.cli('desk', *folder))['directory']
+        self.assertEqual(desk['review'], review['review'])
+        startup = json.loads(self.cli('space-plan'))
+        script = self.root / 'other-shell'
+        script.write_text('#!/bin/sh\ntouch ran\n')
+        script.chmod(0o700)
+        shell.unlink()
+        shell.symlink_to(script)
+        self.cli(*self.scope, *folder, '--review', review['review'], failure='Review again')
+        self.cli('space-new', '--review', startup['review'], '--remember', 'Unwanted', failure='review again')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        place = (self.anchor, 'right', '1')
+        plan = json.loads(self.cli('directory-review', space, *place, *folder))
+        self.assertEqual(plan['shell'], review['shell'])
+        ticket = interrupt_before_dispatch(self, *self.scope, *place, *folder, '--review', plan['review'])
+        op = ticket['operation']
+        approval = json.loads(self.cli('finish-review', op, *folder))
+        self.assertNotIn(bytes(shell), self.path.read_bytes())
+        script.rename(self.root / 'old-shell')
+        script.write_text('#!/bin/sh\ntouch ran\n')
+        script.chmod(0o700)
+        self.cli('finish-review', op, *folder, failure='Stale')
+        self.cli('finish', op, approval['review'], *folder, failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
+        self.assertFalse((self.root / 'ran').exists())
+
+    def test_space_startup_finish_requires_the_observed_shell_source(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        del self.env['SHELL']
+        review = json.loads(self.cli('space-plan'))['review']
+        ticket = interrupt_before_dispatch(self, 'space-new', '--review', review, '--remember', 'Created')
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertEqual(plan['program'], '/bin/sh')
+        self.env['SHELL'] = '/bin/sh'
+        self.cli('finish', op, plan['review'], failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('spaces'))['spaces'][-1]['tabs'], [])
+        del self.env['SHELL']
+        opened = json.loads(self.cli('finish', op, plan['review']))['opened']
+        self.assertEqual(json.loads(self.cli('address', opened['pane']))['space'], ticket['space'])
+        self.assertEqual(self.status(opened['pane'])['grants']['writer']['generation'], '0')
+
     def test_finish_directory_split_reenters_folder_and_keeps_placement(self):
         folder = self.root / 'private split folder'
         folder.mkdir()
@@ -1223,6 +1281,23 @@ os.write(1, b'finished')
         remaining, = json.loads(self.cli('reminders'))['reminders']
         self.assertEqual(remaining['operation'], winner['operation'])
         self.cli('inspect', ticket['operation'], failure='Missing')
+
+    def test_first_shell_finish_refuses_a_replaced_binary_without_automatically_starting_another(self):
+        program = self.root / 'first shell'
+        program.write_text('#!/bin/sh\ntouch ran\n')
+        program.chmod(0o700)
+        self.env['SHELL'] = program
+        args = ('desk', '--workspace-ui', '--remember', '--announce')
+        ticket = interrupt_before_dispatch(self, *args)
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        program.write_text('#!/bin/sh\necho replacement > ran\n')
+        self.cli('finish', op, plan['review'], failure='Stale')
+        self.cli('inspect', op, failure='Missing')
+        self.assertNotIn('allocation', json.loads(self.cli(*args)))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [ticket])
+        self.assertEqual(self.cli('list'), '[]')
+        self.assertFalse((self.root / 'ran').exists())
 
     def test_finish_initial_directory_requires_the_original_folder_not_a_reused_path(self):
         folder = self.root / 'private launch folder'

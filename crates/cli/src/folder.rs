@@ -470,10 +470,10 @@ impl Folder {
         layout: &Layout,
         space: SpaceId,
         program: &str,
-        shell: &Value,
+        shell: &ShellProbe,
     ) -> io::Result<String> {
         let intent = (
-            "gentrix.v1.shell.directory",
+            "gentrix.v2.shell.directory",
             layout.instance,
             space,
             layout.revision,
@@ -506,19 +506,19 @@ impl Folder {
         space: SpaceId,
         program: &str,
         token: &str,
-    ) -> io::Result<()> {
-        let info = shell_preview(Some(program));
-        if info["status"] != "executable" || self.token(layout, space, program, &info)? != token {
+    ) -> io::Result<ShellProbe> {
+        let probe = shell_probe(Some(program));
+        if probe.file.is_none() || self.token(layout, space, program, &probe)? != token {
             return Err(io::Error::other(
                 "Starting folder, program or desk changed. Review again.",
             ));
         }
-        Ok(())
+        Ok(probe)
     }
 
     pub fn offer(&self, client: &mut Client, layout: &Layout, writable: bool) -> io::Result<Value> {
         let program = shell().ok();
-        let info = shell_preview(program.as_deref());
+        let probe = shell_probe(program.as_deref());
         let mut matches = Vec::new();
         let mut unknown = 0;
         if !layout.tabs.is_empty() {
@@ -556,13 +556,11 @@ impl Folder {
         }
         let review = program
             .as_deref()
-            .filter(|_| {
-                writable && info["status"] == "executable" && config::check_host(false).is_ok()
-            })
-            .map(|path| self.token(layout, layout.space, path, &info))
+            .filter(|_| writable && probe.file.is_some() && config::check_host(false).is_ok())
+            .map(|path| self.token(layout, layout.space, path, &probe))
             .transpose()?;
         Ok(json!({
-            "source":self.source, "cwd":self.root, "program":program, "shell":info,
+            "source":self.source, "cwd":self.root, "program":program, "shell":probe.info(),
             "matches":matches, "unknown":unknown, "review":review,
         }))
     }
@@ -624,15 +622,15 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
         .1;
     let directory = Folder::proposal(client, &layout, space, source)?;
     let program = shell().ok();
-    let info = shell_preview(program.as_deref());
+    let probe = shell_probe(program.as_deref());
     let review = program
         .as_deref()
-        .filter(|_| info["status"] == "executable")
-        .map(|path| directory.token(&layout, space, path, &info))
+        .filter(|_| probe.file.is_some())
+        .map(|path| directory.token(&layout, space, path, &probe))
         .transpose()?;
     let mut preview = json!({
         "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
-        "cwd":directory.root, "program":program, "shell":info, "leader":directory.leader, "review":review,
+        "cwd":directory.root, "program":program, "shell":probe.info(), "leader":directory.leader, "review":review,
     });
     if let Some(revision) = &directory.preference {
         preview["preference"] = json!(revision);

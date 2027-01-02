@@ -231,24 +231,30 @@ pub(super) fn dismiss(operation: OperationId, instance: Instance) -> io::Result<
     store.publish()
 }
 
-fn fingerprint(request: &Allocation) -> io::Result<String> {
-    Ok(format!(
-        "{:x}",
-        Sha256::digest(serde_json::to_vec(request)?)
-    ))
+fn fingerprint(request: &Allocation, shell: &ShellProbe) -> io::Result<String> {
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &("gentrix.v2.allocation", request, shell))?;
+    Ok(format!("{:x}", hash.finalize()))
+}
+
+// Preserve the observation used to approve the request, even when a space
+// creation or a private reminder write separates that check from dispatch.
+enum Approval<'a> {
+    Host(Option<ShellProbe>),
+    Recovery(TaskId, &'a str),
 }
 
 /// Save before sending. A draining pre-finish keeper still understands
 /// ordinary opens, but its reminders can only be inspected or dismissed.
-pub(super) fn remember(client: &Client, request: Allocation) -> io::Result<Action> {
-    remember_as(client, request, None)
-}
-
-fn remember_as(
+pub(super) fn remember(
     client: &Client,
     request: Allocation,
-    recovery: Option<(TaskId, &str)>,
+    shell: Option<ShellProbe>,
 ) -> io::Result<Action> {
+    remember_as(client, request, Approval::Host(shell))
+}
+
+fn remember_as(client: &Client, request: Allocation, approval: Approval<'_>) -> io::Result<Action> {
     if request.budget.is_some() {
         folder::require_managed(client)?;
         if request.project.is_some() {
@@ -261,17 +267,19 @@ fn remember_as(
         }
     }
     let proof = if client.supports("operation.finish") {
-        let mut fingerprint = if let Some((task, token)) = recovery {
-            format!("{RECOVERY}{task}:{token}")
-        } else {
-            let mut digest = fingerprint(&request)?;
-            if request.origin == ShellOrigin::Manual
-                && request.placement.is_none()
-                && (request.project.is_some() || request.directory.is_some())
-            {
-                digest.insert_str(0, MANUAL);
+        let mut fingerprint = match approval {
+            Approval::Recovery(task, token) => format!("{RECOVERY}{task}:{token}"),
+            Approval::Host(shell) => {
+                let probe = shell.unwrap_or_else(|| shell_probe(Some(&request.launch.program)));
+                let mut digest = fingerprint(&request, &probe)?;
+                if request.origin == ShellOrigin::Manual
+                    && request.placement.is_none()
+                    && (request.project.is_some() || request.directory.is_some())
+                {
+                    digest.insert_str(0, MANUAL);
+                }
+                digest
             }
-            digest
         };
         if let Some(budget) = request.budget {
             fingerprint = format!(
@@ -437,7 +445,8 @@ pub(super) fn finish(
             budget,
         });
         let token = expected.unwrap_or(scope);
-        if fingerprint(&request)? != token {
+        let probe = shell_probe(Some(&request.launch.program));
+        if probe.file.is_none() || fingerprint(&request, &probe)? != token {
             return Err(stale());
         }
         verify_absence(client, &request)?;
@@ -586,11 +595,11 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
         [] => (None, None),
         [source @ .., review, token] if review == "--review" => {
             let directory = folder::Folder::proposal(client, &layout, space, source)?;
-            directory.verify(&layout, space, &launch.program, token)?;
+            let probe = directory.verify(&layout, space, &launch.program, token)?;
             return submit(
                 client,
                 directory.allocate(launch, space, layout.revision),
-                None,
+                Approval::Host(Some(probe)),
                 progress,
             );
         }
@@ -629,7 +638,7 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
             budget: None,
             directory: None,
         },
-        None,
+        Approval::Host(None),
         progress,
     )
 }
@@ -637,22 +646,23 @@ pub(super) fn allocate(client: &mut Client, args: &[String]) -> io::Result<()> {
 pub(super) fn dispatch(
     client: &mut Client,
     request: Allocation,
-    recovery: Option<(TaskId, &str)>,
+    task: TaskId,
+    review: &str,
 ) -> io::Result<()> {
-    submit(client, request, recovery, false)
+    submit(client, request, Approval::Recovery(task, review), false)
 }
 
 fn submit(
     client: &mut Client,
     request: Allocation,
-    recovery: Option<(TaskId, &str)>,
+    approval: Approval<'_>,
     progress: bool,
 ) -> io::Result<()> {
     let operation = request.launch.operation;
     let instance = request.launch.instance;
     let space = request.space;
     let split = request.placement.is_some();
-    let action = remember_as(client, request, recovery).map_err(|e| {
+    let action = remember_as(client, request, approval).map_err(|e| {
         io::Error::other(format!(
             "Cannot save private reminder. Nothing started. {e}"
         ))

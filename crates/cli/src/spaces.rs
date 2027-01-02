@@ -32,7 +32,7 @@ fn create_empty(
 
 // Bind the displayed startup policy to the executing keeper and the actual
 // launch inputs. The operation ID is deliberately not part of the preview.
-fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
+fn startup(instance: Instance) -> io::Result<(Value, Option<(Launch, ShellProbe)>)> {
     use config::NewSpace;
     let mut plan = json!({"instance":instance});
     let mut launch = None;
@@ -47,19 +47,25 @@ fn startup(instance: Instance) -> io::Result<(Value, Option<Launch>)> {
             }
             if mode == NewSpace::Shell {
                 let program = shell().ok();
-                plan["shell"] = shell_preview(program.as_deref());
+                let probe = shell_probe(program.as_deref());
                 plan["program"] = json!(program);
-                if plan["shell"]["status"] == "executable" {
+                plan["shell"] = probe.info();
+                if probe.file.is_some() {
                     let shell = tabs::home_shell(instance, Client::operation_id()?)?;
                     plan["cwd"] = json!(shell.cwd);
-                    launch = Some(shell);
+                    launch = Some((shell, probe));
                 } else {
                     plan["mode"] = json!(NewSpace::Unavailable);
                 }
             }
         }
     }
-    plan["review"] = json!(format!("{:x}", Sha256::digest(serde_json::to_vec(&plan)?)));
+    let mut hash = Sha256::new();
+    serde_json::to_writer(&mut hash, &plan)?;
+    if let Some((_, probe)) = &launch {
+        serde_json::to_writer(&mut hash, &probe.file)?;
+    }
+    plan["review"] = json!(format!("{:x}", hash.finalize()));
     Ok((plan, launch))
 }
 
@@ -87,14 +93,14 @@ pub(super) fn reviewed_create(
     let created = create_empty(client, operation, name)?;
     let space = created.space;
     let mut receipt = json!({"space":space, "operation":operation, "mode":plan["mode"]});
-    if let Some(launch) = launch {
+    if let Some((launch, probe)) = launch {
         let id = launch.operation;
         let remember = mode.remembers();
         let action = if remember {
             reminders::remember(client, Allocation {
                 launch, origin: ShellOrigin::SpaceStartup, space, layout: created.revision,
                 placement: None, project: None, directory: None, budget: None,
-            }).map_err(|reason| io::Error::other(format!(
+            }, Some(probe)).map_err(|reason| io::Error::other(format!(
                 "Space {space} created. Shell not started. Cannot save private reminder: {reason}"
             )))?
         } else {

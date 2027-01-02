@@ -3,7 +3,6 @@
 use super::*;
 use serde_json::json;
 use sha2::{Digest, Sha256};
-use std::os::unix::fs::MetadataExt;
 
 mod file;
 
@@ -259,9 +258,7 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         budget,
     )? {
         Plan::Review(report) => print_private(&report),
-        Plan::Launch(request, review) => {
-            reminders::dispatch(client, *request, Some((task, &review)))
-        }
+        Plan::Launch(request, review) => reminders::dispatch(client, *request, task, &review),
     }
 }
 
@@ -429,7 +426,7 @@ fn prepare(
     let mut launch = match tabs::home_shell(instance, operation) {
         Ok(launch) => launch,
         Err(_) if shell().is_err() => {
-            report["shell"] = shell_preview(None);
+            report["shell"] = shell_probe(None).info();
             return blocked(report, "SHELL must be an absolute UTF-8 program path");
         }
         Err(_) => return blocked(report, "Home folder unavailable"),
@@ -467,28 +464,19 @@ fn prepare(
     {
         return blocked(report, "Invalid host shell path");
     }
-    let (info, file) = shell_probe(Some(&request.launch.program));
-    report["shell"] = info;
-    let Some(file) = file else {
+    let probe = shell_probe(Some(&request.launch.program));
+    report["shell"] = probe.info();
+    let Some(file) = probe.file else {
         report["program"] = request.launch.program.into();
         return blocked(
             report,
             "Host shell unavailable. No substitute shell requested",
         );
     };
-    // Recheck the observed file as well as its spelling and provenance at
-    // confirmation and Finish. This is not a pin across the keeper's exec.
-    let program = (
-        file.dev(),
-        file.ino(),
-        file.len(),
-        file.ctime(),
-        file.ctime_nsec(),
-    );
     let scope = (
         "gentrix.v2.recovery-shell",
         &report["shell"],
-        program,
+        file,
         task,
         target,
         saved.serial,

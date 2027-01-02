@@ -345,13 +345,31 @@ fn shell() -> io::Result<String> {
     }
 }
 
-// A local preflight, not proof that exec will succeed. In particular, do
-// not execute a script to test its interpreter or read its startup files.
-fn shell_preview(program: Option<&str>) -> serde_json::Value {
-    shell_probe(program).0
+// Only info is displayed. The executable observation stays in local review
+// fingerprints; it is neither a durable path nor an open handle across exec.
+#[derive(serde::Serialize)]
+struct ShellFile(u64, u64, u64, i64, i64);
+
+#[derive(serde::Serialize)]
+struct ShellProbe {
+    source: &'static str,
+    status: &'static str,
+    file: Option<ShellFile>,
 }
 
-fn shell_probe(program: Option<&str>) -> (serde_json::Value, Option<std::fs::Metadata>) {
+impl ShellProbe {
+    fn info(&self) -> serde_json::Value {
+        serde_json::json!({
+            "source": self.source, "status": self.status,
+            "loginRequested": false, "environment": "Host",
+        })
+    }
+}
+
+// A local preflight, not proof that exec will succeed. In particular, do
+// not execute a script to test its interpreter or read its startup files.
+fn shell_probe(program: Option<&str>) -> ShellProbe {
+    use std::os::unix::fs::MetadataExt;
     let mut file = None;
     let status = match program {
         None => "invalid",
@@ -360,7 +378,13 @@ fn shell_probe(program: Option<&str>) -> (serde_json::Value, Option<std::fs::Met
                 let path = std::ffi::CString::new(path).expect("environment values contain no NUL");
                 // SAFETY: the path is terminated and remains live through access.
                 if unsafe { libc::access(path.as_ptr(), libc::X_OK) } == 0 {
-                    file = Some(meta);
+                    file = Some(ShellFile(
+                        meta.dev(),
+                        meta.ino(),
+                        meta.len(),
+                        meta.ctime(),
+                        meta.ctime_nsec(),
+                    ));
                     "executable"
                 } else {
                     "notExecutable"
@@ -371,11 +395,16 @@ fn shell_probe(program: Option<&str>) -> (serde_json::Value, Option<std::fs::Met
             Err(_) => "unavailable",
         },
     };
-    let info = serde_json::json!({
-        "source": if env::var_os("SHELL").is_some() { "SHELL" } else { "default" },
-        "status": status, "loginRequested": false, "environment": "Host",
-    });
-    (info, file)
+    let source = if env::var_os("SHELL").is_some() {
+        "SHELL"
+    } else {
+        "default"
+    };
+    ShellProbe {
+        source,
+        status,
+        file,
+    }
 }
 
 #[derive(Default)]
