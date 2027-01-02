@@ -361,7 +361,7 @@ struct PaneLink final : QObject {
     QWidget *leaf = nullptr;
     QToolButton *grip = nullptr;
     QAction *lift = nullptr, *move = nullptr, *stop = nullptr, *remove = nullptr;
-    QRect bounds;
+    FloatPlacement floating;
     bool minimized = false, offline = false;
 };
 using PaneLinks = QHash<QString, PaneLink *>;
@@ -413,6 +413,13 @@ public:
                 }
             }
         });
+    }
+
+    ~Page() override
+    {
+        // Closing a child popup during QWidget teardown can return focus
+        // after this class's float and leaf maps have already gone away.
+        disconnect(qApp, &QApplication::focusChanged, this, nullptr);
     }
 
     void bindButton(TabButton *tab)
@@ -735,7 +742,7 @@ public:
         if (link->minimized)
             tray->remove(leaf);
         if (auto *frame = floats.take(leaf)) {
-            link->bounds = frame->bounds();
+            link->floating = frame->placement();
             frame->dock();
         }
         // Keep the old fork geometry intact until all outgoing leaves have
@@ -1213,7 +1220,7 @@ public:
                 // Split explicitly seats the incoming pane here. A normal tab
                 // transfer and every other window retain their private state.
                 auto *link = links.value(arrival.pane);
-                link->bounds = {};
+                link->floating = {};
                 link->minimized = false;
             } else if (weights.isEmpty() || !weights[0] || !weights[1])
                 weights = {1, 1};
@@ -1251,10 +1258,9 @@ public:
             for (auto *link : std::as_const(links)) {
                 if (std::exchange(link->minimized, false))
                     ensureTray()->add(link->leaf);
-                if (link->bounds.isValid()) {
+                if (link->floating.free.isValid()) {
                     rememberSizes();
-                    lift(link->leaf)->restoreBounds(link->bounds);
-                    link->bounds = {};
+                    lift(link->leaf)->restorePlacement(std::exchange(link->floating, {}));
                 }
             }
             if (window) {
@@ -1494,7 +1500,7 @@ public:
         return std::array{
             PaneCommand{"pane.alias", aliasPane, "Name just this pane for Search and Projects. The shared task address and purpose stay unchanged."},
             PaneCommand{"pane.float", floatPane, "Toggle this pane between floating and tiled in this window."},
-            PaneCommand{"pane.moveFloat", moveFloat, "Move with arrows or resize with Shift+arrows. Enter returns to the pane."},
+            PaneCommand{"pane.moveFloat", moveFloat, "Move with arrows, resize with Shift+arrows or press S to snap. Enter returns to the pane."},
             PaneCommand{"pane.zoom", zoom, "Toggle the active pane between its normal size and the full canvas."},
             PaneCommand{"pane.minimize", minimizeOne, "Hide this pane in this window without stopping its job."},
             PaneCommand{"pane.minimizeAll", minimizeAll, "Hide all panes of this tab in this window. Jobs keep running."},

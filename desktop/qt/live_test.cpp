@@ -1074,6 +1074,32 @@ private slots:
         screen->setFocus();
     }
 
+    static void snapFloat(QWidget *frame, const QString &name, bool keyboard = false)
+    {
+        auto *snap = frame->findChild<QToolButton *>("floatSnap");
+        auto *handle = frame->findChild<QToolButton *>("floatMove");
+        QVERIFY(snap && snap->isVisible() && snap->isEnabled() && handle);
+        if (keyboard) {
+            QVERIFY(handle->hasFocus());
+            QTest::keyClick(handle, Qt::Key_S);
+        } else QTest::mouseClick(snap, Qt::LeftButton);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && menu->objectName() == "snapChoices");
+        QAction *choice = nullptr;
+        for (auto *action : menu->actions())
+            if (action->text() == name) choice = action;
+        QVERIFY2(choice && choice->isEnabled(), qPrintable(name + " on " + QString::number(frame->parentWidget()->width())));
+        if (keyboard) {
+            menu->setActiveAction(choice);
+            QTest::keyClick(menu, Qt::Key_Return);
+        } else QTest::mouseClick(menu, Qt::LeftButton, {}, menu->actionGeometry(choice).center());
+        QTRY_VERIFY(!QApplication::activePopupWidget());
+        // The offscreen platform posts activation changes for popup windows.
+        frame->window()->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(frame->window()));
+        QTRY_VERIFY(handle->hasFocus());
+    }
+
     void transferPane()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -1179,7 +1205,11 @@ private slots:
         QCOMPARE(input->textCursor().selectedText(), "d");
         leaf->findChild<QAction *>("floatFromPane")->trigger();
         QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        const auto free = leaf->parentWidget()->geometry();
+        snapFloat(leaf->parentWidget(), "Right half");
+        input->setFocus();
         const auto bounds = leaf->parentWidget()->geometry();
+        QVERIFY(bounds != free && bounds.right() == leaf->parentWidget()->parentWidget()->rect().right());
         drag(false);
         review = QApplication::activeModalWidget();
         QVERIFY(review);
@@ -1218,8 +1248,20 @@ private slots:
         QTRY_VERIFY(leaf->isVisible() && input->hasFocus() && !to->isAncestorOf(input));
         QCOMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         QCOMPARE(leaf->parentWidget()->geometry(), bounds);
+        auto *movedFrame = leaf->parentWidget();
+        const auto size = desk->size();
+        desk->resize(size - QSize(73, 17));
+        QTRY_VERIFY(movedFrame->geometry() != bounds && movedFrame->x() == movedFrame->parentWidget()->width() / 2 &&
+                    movedFrame->geometry().bottomRight() == movedFrame->parentWidget()->rect().bottomRight());
+        desk->resize(size);
+        QTRY_COMPARE(movedFrame->geometry(), bounds);
+        snapFloat(movedFrame, "Free placement");
+        QCOMPARE(movedFrame->geometry(), free);
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QTRY_VERIFY(input->hasFocus());
         QTest::keyClicks(input, "-new");
         QTRY_COMPARE(input->document()->firstBlock().text(), "moved-first-new");
+        QVERIFY(input->hasFocus() && desk->isActiveWindow());
         QTest::keyClick(input, Qt::Key_F6);
         auto *fresh = qobject_cast<QPushButton *>(QApplication::focusWidget());
         QVERIFY(fresh && fresh != dest && fresh != source && fresh->isChecked());
@@ -1281,7 +1323,7 @@ private slots:
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
-        desk->resize(1320, 780);
+        desk->resize(1730, 780);
         desk->show();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(desk->findChild<QWidget *>(panes.last()));
@@ -1309,10 +1351,57 @@ private slots:
         QTest::keyClick(move, Qt::Key_Return);
         const auto saved = frame->geometry();
         QCOMPARE(saved, initial.translated(12, 0));
+        leader(Qt::Key_F);
+        QTRY_VERIFY(move->hasFocus());
+        const int w = canvas->width(), h = canvas->height();
+        snapFloat(frame, "Left half", true);
+        QCOMPARE(frame->geometry(), QRect(0, 0, w / 2, h));
+        snapFloat(frame, "Top half");
+        QCOMPARE(frame->geometry(), QRect(0, 0, w, h / 2));
+        snapFloat(frame, "Bottom half");
+        QCOMPARE(frame->geometry(), QRect(0, h / 2, w, h - h / 2));
+        snapFloat(frame, "Left third");
+        QCOMPARE(frame->geometry(), QRect(0, 0, w / 3, h));
+        snapFloat(frame, "Right third");
+        QCOMPARE(frame->geometry(), QRect(2 * w / 3, 0, w - 2 * w / 3, h));
+        snapFloat(frame, "Middle third", true);
+        const QRect middle(w / 3, 0, 2 * w / 3 - w / 3, h);
+        QCOMPARE(frame->geometry(), middle);
+        QTest::mouseClick(move, Qt::LeftButton);
+        QTest::mousePress(move, Qt::LeftButton);
+        QTest::mouseMove(move, move->rect().center() + QPoint(51, 0));
+        QVERIFY(frame->geometry() != middle);
+        QTest::keyClick(move, Qt::Key_Escape);
+        QTest::mouseRelease(move, Qt::LeftButton);
+        QCOMPARE(frame->geometry(), middle);
+        QVERIFY(screen->hasFocus());
         leader(Qt::Key_Z);
         QTRY_COMPARE(frame->geometry(), canvas->rect());
+        auto *snap = frame->findChild<QToolButton *>("floatSnap");
+        QVERIFY(!snap->isEnabled());
         QTest::keyClick(screen, Qt::Key_Escape);
-        QCOMPARE(frame->geometry(), saved);
+        QCOMPARE(frame->geometry(), middle);
+        QTest::mouseClick(snap, Qt::LeftButton);
+        auto *menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu && menu->isVisible());
+        if (!capture.isEmpty()) {
+            QVERIFY(desk->grab().save(capture + ".snap-frame.png", "PNG"));
+            QVERIFY(menu->grab().save(capture + ".snap-menu.png", "PNG"));
+        }
+        const auto room = desk->size();
+        desk->resize(910, room.height());
+        QTRY_VERIFY(!QApplication::activePopupWidget() && canvas->width() < 960);
+        QCOMPARE(frame->size(), saved.size().boundedTo(canvas->size()));
+        QTest::mouseClick(snap, Qt::LeftButton);
+        menu = qobject_cast<QMenu *>(QApplication::activePopupWidget());
+        QVERIFY(menu);
+        auto *active = menu->actions().at(menu->actions().size() - 2);
+        QVERIFY(active->text().contains("Middle third") && active->text().contains("Needs more room") &&
+                !active->isEnabled() && active->isChecked());
+        QTest::keyClick(menu, Qt::Key_Escape);
+        desk->resize(room);
+        QTRY_COMPARE(frame->geometry(), middle);
+        screen->setFocus();
         leader(Qt::Key_N);
         QTRY_VERIFY(!screen->isVisible() && desk->findChild<QLabel *>("allMinimized")->isVisible());
         auto *search = desk->findChild<QPushButton *>("searchTasks");
@@ -1336,11 +1425,33 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(frame->isVisible() && screen->hasFocus());
+        QCOMPARE(frame->geometry(), middle);
+        snapFloat(frame, "Free placement");
         QCOMPARE(frame->geometry(), saved);
+        snapFloat(frame, "Left half", true);
+        QTest::keyClick(move, Qt::Key_Right);
+        const QRect manual(12, 0, w / 2, h);
+        QCOMPARE(frame->geometry(), manual);
+        desk->resize(room + QSize(51, 7));
+        QTRY_VERIFY(canvas->width() > w);
+        QCOMPARE(frame->geometry(), manual);
+        QTest::keyClick(move, Qt::Key_Return);
         QTest::keyClick(screen, Qt::Key_G, Qt::ControlModifier);
         QTRY_VERIFY(leaf->parentWidget() == canvas && leaf->geometry() == canvas->rect() && screen->hasFocus());
         QTest::keyClicks(screen, "-return");
         QTRY_COMPARE(screen->document()->firstBlock().text(), "root-return");
+
+        // Destroying a desk with an open snap menu restores focus while
+        // children are being torn down. No dead frame may receive it.
+        QVERIFY(screen->hasFocus() && desk->isActiveWindow());
+        QTest::keyClick(screen, Qt::Key_G, Qt::ControlModifier);
+        QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
+        auto *reopened = leaf->parentWidget()->findChild<QToolButton *>("floatSnap");
+        QVERIFY(reopened && reopened->isVisible() && reopened->isEnabled());
+        QTest::mouseClick(reopened, Qt::LeftButton);
+        QVERIFY(QApplication::activePopupWidget());
+        desk.reset();
+        QVERIFY(!QApplication::activePopupWidget());
     }
 
     void floatingPanes()

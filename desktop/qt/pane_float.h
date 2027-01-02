@@ -1,10 +1,18 @@
 #pragma once
 
+#include <QPointer>
 #include <QWidget>
 #include <functional>
 #include <optional>
 
+class QMenu;
 class QToolButton;
+
+struct FloatPlacement {
+    enum class Snap { Free, Left, Right, Top, Bottom, First, Middle, Last };
+    QRect free;
+    Snap snap = Snap::Free;
+};
 
 class PaneFloat final : public QWidget {
 public:
@@ -13,8 +21,8 @@ public:
     void project(bool visible, bool maximized, bool zoomed);
     void focusHandle();
     QWidget *slot() const { return anchor; }
-    QRect bounds() const { return preferred; }
-    void restoreBounds(QRect bounds) { preferred = bounds; }
+    FloatPlacement placement() const { return drag ? drag->prior : preferred; }
+    void restorePlacement(FloatPlacement prior) { preferred = prior; }
 
 private:
     void paintEvent(QPaintEvent *) override;
@@ -24,14 +32,23 @@ private:
     void cancel();
     Qt::Edges edgesAt(QPoint p) const;
     QRect bounded(QRect box) const;
+    using Snap = FloatPlacement::Snap;
+    QRect region(Snap snap) const;
+    void place();
+    void chooseSnap();
+    void closeChoices();
 
     QWidget *pane, *anchor;
-    QToolButton *handle, *corner, *zoomButton;
-    QRect preferred;
+    QToolButton *handle, *corner, *zoomButton, *snapButton;
+    QPointer<QMenu> choices;
+    QSize offered;
+    FloatPlacement preferred;
     bool full = false;
     struct Drag {
         QPoint origin;
-        QRect start, prior;
+        QRect start;
+        QSize room;
+        FloatPlacement prior;
         Qt::Edges edges;
     };
     std::optional<Drag> drag;
