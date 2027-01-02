@@ -230,6 +230,24 @@ public:
                     });
                 }
             } else {
+                const auto wraps = text["screenWraps"].toArray();
+                if (!wraps.isEmpty()) {
+                    // The ordinary reader joins only recorded soft breaks.
+                    // Saved selections and scan matches above use physical rows.
+                    QString joined;
+                    joined.reserve(grid.size());
+                    int row = 0, next = 0;
+                    for (const auto line : QStringView(grid).tokenize(u'\n')) {
+                        if (row) {
+                            if (next < wraps.size() && wraps.at(next).toInt() == row - 1) ++next;
+                            else joined += '\n';
+                        }
+                        joined += line;
+                        ++row;
+                    }
+                    grid = std::move(joined);
+                    tabs->setTabText(0, "Screen · Soft wraps joined");
+                }
                 screen->setPlainText(FindBar::displayText(visibleMessage(grid)));
                 history->setPlainText(FindBar::displayText(visibleMessage(prior)));
                 if (!anchor.frame.isEmpty())
@@ -551,7 +569,7 @@ public:
         auto *box = new QVBoxLayout(this);
         auto *about = note("savedSearchScope");
         about->setText((scope.task.isEmpty() ? QString("All saved snapshots on this device.") : "Original run of task:" + scope.task) +
-                       "\nScan checks private text locally. Soft wraps join in history, not within the saved screen. "
+                       "\nScan checks private text locally. Only recorded soft wraps join. Older screens keep physical breaks. "
                        "Reading a match opens the whole snapshot, which may include secrets.");
         box->addWidget(about);
         auto *bar = new QHBoxLayout;

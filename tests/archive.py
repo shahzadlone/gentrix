@@ -419,20 +419,33 @@ os.write(1, b'\r\nnew-cut')
 
     def saved_search_fixture(self):
         hidden = self.save()
-        pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
+        self.assertNotIn('screenWraps', self.archive('read', hidden)['text'])
+        pane = self.cli('open', '--grid', '12x5', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
-os.write(1, 'old\r\n0123456789ABcd 𝄞xy\r\nhard\r\nbreak'.encode())
+os.write(1, 'old\r\n0123456789ABcd 𝄞xy\r\nabcdefghhard\r\nbreak\r\n01234567890 end'.encode())
 os.read(0, 1)
 ''')
-        self.cli('wait-output', pane, '3', '--screen', 'break')
+        self.cli('wait-output', pane, '3', '--screen', 'end')
         address = json.loads(self.cli('address', pane))
         self.scope = ('task:' + address['task'], '--target', json.dumps(address['target']))
+        before = self.status(pane)
         first, second = self.save(), self.save()
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+        cut = self.archive('read', first)['text']
+        self.assertEqual(cut['screenWraps'], [3])
+        self.assertEqual(cut['screen'].splitlines(), ['cd 𝄞xy', 'abcdefghhard', 'break', '01234567890 ', 'end'])
+        path = self.export(first, self.root)
         stop(self.node)
         stop(self.keeper)
+        self.archive('discard', first, review=self.archive('discard-review', first)['review'])
+        check = self.archive('check-copy', path)['review']
+        self.assertEqual(self.archive('read-copy', path, review=check)['text'], cut)
+        plan = self.archive('restore', 'review', path, review=check)
+        restored = self.archive('restore', 'save', path, review=plan['review'])['id']
+        self.assertEqual(self.archive('read', restored)['text'], cut)
         (self.area / 'text-4').write_bytes(b'torn')
-        return hidden, first, second
+        return hidden, restored, second
 
     def test_offline_search_keeps_run_scope_gaps_and_physical_unicode_coordinates(self):
         hidden, first, second = self.saved_search_fixture()
@@ -458,7 +471,12 @@ os.read(0, 1)
         self.assertEqual(scan('xy')['entries'][0]['start'], dict(row=0, column=5))
         self.assertEqual(scan(' 𝄞')['entries'][0]['end'], dict(row=0, column=5))
         self.assertEqual(scan('AB')['entries'][0]['end'], dict(row=-1, column=12))
-        for miss in ('abcd', 'hardbreak', 'old0123', 'private-history', 'z' * 4096):
+        wrapped = scan('90 end')['entries']
+        self.assertEqual([e['id'] for e in wrapped], [first, second])
+        self.assertEqual(wrapped[0]['start'], dict(row=3, column=9))
+        self.assertEqual(wrapped[0]['end'], dict(row=4, column=3))
+        self.assertEqual(scan('end')['entries'][0]['start'], dict(row=4, column=0))
+        for miss in ('abCD', 'hardbreak', '90end', '90  end', 'old0123', 'private-history', 'z' * 4096):
             self.assertEqual(scan(miss)['entries'], [])
         wrong = dict(json.loads(self.scope[2]), run='f' * 32)
         self.assertEqual(scan('ABcd', (*self.scope[:2], json.dumps(wrong)))['scanned'], 0)

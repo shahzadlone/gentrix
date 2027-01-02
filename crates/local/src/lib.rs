@@ -1223,8 +1223,8 @@ impl Peer {
         Self::negotiate(service, METHODS.iter().copied())
     }
 
-    /// Resolve an ordinary or temporary target and follow mapped text on one
-    /// stream. No view attachment, input, titles, raster bodies or mouse routing.
+    /// Read an ordinary or temporary target's mapped text and retained rows
+    /// on one stream. No attachment, input, titles, raster bodies or mouse routing.
     pub fn text_view() -> io::Result<Self> {
         Self::negotiate(
             Service::Node,
@@ -1232,6 +1232,8 @@ impl Peer {
                 "run.inspect",
                 "task.resolve",
                 "storage.temporary",
+                "pane.retention",
+                "pane.history",
                 "viewport.v1",
                 "viewport.cells",
                 "viewport.follow",

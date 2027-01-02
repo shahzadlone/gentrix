@@ -22,6 +22,54 @@ pub(super) struct Text {
     pub cut: Cut,
     pub history: Vec<HistoryRow>,
     pub screen: String,
+    // Physical rows stay addressable. Absent in older snapshots, where no
+    // screen join can be proven, and on screens without soft breaks.
+    #[serde(default, rename = "screenWraps", skip_serializing_if = "Vec::is_empty")]
+    screen_wraps: Vec<u16>,
+}
+
+impl Text {
+    pub(super) fn screen_rows(&self) -> impl Iterator<Item = (&str, bool)> {
+        let mut wraps = self.screen_wraps.iter().copied().peekable();
+        self.screen
+            .split('\n')
+            .enumerate()
+            .map(move |(i, row)| (row, wraps.next_if_eq(&(i as u16)).is_some()))
+    }
+}
+
+fn screen(client: &mut Client, first: &Retention) -> Result<(String, Vec<u16>), Refusal> {
+    let grid = client
+        .viewport(first.target, None)
+        .map_err(|error| {
+            error
+                .get_ref()
+                .and_then(|e| e.downcast_ref::<gentrix_client::Refused>())
+                .map_or(Refusal::Offline, |r| r.0)
+        })?
+        .ok_or(Refusal::Gap)?;
+    if grid.frame != first.frame || grid.parsed != first.parsed || grid.modes.alternate {
+        return Err(Refusal::Gap);
+    }
+    let mut text = String::new();
+    let mut wraps = Vec::new();
+    for (i, row) in grid.rows.iter().enumerate() {
+        if i != 0 {
+            text.push('\n');
+        }
+        // A space at a soft break is interior to a logical line. At hard
+        // breaks omit trailing cursor padding and painted blanks as in capture.
+        if row.wrapped && i + 1 < grid.rows.len() {
+            wraps.push(i as u16);
+            text.push_str(&row.text);
+        } else {
+            text.push_str(row.text.trim_end_matches(' '));
+        }
+        if text.len() > MAX_BYTES {
+            return Err(Refusal::Exhausted);
+        }
+    }
+    Ok((text, wraps))
 }
 
 fn sample(client: &mut Client, target: Target) -> Result<Retention, Refusal> {
@@ -36,7 +84,7 @@ fn sample(client: &mut Client, target: Target) -> Result<Retention, Refusal> {
 }
 
 pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
-    let mut client = Client::connect().map_err(|_| Refusal::Offline)?;
+    let mut client = Client::text_view().map_err(|_| Refusal::Offline)?;
     if client.instance() != target.instance {
         return Err(Refusal::Stale);
     }
@@ -55,20 +103,8 @@ pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
         return Err(Refusal::Unsupported);
     }
     let frame = first.frame;
-    let screen = match client
-        .request(Action::Capture { target })
-        .map_err(|_| Refusal::Offline)?
-    {
-        Outcome::Snapshot {
-            frame: seen, text, ..
-        } if seen == frame => text,
-        Outcome::Refused(reason) => return Err(reason),
-        _ => return Err(Refusal::Gap),
-    };
+    let (screen, screen_wraps) = screen(&mut client, &first)?;
     let mut bytes = screen.len();
-    if bytes > MAX_BYTES {
-        return Err(Refusal::Exhausted);
-    }
     let omitted_rows = first.history_rows.saturating_sub(MAX_ROWS);
     let saved_rows = first.history_rows - omitted_rows;
     let mut history = Vec::with_capacity(saved_rows as usize);
@@ -135,6 +171,7 @@ pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
     let text = Text {
         cut,
         screen,
+        screen_wraps,
         history,
     };
     // Bound encoded JSON too, including quoting, wrapped rows and metadata.

@@ -292,11 +292,8 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
                 if let Some(query) = &query {
                     scanned += 1;
                     partial += usize::from(cut.history_gap || cut.omitted_rows != 0);
-                    // Only history records soft wraps, including into screen row 0.
-                    // The saved screen has physical breaks, not a cell map.
-                    let screen = saved.text.screen.split('\n').map(|row| (row, false));
                     let Some((start, end)) =
-                        search::first_literal(&saved.text.history, screen, query)
+                        search::first_literal(&saved.text.history, saved.text.screen_rows(), query)
                     else {
                         continue;
                     };

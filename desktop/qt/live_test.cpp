@@ -38551,6 +38551,22 @@ private slots:
             QTest::keyClick(search, Qt::Key_Escape);
             QTRY_COMPARE(modal(), collection);
             QCOMPARE(list->currentItem()->text(4), selected);
+            if (scoped) {
+                QTest::keyClick(list, Qt::Key_Return);
+                auto *ordinary = modal();
+                QVERIFY(ordinary && ordinary->objectName() == "outputSnapshot");
+                auto *grid = ordinary->findChild<QPlainTextEdit *>("snapshotScreen");
+                QTRY_VERIFY(grid->toPlainText().contains("01234567890 end"));
+                QVERIFY(grid->toPlainText().contains("abcdefghhard\nbreak\n"));
+                QCOMPARE(grid->blockCount(), 4);
+                ordinary->findChild<QPushButton *>("snapshotFind")->click();
+                ordinary->findChild<QLineEdit *>("previewQuery")->setText("90 end");
+                QCOMPARE(grid->textCursor().selectedText(), "90 end");
+                if (!capture.isEmpty()) QVERIFY(ordinary->grab().save(capture + ".joined-snapshot.png", "PNG"));
+                QTest::keyClick(ordinary, Qt::Key_Escape);
+                QTest::keyClick(ordinary, Qt::Key_Escape);
+                QTRY_COMPARE(modal(), collection);
+            }
             QCOMPARE(QApplication::clipboard()->text(), "untouched");
             QTest::keyClick(collection, Qt::Key_Escape);
             QTRY_VERIFY(!modal());
