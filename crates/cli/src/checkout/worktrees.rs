@@ -144,9 +144,9 @@ impl Row {
             self.existing = Some(saved.id);
         } else if !self.prunable {
             let mut sha = Sha256::new();
-            sha.update(b"gentrix.worktree.review.v1\0");
+            sha.update(b"gentrix.worktree.review.v2\0");
             sha.update(
-                serde_json::to_vec(&(source, &common, &admin, &review.review, &self)).unwrap(),
+                serde_json::to_vec(&(source, checkout, &admin, &review.review, &self)).unwrap(),
             );
             self.pin = Some(format!("{:x}", sha.finalize()));
         }
@@ -154,8 +154,16 @@ impl Row {
     }
 }
 
-fn list(git: &Git<'_>, source: &Project, catalog: &[Project]) -> Result<Vec<Row>, Refusal> {
+fn list(
+    git: &Git<'_>,
+    source: &Project,
+    catalog: &[Project],
+    expected: Option<&str>,
+) -> Result<Vec<Row>, Refusal> {
     let checkout = git.observe()?.ok_or(Refusal::Missing)?;
+    if expected.is_some_and(|pin| pin != checkout.pin(source)) {
+        return Err(Refusal::Stale);
+    }
     let (code, bytes) = git.bytes(
         &["worktree", "list", "--porcelain", "-z", "--expire=now"],
         256 * 1024,
@@ -206,7 +214,7 @@ fn review(
     let found = target.observe()?.ok_or(Refusal::Stale)?;
     if found.branch != selected.branch
         || found.commit != selected.commit
-        || !list(git, source, catalog)?
+        || !list(git, source, catalog, None)?
             .iter()
             .any(|row| row.pin.as_deref() == Some(pin))
         || target.observe()?.as_ref() != Some(&found)
@@ -227,35 +235,42 @@ enum Report<'a> {
     Review(ProjectReview),
 }
 
+pub(crate) enum Request<'a> {
+    List(Option<&'a str>),
+    Review(&'a str),
+}
+
 fn snapshot<'a>(
     source: &'a Project,
     catalog: &[Project],
-    pin: Option<&str>,
+    request: Request<'_>,
 ) -> Result<Report<'a>, Refusal> {
     let git = Git::open(
         &source.root,
         source.identity,
         Instant::now() + Duration::from_secs(5),
     )?;
-    let rows = list(&git, source, catalog)?;
-    match pin {
-        None => Ok(Report::List {
+    match request {
+        Request::List(expected) => Ok(Report::List {
             project: source.id,
             root: &source.root,
-            worktrees: rows,
+            worktrees: list(&git, source, catalog, expected)?,
         }),
-        Some(pin) => Ok(Report::Review(review(&git, source, catalog, &rows, pin)?)),
+        Request::Review(pin) => {
+            let rows = list(&git, source, catalog, None)?;
+            Ok(Report::Review(review(&git, source, catalog, &rows, pin)?))
+        }
     }
 }
 
-pub(crate) fn run(client: &mut Client, id: &str, pin: Option<&str>) -> io::Result<()> {
+pub(crate) fn run(client: &mut Client, id: &str, request: Request<'_>) -> io::Result<()> {
     let id: ProjectId = id.parse().map_err(io::Error::other)?;
     let catalog = projects::catalog(client)?;
     let source = catalog
         .iter()
         .find(|p| p.id == id)
         .ok_or_else(|| io::Error::other("Missing"))?;
-    let data = match snapshot(source, &catalog, pin) {
+    let data = match snapshot(source, &catalog, request) {
         Ok(data) => data,
         Err(reason) => return print_outcome(Outcome::Refused(reason)),
     };

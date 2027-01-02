@@ -1365,6 +1365,27 @@ class Projects(LocalDesk):
         offline.rename(self.root / 'not mounted')
         return self.add(main), main, linked
 
+    def test_worktrees_require_the_source_checkout_shown_even_when_the_linked_branch_did_not_change(self):
+        project, main, link = self.registrations()
+        source = json.loads(self.cli('checkout', project))
+        read = ('worktrees', project, '--checkout', source['pin'])
+        listing = json.loads(self.cli(*read))
+        self.assertEqual(listing, json.loads(self.cli('worktrees', project)))
+        row = next(r for r in listing['worktrees'] if r['path'] == str(link))
+        self.git(main, 'switch', '-q', '-c', 'different-source')
+        self.assertEqual(json.loads(self.cli(*read, failure='Stale')), dict(refused='stale'))
+        self.cli('worktree-review', project, row['pin'], failure='Stale')
+        current = json.loads(self.cli('checkout', project))
+        self.assertEqual(current['checkout']['commit'], source['checkout']['commit'])
+        self.git(main, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', 'commit', '--allow-empty', '-qm', 'next')
+        self.cli('worktrees', project, '--checkout', current['pin'], failure='Stale')
+        fresh = json.loads(self.cli('checkout', project))
+        updated = json.loads(self.cli('worktrees', project, '--checkout', fresh['pin']))
+        after = next(r for r in updated['worktrees'] if r['path'] == str(link))
+        self.assertEqual((after['branch'], after['commit']), (row['branch'], row['commit']))
+        self.assertEqual(json.loads(self.cli('worktree-review', project, after['pin'])), self.review(link))
+        self.assertEqual(len(self.projects()), 1)
+
     def test_registration_review_rejects_changed_head_directory_and_membership(self):
         project, main, link = self.registrations()
         owner = self.layout()['instance']

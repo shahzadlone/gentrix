@@ -859,7 +859,6 @@ public:
         row->addWidget(refresh);
         row->addWidget(repair);
         row->addWidget(checkout);
-        row->addWidget(worktrees);
         row->addStretch();
         cancel->setAutoDefault(false);
         row->addWidget(cancel);
@@ -874,7 +873,6 @@ public:
         reload->setContext(Qt::WidgetWithChildrenShortcut);
         reload->setAutoRepeat(false);
         catalogChoice.bind(checkout, guide, [this] { inspectCheckout(); });
-        catalogChoice.bind(worktrees, guide, [this] { listWorktrees(); });
         catalogChoice.bind(organize, guide, [this] { editProject(); });
         activation.bind(triage, [this] { reviewVisibility(); });
         activation.bind(board, [this] {
@@ -1010,7 +1008,7 @@ private:
         const auto root = list->currentItem()->text(1);
         auto *dialog = new QDialog(this);
         dialog->setAttribute(Qt::WA_DeleteOnClose);
-        dialog->setWindowTitle("Projects · Checkout");
+        dialog->setWindowTitle("Projects · Inspect folder");
         dialog->setObjectName("projectCheckoutDialog");
         dialog->resize(740, 420);
         auto *box = new QVBoxLayout(dialog);
@@ -1028,20 +1026,22 @@ private:
         box->addWidget(note("Read-only snapshot. No file changes or index contents checked. Close and reopen to refresh."));
         auto *bar = new QHBoxLayout;
         auto *staged = button("checkoutStaged", "Staged changes…");
-        staged->setEnabled(false);
-        bar->addWidget(staged);
         auto *working = button("checkoutWorking", "Working files…");
-        working->setEnabled(false);
-        bar->addWidget(working);
+        auto *worktrees = button("projectWorktrees", "Worktrees…");
+        for (auto *action : {staged, working, worktrees}) {
+            action->setEnabled(false);
+            action->hide();
+            bar->addWidget(action);
+        }
         bar->addStretch();
         auto *close = button("checkoutClose", "Close");
         bar->addWidget(close);
         box->addLayout(bar);
         connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
         dialog->open();
-        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, working, id, root, origin, state, body](const QJsonObject &data) {
+        fetch(dialog, QStringList{"checkout", id} + guard, [this, dialog, staged, working, worktrees, id, root, origin, state, body](const QJsonObject &data) {
             const auto project = data["project"].toObject();
-            if (project["id"] != id || project["root"] != root) {
+            if (project["id"] != id || project["root"] != root || selectedId() != id || list->currentItem()->text(1) != root) {
                 const auto why = data["refused"].toString();
                 if (why == "stale" || why == "missing")
                     state->setText("The project, worktree registration or local desk changed. Refresh Projects and check the original root.");
@@ -1064,16 +1064,26 @@ private:
                 return;
             }
             const auto pin = data["pin"].toString();
-            if (!pin.isEmpty()) {
-                working->setEnabled(true);
-                connect(working, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
-                    openChanges(dialog, guard, id, root, pin, base, true);
-                });
-                staged->setEnabled(true);
-                connect(staged, &QPushButton::clicked, dialog, [this, dialog, id, root, pin, base = snapshot["commit"]] {
-                    openChanges(dialog, guard, id, root, pin, base, false);
+            static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
+            if (!hash.match(pin).hasMatch()) {
+                state->setText("Checkout unavailable. Reopen Inspect folder to check this root again.");
+                return;
+            }
+            auto *actions = new ButtonActivation(dialog);
+            const auto current = [this, id, root] { return selectedId() == id && list->currentItem()->text(1) == root; };
+            for (auto *action : {staged, working, worktrees}) {
+                action->setEnabled(true);
+                action->show();
+                connect(list, &QTreeWidget::itemSelectionChanged, action, [action] { action->setEnabled(false); });
+            }
+            for (auto *action : {working, staged}) {
+                actions->bind(action, [this, dialog, id, root, pin, base = snapshot["commit"], unstaged = action == working, current] {
+                    if (current()) openChanges(dialog, guard, id, root, pin, base, unstaged);
                 });
             }
+            actions->bind(worktrees, [this, dialog, id, root, pin, current] {
+                if (current()) listWorktrees(dialog, id, root, pin);
+            });
             const bool linked = admin != common;
             state->setText(linked ? "Linked worktree · Shares repository data and most refs with other checkouts."
                                   : "Main worktree · Other worktrees may share this repository.");
@@ -1337,13 +1347,9 @@ private:
         });
     }
 
-    void listWorktrees()
+    void listWorktrees(QDialog *inspection, const QString &id, const QString &root, const QString &pin)
     {
-        const auto id = selectedId();
-        if (!validId(id))
-            return;
-        const auto root = list->currentItem()->text(1);
-        auto *dialog = new RootPicker(this);
+        auto *dialog = new RootPicker(inspection);
         dialog->setWindowTitle("Projects · Existing worktrees");
         dialog->setObjectName("worktreesDialog");
         dialog->resize(900, 530);
@@ -1397,7 +1403,7 @@ private:
             else
                 state->setText("Review this directory before saving it as a separate project.");
         });
-        dialog->visible.bind(reviewRoot, dialog->hint, [this, dialog, id, rows, reviewRoot, state] {
+        dialog->visible.bind(reviewRoot, dialog->hint, [this, dialog, inspection, id, rows, reviewRoot, state] {
             const auto row = dialog->selected();
             const auto pin = row["pin"].toString(), source = row["path"].toString();
             if (!writable || pin.isEmpty() || id != selectedId())
@@ -1407,7 +1413,7 @@ private:
             dialog->query->setEnabled(false);
             state->setText("Checking this worktree and its recorded base again…");
             fetch(dialog, QStringList{"worktree-review", id, pin} + guard,
-                  [this, dialog, id, source, state, requested = dialog->choice](const QJsonObject &data) {
+                  [this, dialog, inspection, id, source, state, requested = dialog->choice](const QJsonObject &data) {
                 if (!dialog->isVisible()) return;
                 if (requested != dialog->choice || id != selectedId() || QApplication::activeModalWidget() != dialog) {
                     state->setText("Review interrupted. Reopen Worktrees and select the intended directory again.");
@@ -1417,7 +1423,8 @@ private:
                     state->setText("Worktree no longer verified. Close and reopen Worktrees before reviewing again.");
                     return;
                 }
-                if (!acceptLayer(dialog, this) || requested != dialog->choice || id != selectedId()) return;
+                if (!acceptLayer(dialog, inspection) || requested != dialog->choice || id != selectedId() ||
+                    !acceptLayer(inspection, this) || id != selectedId()) return;
                 setAdding(true);
                 path->setText(source);
                 presentReview(source, data, {});
@@ -1428,10 +1435,11 @@ private:
             });
         });
         dialog->open();
-        fetch(dialog, QStringList{"worktrees", id} + guard, [dialog, id, root, rows, state](const QJsonObject &data) {
+        fetch(dialog, QStringList{"worktrees", id, "--checkout", pin} + guard, [dialog, id, root, rows, state](const QJsonObject &data) {
             if (data["project"] != id || data["root"] != root || data["worktrees"].toArray().isEmpty()) {
                 const auto reason = data["refused"].toString();
                 state->setText(reason == "missing" ? "No checkout at the selected root. Check the original project."
+                    : reason == "stale" ? "Checkout changed. Close this list and reopen Inspect folder before reviewing worktrees."
                     : reason == "exhausted" ? "Git registration list exceeds the read limit. No partial list shown."
                     : "Could not verify this checkout. Refresh Projects and inspect the original root.");
                 return;
@@ -1482,7 +1490,6 @@ private:
         personalState->setVisible(!adding);
         launch->setVisible(!adding);
         checkout->setVisible(!adding);
-        worktrees->setVisible(!adding);
         save->setVisible(adding);
         cancel->setText(adding ? "Cancel" : "Close");
     }
@@ -1524,7 +1531,6 @@ private:
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         checkout->setEnabled(available);
-        worktrees->setEnabled(available);
         if (!writable)
             status->setText("Read-only · Adding projects and opening shells are disabled.");
         else if (!selected)
@@ -1756,7 +1762,7 @@ private:
         confirmation->hide();
         activation.cancel();
         catalogAvailable = false;
-        for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, reorder, board, undoOrganization}) button->setEnabled(false);
+        for (auto *button : {refresh, add, launch, capped, checkout, repair, organize, triage, reorder, board, undoOrganization}) button->setEnabled(false);
         launch->setAccessibleDescription({});
         launch->setToolTip({});
         status->setText("Refreshing projects and original panes · Showing the previous list…");
@@ -1796,7 +1802,6 @@ private:
         launch->setEnabled(false);
         capped->setEnabled(false);
         checkout->setEnabled(false);
-        worktrees->setEnabled(false);
         add->setEnabled(writable);
         refresh->setEnabled(false);
         // Selection hints change again when the originals arrive.
@@ -2070,8 +2075,7 @@ private:
     QString lastWorkspace;
     QPushButton *review = button("projectReview", "Review");
     QPushButton *save = button("projectSave", "Save project");
-    QPushButton *checkout = button("projectCheckout", "Inspect checkout…");
-    QPushButton *worktrees = button("projectWorktrees", "Worktrees…");
+    QPushButton *checkout = button("projectCheckout", "Inspect folder…");
     QPushButton *launch = button("projectOpen", "Open shell");
     QPushButton *capped = button("projectCapped", "Capped shell…");
     ButtonActivation activation{this};

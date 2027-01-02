@@ -32223,6 +32223,28 @@ private slots:
             QTRY_VERIFY(report->toPlainText().contains("Scratch tab binding recorded"));
             QVERIFY(report->toPlainText().contains(panes[4]) && !report->toPlainText().contains(QDir::currentPath()));
             QTest::keyClick(log, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            desk->findChild<QPushButton *>("projects")->click();
+            auto *catalog = QApplication::activeModalWidget();
+            QVERIFY(catalog && catalog->objectName() == "projectsDialog");
+            auto *projects = catalog->findChild<QTreeWidget *>("projectList");
+            QTRY_COMPARE(projects->topLevelItemCount(), 1);
+            projects->setCurrentItem(projects->topLevelItem(0));
+            auto *inspect = catalog->findChild<QPushButton *>("projectCheckout");
+            QTRY_VERIFY(inspect->isEnabled());
+            QVERIFY(!catalog->findChild<QPushButton *>("projectWorktrees"));
+            inspect->click();
+            auto *folder = QApplication::activeModalWidget();
+            QVERIFY(folder && folder->objectName() == "projectCheckoutDialog");
+            QTRY_VERIFY(folder->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+            for (auto id : {"checkoutWorking", "checkoutStaged", "projectWorktrees"})
+                QVERIFY(!folder->findChild<QPushButton *>(id)->isVisible());
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(folder->grab().save(capture + ".scratch-project.png", "PNG"));
+            QTest::keyClick(folder, Qt::Key_Escape);
+            QTest::keyClick(catalog, Qt::Key_Escape);
             return;
         }
         show();
@@ -36477,8 +36499,9 @@ private slots:
         QVERIFY(query->hasFocus() && query->text() == "work" && query->selectedText() == "or" && query->cursorPosition() == 1);
         QVERIFY(open->isEnabled() && go->isEnabled() && detail->toPlainText().contains(panes[4]));
         checkPlace();
+        QVERIFY(!dialog->findChild<QPushButton *>("projectWorktrees"));
         revealSelectedRow(roots, {open, dialog->findChild<QPushButton *>("projectCapped"),
-                                  dialog->findChild<QPushButton *>("projectCheckout"), dialog->findChild<QPushButton *>("projectWorktrees")});
+                                  dialog->findChild<QPushButton *>("projectCheckout")});
         QCOMPARE(rows->itemAt(1, 0)->text(4), reading);
         QCOMPARE(rows->visualItemRect(rows->itemAt(1, 0)).top(), -5);
         const auto catalogPosition = roots->verticalScrollBar()->value();
@@ -36568,8 +36591,12 @@ private slots:
         QTRY_COMPARE(projects->topLevelItemCount(), 1);
         QTest::keyClick(projects, Qt::Key_Home);
         QTRY_VERIFY(projects->currentItem() && projects->currentItem()->text(3) == panes[2]);
-        auto *worktrees = dialog->findChild<QPushButton *>("projectWorktrees");
-        QVERIFY(worktrees->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("projectWorktrees"));
+        QTest::keyClick(dialog->findChild<QPushButton *>("projectCheckout"), Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "projectCheckoutDialog");
+        auto *inspection = modal();
+        auto *worktrees = inspection->findChild<QPushButton *>("projectWorktrees");
+        QTRY_VERIFY(worktrees->isVisible() && worktrees->isEnabled());
         for (int pass : {0, 1, 2}) {
             worktrees->click();
             auto *picker = qobject_cast<QDialog *>(modal());
@@ -36611,7 +36638,7 @@ private slots:
                 QCOMPARE(field.text(), "keep this review");
                 peer.reject();
             }
-            QCOMPARE(modal(), dialog);
+            QCOMPARE(modal(), inspection);
             QVERIFY(worktrees->isVisible() && !dialog->findChild<QPushButton *>("projectSave")->isVisible());
             QVERIFY(dialog->findChild<QLineEdit *>("projectPath")->text().isEmpty());
             QCOMPARE(projects->topLevelItemCount(), 1);
@@ -37591,6 +37618,8 @@ private slots:
                 QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
                 auto *checkout = QApplication::activeModalWidget();
                 QTRY_VERIFY(checkout->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
+                for (auto id : {"checkoutWorking", "checkoutStaged", "projectWorktrees"})
+                    QVERIFY(!checkout->findChild<QPushButton *>(id)->isVisible());
                 QTest::keyClick(checkout, Qt::Key_Escape);
                 QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
             }
@@ -37680,8 +37709,10 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "projectCheckoutDialog");
         auto *folder = QApplication::activeModalWidget();
         QTRY_VERIFY(folder->findChild<QLabel *>("checkoutState")->text().contains("Folder only"));
-        QVERIFY(!folder->findChild<QPushButton *>("checkoutStaged")->isEnabled());
-        QVERIFY(!folder->findChild<QPushButton *>("checkoutWorking")->isEnabled());
+        for (auto id : {"checkoutWorking", "checkoutStaged", "projectWorktrees"}) {
+            auto *action = folder->findChild<QPushButton *>(id);
+            QVERIFY(!action->isVisible() && !action->isEnabled());
+        }
         QTest::keyClick(folder, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
         QTest::mouseClick(add, Qt::LeftButton);
@@ -37704,7 +37735,7 @@ private slots:
             QVERIFY(dialog->grab().save(capture + ".projects.png", "PNG"));
         const auto selected = list->currentItem()->text(3);
         auto *chosen = list->currentItem();
-        for (auto *action : {launch, capped, inspect, add, dialog->findChild<QPushButton *>("projectWorktrees")}) {
+        for (auto *action : {launch, capped, inspect, add}) {
             QTest::mousePress(action, Qt::LeftButton);
             list->setCurrentItem(list->topLevelItem(chosen == list->topLevelItem(0) ? 1 : 0));
             list->setCurrentItem(chosen);
@@ -37725,6 +37756,7 @@ private slots:
         const auto contents = accessible->textInterface()->text(0, evidence->toPlainText().size());
         QVERIFY(contents.contains(selected) && contents.contains("Tree A/work/.git"));
         QVERIFY(contents.contains("refs/heads/review/local") && contents.contains("Unborn branch"));
+        QVERIFY(checkout->findChild<QPushButton *>("projectWorktrees")->isVisible());
         if (!capture.isEmpty())
             QVERIFY(checkout->grab().save(capture + ".checkout.png", "PNG"));
         auto *staged = checkout->findChild<QPushButton *>("checkoutStaged");

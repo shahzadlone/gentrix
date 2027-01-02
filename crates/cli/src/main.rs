@@ -148,7 +148,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix staged PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (staged paths and conflict stages only)\n\
   gentrix staged-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (index, path, side, oid on stdin; private text)\n\
   gentrix staged-diff PROJECT_ID CHECKOUT_PIN [--ignore-space-change] [--instance BOOT KEEPER]  (index, path, comparison on stdin; private hunks)\n\
-  gentrix worktrees PROJECT_ID [--instance BOOT KEEPER]  (Git registrations, no creation or pruning)\n\
+  gentrix worktrees PROJECT_ID [--checkout PIN] [--instance BOOT KEEPER]  (Git registrations, no creation or pruning)\n\
   gentrix worktree-review PROJECT_ID PIN [--instance BOOT KEEPER]  (review one directory for adoption)\n\
   gentrix route [report|details] [--instance BOOT KEEPER]\n\
   gentrix route review ID PROJECT | route bind ID PROJECT REVIEW [--instance BOOT KEEPER]\n\
@@ -1167,8 +1167,17 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("staged-read", [id, pin]) => {
             checkout::staged::show(&mut client, id, pin, checkout::staged::Query::Blob)?
         }
-        ("worktrees", [id]) => checkout::worktrees::run(&mut client, id, None)?,
-        ("worktree-review", [id, pin]) => checkout::worktrees::run(&mut client, id, Some(pin))?,
+        ("worktrees", [id]) => {
+            checkout::worktrees::run(&mut client, id, checkout::worktrees::Request::List(None))?
+        }
+        ("worktrees", [id, flag, pin]) if flag == "--checkout" => checkout::worktrees::run(
+            &mut client,
+            id,
+            checkout::worktrees::Request::List(Some(pin)),
+        )?,
+        ("worktree-review", [id, pin]) => {
+            checkout::worktrees::run(&mut client, id, checkout::worktrees::Request::Review(pin))?
+        }
         ("route", args) => config::routes::run(&mut client, args)?,
         ("project-review", [path]) => projects::review(&mut client, path)?,
         ("project-repair", args) if expected.is_some() => projects::repair(&mut client, args)?,
