@@ -182,7 +182,7 @@ cd ..; echo shell-ready; read finish
         self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', 'unlimited')
         for bad in [('--space',), ('--state', 'removed'), ('--state', 'open', '--state', 'parked'),
                     ('--space', space, '--space', space), ('--layout', '01'), ('--stdin', '--stdin'),
-                    ('--recent', '2'), ('--command',)]:
+                    ('--recent', '2'), ('--command',), ('--output',)]:
             self.assertEqual(self.cli('search-folders', *bad, failure='Gentrix'), '')
         for args, reason in [(('--layout', layout['revision']), 'Stale'),
                              (('--instance', layout['instance']['boot'], 'f' * 32), 'Stale'),

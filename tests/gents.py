@@ -443,6 +443,7 @@ class Gents(runtime.LocalDesk):
         self.cli('gents', 'search-linked', '--instance', owner['boot'], 'f' * 32, data=b'x', failure='Stale')
         self.cli('gents', 'search-linked', '--recent', '2', *guard, data=b'x', failure='Gentrix')
         self.cli('gents', 'search-linked', '--command', *guard, data=b'x', failure='Gentrix')
+        self.cli('gents', 'search-linked', '--output', *guard, data=b'x', failure='Gentrix')
         self.cli('gents', 'search-linked', *guard, data=b'x\n', failure='1..4096')
         self.assertEqual(read(first, first['pin'])['prompt'], text)
         self.cli('park', duplicate['tab'], '2', 'unlimited')

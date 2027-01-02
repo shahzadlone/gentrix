@@ -173,8 +173,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix evidence task:ID [--target JSON]\n\
   gentrix search-blocked SPACE [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix search-branches [--branch TEXT] [--space ID] [--tab ID] [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64|--command] [--layout REV] [--instance BOOT KEEPER]\n\
+  gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64|--command|--output] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix command-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked command)\n\
+  gentrix output-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked output)\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
   gentrix tabs [--instance BOOT KEEPER]\n\
   gentrix parked [--instance BOOT KEEPER]\n\
@@ -794,6 +795,7 @@ fn run() -> io::Result<()> {
             | "search-output"
             | "search-folders"
             | "command-at"
+            | "output-at"
             | "search-blocked"
             | "search-branches"
             | "address"
@@ -1559,23 +1561,40 @@ fn run() -> io::Result<()> {
                     output::wait(&mut client, target, seconds, args, observe_wait)
                         .inspect_err(report)?
                 }
-                ("command-at", [frame, flag, json]) if flag == "--target" && expected.is_some() => {
+                (name @ ("command-at" | "output-at"), [frame, flag, json])
+                    if flag == "--target" && expected.is_some() =>
+                {
                     if serde_json::from_str::<Target>(json)? != target {
                         return print_outcome(Outcome::Refused(Refusal::Stale));
                     }
                     let frame = Revision(frame.parse().map_err(|_| invalid())?);
-                    match client.marked(target, Some(frame), MarkedScope::Command, false)? {
+                    let scope = if name == "command-at" {
+                        MarkedScope::Command
+                    } else {
+                        MarkedScope::Output
+                    };
+                    match client.marked(target, Some(frame), scope, false)? {
                         Ok(cut) => {
                             #[derive(serde::Serialize)]
-                            struct Command {
+                            #[serde(rename_all = "lowercase")]
+                            enum Text {
+                                Command(String),
+                                Output(String),
+                            }
+                            #[derive(serde::Serialize)]
+                            struct Marked {
                                 target: Target,
                                 frame: Revision,
-                                command: String,
+                                #[serde(flatten)]
+                                text: Text,
                             }
-                            print_private(&Command {
+                            print_private(&Marked {
                                 target,
                                 frame,
-                                command: cut.into_text(),
+                                text: match scope {
+                                    MarkedScope::Command => Text::Command(cut.into_text()),
+                                    MarkedScope::Output => Text::Output(cut.into_text()),
+                                },
                             })?;
                         }
                         Err(reason) => print_outcome(Outcome::Refused(reason))?,

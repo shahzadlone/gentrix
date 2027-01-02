@@ -1077,7 +1077,7 @@ os.write(1, b'\r\nfinished')
 import os, tty
 tty.setraw(0)
 os.write(1, ('\x1b]133;A\x07$ \x1b]133;B\x0701234567ABcd 𝄞needle\r\n'
-             '\x1b]133;C;cmdline_url=metadata\x07result-only\r\n\x1b]133;D;0\x07'
+             '\x1b]133;C;cmdline_url=metadata\x07𝄞12345678result-only\r\nnext\r\n\x1b]133;D;0\x07'
              '\x1b]133;A\x07$ \x1b]133;B\x07draft').encode())
 assert os.read(0, 1) == b'1'
 os.write(1, b'\r\n\x1b]133;C\x07unfinished')
@@ -1111,16 +1111,42 @@ os.read(0, 1)
         self.cli('command-at', unmarked, *read[2:], failure='Stale')
         self.cli(*read[:-1], 'f' * 32, failure='Stale')
         self.cli(*read[:-3], failure='Gentrix')
-        for flags in [('--command', '--recent', '1'), ('--recent', '1', '--command'), ('--command', '--command')]:
+        def marked(text, *args):
+            raw = self.cli('search-output', '--output', *args, *pin, data=text.encode())
+            for word in ('needle', 'draft', 'result-only', 'metadata', 'next', '𝄞'):
+                self.assertNotIn(word, raw)
+            return json.loads(raw)
+        output = marked('result-only')
+        self.assertEqual((output['eligible'], output['scanned'], output['missingOutputs'], output['unsupportedOutputs']), (2, 1, 1, 0))
+        match, = output['results']
+        self.assertEqual(match, {**{key: value for key, value in hit.items() if not key.startswith('command')},
+                                 'outputStart': 10, 'outputEnd': 21})
+        for word in ('draft', 'needle', 'metadata', 'Result', 'onlynext'):
+            self.assertFalse(marked(word)['results'])
+        self.assertEqual(marked('next', '--space', group)['results'][0]['outputStart'], 22)
+        self.assertEqual(marked('𝄞', '--state', 'open')['results'][0]['outputEnd'], 2)
+        output_read = ['output-at', *read[1:]]
+        self.assertEqual(json.loads(self.cli(*output_read)), dict(target=target, frame=hit['frame'], output='𝄞12345678result-only\nnext\n'))
+        self.cli('output-at', unmarked, *read[2:], failure='Stale')
+        self.cli(*output_read[:-1], 'f' * 32, failure='Stale')
+        self.cli(*output_read[:-3], failure='Gentrix')
+        for flags in [('--command', '--recent', '1'), ('--recent', '1', '--command'), ('--command', '--command'),
+                      ('--output', '--recent', '1'), ('--recent', '1', '--output'), ('--output', '--output'),
+                      ('--command', '--output'), ('--output', '--command')]:
             self.cli('search-output', *flags, data=b'ABcd', failure='Gentrix')
         self.assertEqual(self.status(pane)['grants'], before['grants'])
         self.cli('send', pane, data=b'1')
         self.cli('wait-output', pane, '3', '--screen', 'unfinished')
         self.assertEqual(json.loads(self.cli(*read, failure='Gap')), {'refused': 'gap'})
+        self.assertEqual(json.loads(self.cli(*output_read, failure='Gap')), {'refused': 'gap'})
+        partial = marked('unfinished', '--space', group)
+        self.assertEqual((partial['scanned'], partial['missingOutputs'], partial['results']), (0, 1, []))
         incomplete = scan('draft', '--space', group)
         self.assertEqual((incomplete['scanned'], incomplete['missingCommands'], incomplete['results']), (0, 1, []))
         self.cli('send', pane, data=b'2')
         self.cli('wait-output', pane, '3', '--screen', 'alt-only')
+        alternate = marked('alt-only', '--space', group)
+        self.assertEqual((alternate['scanned'], alternate['unsupportedOutputs'], alternate['results']), (0, 1, []))
         alt = scan('alt-only', '--space', group)
         self.assertEqual((alt['scanned'], alt['unsupportedCommands'], alt['results']), (0, 1, []))
         self.cli('park', hit['tab'], hit['tabRevision'], 'unlimited')

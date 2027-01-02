@@ -77,7 +77,7 @@ struct Found {
 
 pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let scope = Scope::parse(args)?;
-    if scope.command || scope.recent != 0 {
+    if scope.marked.is_some() || scope.recent != 0 {
         return Err(invalid());
     }
     if !supported(client) || !client.supports("tab.inspect") {

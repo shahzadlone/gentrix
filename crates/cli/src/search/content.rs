@@ -12,7 +12,7 @@ struct Scope {
     state: Option<State>,
     revision: Option<Revision>,
     recent: u32,
-    command: bool,
+    marked: Option<MarkedScope>,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Serialize)]
@@ -27,8 +27,15 @@ impl Scope {
     fn parse(mut args: &[String]) -> io::Result<Self> {
         let mut scope = Self::default();
         while !args.is_empty() {
-            if args[0] == "--command" && !scope.command && scope.recent == 0 {
-                scope.command = true;
+            if matches!(args[0].as_str(), "--command" | "--output")
+                && scope.marked.is_none()
+                && scope.recent == 0
+            {
+                scope.marked = Some(if args[0] == "--command" {
+                    MarkedScope::Command
+                } else {
+                    MarkedScope::Output
+                });
                 args = &args[1..];
                 continue;
             }
@@ -54,7 +61,7 @@ impl Scope {
                     }
                     scope.revision = Some(Revision(n));
                 }
-                "--recent" if !scope.command && scope.recent == 0 => {
+                "--recent" if scope.marked.is_none() && scope.recent == 0 => {
                     scope.recent = value.parse().map_err(|_| invalid())?;
                     if !(1..=64).contains(&scope.recent) {
                         return Err(io::Error::other("Expected 1..64 recent rows"));
@@ -132,6 +139,10 @@ enum Position {
         command_start: usize,
         command_end: usize,
     },
+    MarkedOutput {
+        output_start: usize,
+        output_end: usize,
+    },
 }
 
 #[derive(Serialize)]
@@ -144,6 +155,10 @@ enum Coverage {
     Command {
         missing_commands: usize,
         unsupported_commands: usize,
+    },
+    MarkedOutput {
+        missing_outputs: usize,
+        unsupported_outputs: usize,
     },
 }
 
@@ -221,9 +236,8 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     if let Err(reason) = scope.validate(&layout) {
         return print_outcome(Outcome::Refused(reason));
     }
-    // Command search never requests a viewport. In particular, a missing
-    // mark cannot silently expand the read to an unfinished input line.
-    let mut view = if scope.command {
+    // A missing mark never expands the read to a screen or an unfinished input line.
+    let mut view = if scope.marked.is_some() {
         if !client.supports("pane.marked") {
             return print_outcome(Outcome::Refused(Refusal::Unsupported));
         }
@@ -243,19 +257,25 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         scanned: 0,
         unavailable: 0,
         limited: false,
-        coverage: if scope.command {
-            Coverage::Command {
+        coverage: match scope.marked {
+            Some(MarkedScope::Command) => Coverage::Command {
                 missing_commands: 0,
                 unsupported_commands: 0,
-            }
-        } else {
-            Coverage::Output {
+            },
+            Some(MarkedScope::Output) => Coverage::MarkedOutput {
+                missing_outputs: 0,
+                unsupported_outputs: 0,
+            },
+            None => Coverage::Output {
                 history_gaps: 0,
                 alternate_screens: 0,
-            }
+            },
         },
         results: Vec::new(),
     };
+    let marked = scope
+        .marked
+        .map(|kind| (kind, query.encode_utf16().count()));
     let deadline = Instant::now() + Duration::from_secs(3);
     for (tab, space, state) in scope.tabs(&layout) {
         for target in tab.targets() {
@@ -266,17 +286,22 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
             }
             let observed = match &mut report.coverage {
                 Coverage::Command {
-                    missing_commands,
-                    unsupported_commands,
+                    missing_commands: missing,
+                    unsupported_commands: unsupported,
+                }
+                | Coverage::MarkedOutput {
+                    missing_outputs: missing,
+                    unsupported_outputs: unsupported,
                 } => {
-                    let cut = match client.marked(target, None, MarkedScope::Command, false)? {
+                    let (kind, units) = marked.unwrap();
+                    let cut = match client.marked(target, None, kind, false)? {
                         Ok(cut) => cut,
                         Err(Refusal::Missing) => {
-                            *missing_commands += 1;
+                            *missing += 1;
                             continue;
                         }
                         Err(Refusal::Unsupported) => {
-                            *unsupported_commands += 1;
+                            *unsupported += 1;
                             continue;
                         }
                         Err(
@@ -290,15 +315,19 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                     let frame = cut.frame;
                     let text = zeroize::Zeroizing::new(cut.into_text());
                     text.find(query).map(|at| {
-                        let command_start = text[..at].encode_utf16().count();
-                        let command_end = command_start + query.encode_utf16().count();
-                        (
-                            frame,
-                            Position::Command {
-                                command_start,
-                                command_end,
+                        let start = text[..at].encode_utf16().count();
+                        let end = start + units;
+                        let position = match kind {
+                            MarkedScope::Command => Position::Command {
+                                command_start: start,
+                                command_end: end,
                             },
-                        )
+                            MarkedScope::Output => Position::MarkedOutput {
+                                output_start: start,
+                                output_end: end,
+                            },
+                        };
+                        (frame, position)
                     })
                 }
                 Coverage::Output {

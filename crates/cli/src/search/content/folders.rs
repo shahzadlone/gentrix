@@ -30,7 +30,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         _ => (false, args),
     };
     let scope = Scope::parse(args)?;
-    if scope.command || scope.recent != 0 {
+    if scope.marked.is_some() || scope.recent != 0 {
         return Err(invalid());
     }
     if !client.supports("run.folders") || !client.supports("tab.inspect") {
