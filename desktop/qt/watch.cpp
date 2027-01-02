@@ -63,10 +63,8 @@ public:
         query->setObjectName("watchQuery");
         query->setPlaceholderText("Filter loaded events by name, sequence, address, operation or review");
         query->setAccessibleName(query->placeholderText());
-        const auto help = "Use task:, pane:, run:, tab: or space: and an ID prefix, or paste a hold address. "
-                          "Only IDs recorded in each event match. Tab means the reporting tab, not the current location.";
-        query->setAccessibleDescription(help);
-        query->setToolTip(help);
+        query->setToolTip("Use task:, pane:, run:, tab: or space: and an ID prefix, or paste a hold address. "
+                          "Only IDs recorded in each event match. Tab means the reporting tab, not the current location.");
         query->setClearButtonEnabled(true);
         query->installEventFilter(this);
         search->addWidget(query, 1);
@@ -194,6 +192,7 @@ public:
         });
         connect(reset, &QPushButton::clicked, this, &Watch::restart);
         reset->hide();
+        query->setFocus();
         show();
         // Reserve the longer label so pausing doesn't move the copy actions.
         pause->setMinimumWidth(pause->sizeHint().width());
@@ -231,6 +230,7 @@ private:
     void updateCount()
     {
         counts->setText(QString("%1 of %2 loaded").arg(shown).arg(rows->topLevelItemCount()));
+        query->setAccessibleDescription(counts->text() + (shown ? " · Down to review. " : ". ") + query->toolTip());
     }
 
     // Read the historical participants, never today's placement or free text
@@ -320,7 +320,7 @@ private:
                 if (next) {
                     rows->setCurrentItem(next, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
                     rows->scrollToItem(next);
-                    rows->setFocus();
+                    focusListSelection(rows);
                 }
                 return true;
             }
@@ -445,6 +445,7 @@ private:
         status->setText(gap ? "Gap after " + sequence() + ". New snapshot clears this list and starts after the lost interval." :
                         stale ? "Keeper changed. This watch cannot follow a replacement. Reopen Activity." :
                         "Watch interrupted after " + sequence() + ". Resume checks the same cursor. No completion inferred.");
+        if (isActiveWindow()) announce(status, status->text());
     }
 
     void resume()
@@ -513,8 +514,9 @@ private:
         item->setText(3, operation);
         const auto lookup = explanation["inspect"].toString();
         auto description = item->text(1) + " · Event " + item->text(0) + " · " + (event["tab"].isString() ? "Tab " + tab : tab)
-            + "\n" + explanation["scope"].toString() + "\n\n" + explanation["limit"].toString() +
-            "\nUndo: " + explanation["undo"].toString();
+            + "\n" + explanation["scope"].toString();
+        item->setData(0, Qt::AccessibleDescriptionRole, description);
+        description += "\n\n" + explanation["limit"].toString() + "\nUndo: " + explanation["undo"].toString();
         if (!lookup.isEmpty())
             description += "\n\nInspect separately: " + lookup;
         item->setData(0, Description, description);

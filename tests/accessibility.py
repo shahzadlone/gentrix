@@ -160,6 +160,22 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.cli('capture', other), '')
         self.assertEqual(self.status(other)['grants'], before['grants'])
 
+    def test_watch_reader_enters_the_exact_filtered_event_without_broadcasting_live_ids(self):
+        source = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Other')
+        peers = [self.cli('open', '--space', group, '--purpose', 'private-purpose', '--', '/bin/cat') for _ in range(2)]
+        places = [json.loads(self.cli('address', p)) for p in peers]
+        grants = [self.status(p)['grants'] for p in peers]
+        run_reader(self, 'watch', source, json.dumps(places), self.bin / 'gentrix')
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        for pane, initial in zip(peers, grants, strict=True):
+            # Only the two explicit resizes per peer take size control.
+            after = self.status(pane)['grants']
+            self.assertEqual(after['writer'], initial['writer'])
+            self.assertEqual(after['size'], dict(owner=None, generation=str(int(initial['size']['generation']) + 2)))
+            self.assertEqual(self.cli('capture', pane), '')
+
     def test_actions_and_activity_focus_the_filtered_program_not_the_hidden_first_row(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
@@ -522,7 +538,65 @@ def group_journey(screen, desk, bus, source, right, bottom):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def actions_journey(screen, desk, bus, events, source, journey, locations):
+def watch_journey(screen, bus, events, cli, locations, focused):
+    from input.probe import type_keys
+    from observer import prop, read_node, scan
+
+    watch = wait_for(lambda: next((a for a, n in scan(bus)[0].items()
+                     if n.name == 'Watch…' and n.showing), None), 'Watch in Activity')
+    for _ in range(16):
+        type_keys(screen, ['Tab'])
+        if read_node(bus, watch).focused:
+            break
+    assert read_node(bus, watch).focused
+    type_keys(screen, ['space'])
+    focus_window(screen, 'Watch · Local activity')
+    query = focused('Filter loaded events by name, sequence, address, operation or review')
+
+    def count(value):
+        wait_for(lambda: prop(read_node(bus, query).obj, 'Accessible', 'Description').startswith(value + ' loaded'), value)
+
+    def resize(place, width):
+        sp.check_output([cli, 'resize', place['target']['pane'], str(width), '31'], timeout=4)
+        return json.loads(sp.check_output([cli, 'events'], timeout=4))['snapshot']['cursor']['sequence']
+
+    def enter(key, sequence, place, width, matches):
+        cell = focused_cell(screen, bus, events, key, sequence)
+        scope = prop(cell.obj, 'Accessible', 'Description')
+        assert scope.startswith(f'Program observation · Event {sequence} · Tab {place["tab"]}'), scope
+        assert 'private-purpose' not in scope and f'{width} × 31' in scope, scope
+        assert all(place['target'][k] in scope for k in ('pane', 'run')), scope
+        tree = bus.get_object(*prop(cell.obj, 'Accessible', 'Parent'), introspect=False)
+        assert prop(tree, 'Table', 'NRows') == matches
+        assert prop(tree, 'Table', 'NSelectedRows') == 1
+
+    count('0 of 0')
+    events.drain()
+    events.announcements.clear()
+    first, second = locations
+    a, b = resize(first, 93), resize(second, 94)
+    count('2 of 2')
+    for place, sequence, width in ((second, b, 94), (first, a, 93)):
+        type_keys(screen, ['Control_L+a', *'pane', 'Shift_L+semicolon', *place['target']['pane']])
+        count('1 of 2')
+        enter('Down', sequence, place, width, 1)
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'return to Watch filter')
+    resize(second, 95)
+    count('1 of 3')
+    last = resize(first, 96)
+    count('2 of 4')
+    enter('Down', a, first, 93, 2)
+    enter('Down', last, first, 96, 2)
+    capture_desktop(screen, '.watch.png')
+    events.drain()
+    assert not events.announcements, events.announcements
+    type_keys(screen, ['Escape'])
+    wait_for(lambda: read_node(bus, query).focused and not read_node(bus, query).text, 'Watch filter cleared')
+    count('4 of 4')
+
+
+def actions_journey(screen, desk, bus, events, source, journey, locations, cli):
     from Xlib import X
     from input.probe import type_keys
     from observer import prop, read_node, scan
@@ -635,6 +709,16 @@ def actions_journey(screen, desk, bus, events, source, journey, locations):
     type_keys(screen, ['Return'])
     focus_window(screen, 'Activity · Local')
     query = focused('Filter local program activity')
+    if journey == 'watch':
+        wait_for(lambda: 'Program 1 of' in description(read_node(bus, query)), 'published Activity snapshot')
+        watch_journey(screen, bus, events, cli, locations, focused)
+        type_keys(screen, ['Escape'])
+        desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        wait_for(lambda: read_node(bus, terminal).focused, 'returned terminal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
+        return
     type_keys(screen, [*'name', 'Shift_L+semicolon', *'group'])
 
     def preview(value):
@@ -1656,8 +1740,8 @@ def reader(binary, journey, source, tab=None, other=None):
                 return group_journey(screen, window, bus, source, tab, other)
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
-            if journey in ('activity', 'methods', 'tools'):
-                return actions_journey(screen, window, bus, events, source, journey, json.loads(tab) if tab else None)
+            if journey in ('activity', 'methods', 'tools', 'watch'):
+                return actions_journey(screen, window, bus, events, source, journey, json.loads(tab) if tab else None, other)
             if journey in ('settings', 'alternate'):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')
             if journey == 'map':
