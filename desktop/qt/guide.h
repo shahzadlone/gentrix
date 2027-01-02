@@ -27,4 +27,5 @@ private:
     std::function<bool()> available;
     QLabel *hint;
     QPushButton *quiet, *guided, *dismiss;
+    bool choiceUnsaved = false;
 };

@@ -1537,7 +1537,9 @@ For short input diagnostics, run `GENTRIX_TEST_PIXELS=1 python3 -B tests/pixels.
 - `siblings` repeats that input schedule with 29 other tabs printing and an unread rescue terminal. It checks the background jobs made progress during typing, the same input and size grants survived, and the stalled viewer caught up to the final output.
 - The display check switches the private X server to a smaller RandR mode while Search owns keyboard focus, then expands it. It checks window bounds and exact guest input, not hardware hotplug or compositor behavior.
 
-The first local desk offers **Quiet start** and **Guided setup** without blocking the terminal. Quiet start shows dismissible hints using this window’s shortcuts. Choose **Guided setup** and press **Next** to see a split, review a working diff, follow a sample Gents question to its linked task, find the original pane among similar results and preview a shortcut import. No project or agent is required. Practice never opens your checkout, contacts Gents, starts a sample program or applies the example.
+The first local desk offers **Quiet start** and **Guided setup** without blocking the terminal. Quiet start shows this window’s leader, shortcut help, Search, Split right and, if bound, Oldest active question. The hints follow shortcut changes. Showing or dismissing them doesn’t check for questions or start an agent.
+
+Choose **Guided setup** and press **Next** to see a split, review a working diff, follow a sample Gents question to its linked task, find the original pane among similar results and preview a shortcut import. No project or agent is required. Practice never opens your checkout, contacts Gents, starts a sample program or applies the example.
 
 At **Back in Studio**, keep **Shortcut import** or choose **Agent tools**, **Remote machine**, **Bay Draft** or **Skip**. Back from an example returns to this choice. These examples explain missing prerequisites, not whether a provider is running. `gentrix guide example remote` and `gentrix guide example bay` print the built-in routes and Session Map without opening your settings, project matches or bookmark library.
 

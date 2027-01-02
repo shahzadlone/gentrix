@@ -14849,12 +14849,34 @@ private slots:
             QTRY_VERIFY(screen->toPlainText().contains("echo private-draft"));
             if (!capture.isEmpty())
                 QVERIFY(desk->grab().save(capture + ".welcome.png", "PNG"));
-            if (mode == "quiet") {
+            if (mode == "quiet" || mode == "quiet-conflict") {
+                const bool conflict = mode == "quiet-conflict";
+                if (conflict) {
+                    QProcess other;
+                    other.start(QCoreApplication::applicationDirPath() + "/gentrix", {"guide", "set", "none", "question"});
+                    QVERIFY(other.waitForFinished(3000) && !other.exitCode());
+                }
                 QTest::mouseClick(quiet, Qt::LeftButton);
                 auto *dismiss = bar->findChild<QPushButton *>("dismissGuide");
+                auto *hint = bar->findChild<QLabel *>("guideHint");
                 QTRY_VERIFY(dismiss->isVisible() && dismiss->isEnabled());
-                QVERIFY(bar->findChild<QLabel *>("guideHint")->text().contains("Ctrl+G"));
-                QVERIFY(screen->hasFocus());
+                QVERIFY(hint->text().contains("Ctrl+G") && hint->text().contains("Leader  Ctrl+Space"));
+                QVERIFY(!hint->text().contains("Oldest active question"));
+                QCOMPARE(hint->text().contains("Choice not saved"), conflict);
+                QSaveFile update(".config/gentrix/gentrix.toml");
+                QVERIFY(update.open(QIODevice::WriteOnly));
+                QVERIFY(update.write("schema=1\n[appearance]\nmotion='Still'\n[bindings]\n'ctrl+b'='leader'\n"
+                                     "'ctrl+a'='leader.alternate'\n'leader q'='attention.next'\n'ctrl+y'='keyboard.help'\n") > 0);
+                QVERIFY(update.commit());
+                QTRY_VERIFY(hint->text().contains("Leader  Ctrl+B or Ctrl+A"));
+                QVERIFY(hint->text().contains("Oldest active question  Ctrl+B → Q"));
+                QVERIFY(hint->text().contains("Shortcut help  Ctrl+Y") && !hint->text().contains("Ctrl+G"));
+                QCOMPARE(hint->text().contains("Choice not saved"), conflict);
+                desk->resize(720, 580);
+                QTRY_VERIFY(hint->height() >= hint->heightForWidth(hint->width()));
+                if (!capture.isEmpty())
+                    QVERIFY(desk->grab().save(capture + (conflict ? ".quiet-conflict.png" : ".quiet-shortcuts.png"), "PNG"));
+                QVERIFY(screen->hasFocus() && !QApplication::activeModalWidget());
                 QTest::mouseClick(dismiss, Qt::LeftButton);
                 QVERIFY(!bar->isVisible());
                 return;

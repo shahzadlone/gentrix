@@ -730,6 +730,15 @@ class Desktop(runtime.LocalDesk):
         self.assertIn('echo private-draft', self.cli('capture', initial['target']['pane']))
         self.assertEqual(len(json.loads(self.cli('list'))), 1)
 
+    def test_quiet_start_keeps_a_concurrent_guide_choice_visible_across_key_reload(self):
+        self.guide_profile()
+        self.first_use('quiet-conflict')
+        self.assertEqual(json.loads(self.cli('guide'))['position'], 'question')
+        original, = json.loads(self.cli('list'))
+        self.assertEqual(original['grants']['writer']['generation'], '1')
+        self.assertIn('echo private-draft', self.cli('capture', original['target']['pane']))
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_guided_setup_does_not_change_the_real_desk(self):
         path = self.guide_profile()
         profile = path.read_bytes()

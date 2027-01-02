@@ -339,8 +339,11 @@ GuideBar::GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available
         shortcutsChanged();
         fetch(this, {"guide", "set", "none", "quiet"}, [this](const QJsonObject &result) {
             dismiss->setEnabled(true);
-            if (result["position"] != "quiet")
-                hint->setText("Choice not saved. Private storage is unavailable or the guide changed in another window.");
+            if (result["position"] != "quiet") {
+                choiceUnsaved = true;
+                shortcutsChanged();
+                if (window()->isActiveWindow()) announce(hint, "Quiet start choice not saved. Check the guide in this window.");
+            }
         });
     });
 }
@@ -353,9 +356,29 @@ void GuideBar::offer(const QJsonObject &state)
 
 void GuideBar::shortcutsChanged()
 {
-    if (!dismiss->isHidden())
-        hint->setText(shortcut(keys, "palette", "Search") + "    ·    " + shortcut(keys, "split.right", "Split right") +
-                      "    ·    Start agent needs a harness adapter. Reopen Guided setup in Search → Actions.");
+    if (isHidden() || dismiss->isHidden()) return;
+    QStringList hints;
+    const auto leader = keys->shortcut("leader");
+    if (!leader.isEmpty()) {
+        auto text = "Leader  " + leader;
+        const auto alternates = alternateLeaders(keys->installedKeys());
+        if (!alternates.isEmpty()) text += " or " + shortcutLegend(alternates.first());
+        if (alternates.size() > 1) text += QString(" (+%1 more)").arg(alternates.size() - 1);
+        hints << text;
+    }
+    const auto offer = [this, &hints](const QString &action, const QString &label) {
+        const auto chord = keys->shortcut(action);
+        if (!chord.isEmpty()) hints << label + "  " + chord;
+    };
+    offer("keyboard.help", "Shortcut help");
+    offer("palette", "Search");
+    offer("split.right", "Split right");
+    offer("attention.next", "Oldest active question");
+    auto text = hints.join("    ·    ");
+    if (!text.isEmpty()) text += '\n';
+    text += "Start agent needs a harness adapter. Reopen Guided setup in Search → Actions.";
+    if (choiceUnsaved) text += "\nChoice not saved. Private storage is unavailable or the guide changed in another window.";
+    hint->setText(text);
 }
 
 void GuideBar::openGuide(QWidget *parent)
