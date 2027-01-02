@@ -842,6 +842,14 @@ x = bytearray(40 * 1024 * 1024)
         self.kill_unit('owner', address['target'], [owner])
         event, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
         self.assertIn('ownerLoss', event['activity']['program'])
+        for entry in (address, live):
+            scope = json.loads(self.cli('describe', '--examples', 'task:' + entry['task'],
+                                        '--target', json.dumps(entry['target'])))['scope']
+            self.assertEqual(scope['target'], entry['target'])
+            self.assertTrue(scope['active'])
+            self.assertEqual(scope['layoutRevision'], before['revision'])
+            self.assertEqual(scope.get('ownerUnavailable', False), entry == address)
+            self.assertNotIn('exit', scope)
         scan = json.loads(self.cli('processes', 'cat'))
         self.assertTrue(scan['incomplete'])
         self.assertEqual(scan['unavailable'], [address['task']])

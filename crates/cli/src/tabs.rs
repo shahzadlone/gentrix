@@ -23,7 +23,7 @@ pub(super) fn tabs(client: &mut Client) -> io::Result<(Layout, Revision)> {
     let (layout, now, _) = snapshot(client)?;
     Ok((layout, now))
 }
-fn snapshot(client: &mut Client) -> io::Result<(Layout, Revision, Vec<Program>)> {
+pub(super) fn snapshot(client: &mut Client) -> io::Result<(Layout, Revision, Vec<Program>)> {
     match checked(client, Action::Tabs {})? {
         Outcome::Tabs {
             layout,

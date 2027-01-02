@@ -26501,9 +26501,53 @@ private slots:
             QTRY_VERIFY(origin->hasFocus() && last->isEnabled());
         }
         QVERIFY(back->isEnabled() && forward->isEnabled());
+        // Keep Explain open across owner loss. The tab revision and task
+        // position stay the same; only a fresh owner observation changes.
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *palette = modal();
+        auto *query = palette->findChild<QLineEdit *>("paletteQuery");
+        query->setText("Next open task");
+        QTest::keyClick(query, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *refresh = modal()->findChild<QPushButton *>("explainRefresh");
+        auto *details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        auto *copy = modal()->findChild<QPushButton *>("explainCopy");
+        QTRY_VERIFY(refresh->isEnabled() && copy->isEnabled());
+        QVERIFY(details->toPlainText().contains(target["run"].toString()));
         puts("jump-reviewed");
         fflush(stdout);
         QTRY_VERIFY(QFile::exists("loss-observed"));
+        refresh->click();
+        QTRY_VERIFY(refresh->isEnabled());
+        const auto verifyLoss = [&](bool returning) {
+            const auto text = modal()->findChild<QPlainTextEdit *>("explainDetails")->toPlainText();
+            QVERIFY2(text.contains("Terminal owner unavailable") && text.contains("read-only recovery details"), qPrintable(text));
+            QVERIFY(text.contains(returning ? "uses the return point" : "navigation history stay in place"));
+            QVERIFY(text.contains(target["run"].toString()) && !text.contains(panes[3]));
+            QVERIFY(!modal()->findChild<QPushButton *>("explainCopy")->isEnabled());
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), palette);
+        };
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".explain-loss.png", "PNG"));
+        verifyLoss(false);
+        for (const auto *id : {"task.2", "task.last", "navigation.back", "navigation.forward"}) {
+            query->setText(id);
+            QTest::keyClick(query, Qt::Key_F1);
+            QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+            QTRY_VERIFY(modal()->findChild<QPushButton *>("explainRefresh")->isEnabled());
+            verifyLoss(QString(id) != "task.2");
+        }
+        QTest::keyClick(palette, Qt::Key_Escape);
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus() && last->isEnabled() && back->isEnabled() && forward->isEnabled());
         const auto evidence = [&] {
             QTRY_VERIFY(QApplication::activeModalWidget());
             auto *dialog = QApplication::activeModalWidget();
@@ -26734,6 +26778,19 @@ private slots:
         auto *view = reopened->findChild<QWidget *>(pane);
         QTRY_COMPARE(view->findChild<QPushButton *>("resumeInput")->text(), "Recovery details…");
         QVERIFY(!view->focusProxy()->testAttribute(Qt::WA_InputMethodEnabled));
+        reopened->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        auto *query = modal()->findChild<QLineEdit *>("paletteQuery");
+        query->setText("Show operation");
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "methodDialog");
+        QTRY_VERIFY(modal()->findChild<QLabel *>("methodAuthority")->text().contains("Terminal owner unavailable"));
+        modal()->findChild<QPushButton *>("methodScope")->click();
+        const auto scope = QJsonDocument::fromJson(QApplication::clipboard()->text().toUtf8()).object()["scope"].toObject();
+        QCOMPARE(scope["target"], location["target"]);
+        QVERIFY(scope["ownerUnavailable"].toBool() && scope["active"].toBool());
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".methods-loss.png", "PNG"));
     }
 
     void managedResources()

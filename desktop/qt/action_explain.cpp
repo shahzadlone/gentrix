@@ -22,7 +22,7 @@ struct Effect {
     QString example = {};
 };
 
-Effect effect(const QString &id, bool setting, const ActionScope &scope, const QJsonObject &inactive)
+Effect effect(const QString &id, bool setting, const ActionScope &scope, const QJsonObject &cut)
 {
     const auto &t = scope.ticket;
     const auto pane = t.task.isEmpty() ? QString("No active pane") : "Pane " + t.pane();
@@ -111,7 +111,18 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Open tasks across local spaces", {"task.search", "tab.inspect"},
                 "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
                 "Escape cancels. Back returns to the original visit after a jump."};
-    if (id == "pane.last" || id == "pane.next" || id == "pane.previous") {
+    const bool byPane = id == "pane.last" || id == "pane.next" || id == "pane.previous";
+    const bool byTab = id == "tab.next" || id == "tab.previous" || id == "tab.last" ||
+                       (id.startsWith("tab.") && id.size() == 5 && id.back().isDigit());
+    const bool byTask = id == "task.next" || id == "task.previous" || taskPosition(id);
+    const bool returning = id == "task.last" || id.startsWith("navigation.");
+    if ((byPane || byTab || byTask || returning) && cut["active"].toBool() && cut["ownerUnavailable"].toBool())
+        return {space + " · " + tab + " · " + pane + "\nTerminal owner unavailable · No exit inferred.",
+                {"tab.inspect", "task.resolve"},
+                "Opens read-only recovery details for this run instead of switching panes. No input request, restart or shared edit.",
+                returning ? "Close the details. Taking this route uses the return point; closing does not put it back." :
+                            "Close the details. The current visit and navigation history stay in place."};
+    if (byPane) {
         if (t.task.isEmpty()) return {id == "pane.last" ? "No previous pane available in this tab" :
                                                           "No other unminimized pane in this tab", {}, none, close};
         const auto undo = id == "pane.last" ? "Use Last pane again to return. A minimized or moved pane drops out of the pair." :
@@ -119,21 +130,21 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {tab + " · " + pane, {"tab.inspect", "task.resolve"},
                 "Rechecks the original tab and pane. This window only. No layout edit, launch or input request.", undo, "task.resolve"};
     }
-    if (id == "tab.next" || id == "tab.previous" || id == "tab.last" ||
-        (id.startsWith("tab.") && id.size() == 5 && id.back().isDigit())) {
+    if (byTab) {
         if (t.task.isEmpty()) return {"No other open tab at this position in this space", {}, none, close};
         return {space + " · " + tab + " · " + pane, {"tab.inspect", "task.resolve"},
                 "This window’s strip order, including local pins. Rechecks the selected pane and shared layout. No input request, launch or shared edit.",
                 "Use Back to return to the original pane.", "task.resolve"};
     }
-    if (id == "task.next" || id == "task.previous" || taskPosition(id)) {
+    if (byTask) {
         if (t.task.isEmpty()) return {taskPosition(id) ? "No other open task at this position from here" :
                                                        "No other open task from this location", {}, none, close};
         return {space + " · " + tab + " · " + pane, {"tab.inspect", "task.resolve"},
                 "This window only. Rechecks shared layout order across local spaces. No input request, launch or shared edit.",
                 "Use Back to return to the original pane.", "task.resolve"};
     }
-    if (id == "task.last" || id.startsWith("navigation.")) {
+    if (returning) {
+        const auto inactive = cut["inactive"].toObject();
         if (!inactive.isEmpty()) {
             const auto state = inactive.begin().key();
             const auto operation = inactive.begin().value().toString();
@@ -302,7 +313,7 @@ private:
             }
             const auto info = data["description"].toObject();
             const auto methods = info["methods"].toArray();
-            const auto route = effect(id, setting, scope, inactive);
+            const auto route = effect(id, setting, scope, cut);
             QString text = "Target: " + route.target + "\n\nEvent: " + route.event + "\nUndo: " + route.undo;
             if (id == "map" && !setting) {
                 example = "gentrix map list";

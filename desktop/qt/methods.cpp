@@ -402,6 +402,8 @@ private:
             authority->setText(QString("Local · Protocol v1 · Control %1 bytes · Input %2 bytes · %3 outstanding\nKeeper %4 · Storage: %5")
                 .arg(limits["control"].toInt()).arg(limits["input"].toInt()).arg(limits["outstanding"].toInt())
                 .arg(instance["keeper"].toString(), info["storageFault"].toString("no fault reported")));
+            if (scope["ownerUnavailable"].toBool())
+                authority->setText(authority->text() + "\nTerminal owner unavailable · No exit inferred. Live terminal reads may fail.");
             context = {{"version", info["version"]}, {"instance", instance}, {"window", desk.id}, {"scope", data["scope"]}};
             inspect->setEnabled(scope["layoutRevision"].isString());
             examples = data["examples"].toObject();

@@ -36,6 +36,8 @@ struct TaskScope {
     tab_revision: Revision,
     layout_revision: Revision,
     active: bool,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    owner_unavailable: bool,
     split: bool,
     #[serde(skip)]
     group: Option<(Revision, Side)>,
@@ -86,7 +88,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
         }
         _ => return Err(invalid()),
     };
-    let (layout, _) = tabs::tabs(client)?;
+    let (layout, _, unavailable) = tabs::snapshot(client)?;
     let stale = || io::Error::other("Stale operation scope; inspect the original task again");
     if target.instance != client.instance()
         || layout.instance != target.instance
@@ -97,6 +99,8 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
     {
         return Err(stale());
     }
+    // Loss does not advance the layout revision or remove an open task.
+    let owner_unavailable = unavailable.iter().any(|p| p.target == target);
     // A removed pane outlives its tab. Use the removal placement, never
     // the surviving root, even if the tab has since moved or retired.
     if let Some(pane) = layout.closed.iter().find(|p| p.target == target) {
@@ -108,6 +112,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
             tab_revision: pane.revision,
             layout_revision: layout.revision,
             active: false,
+            owner_unavailable,
             split: false,
             group: None,
             inactive: Some(Inactive::Removed(pane.operation)),
@@ -130,6 +135,7 @@ fn scope(client: &mut Client, args: &[String]) -> io::Result<Scope> {
         tab_revision: tab.revision,
         layout_revision: layout.revision,
         active: inactive.is_none(),
+        owner_unavailable,
         split: !tab.splits.is_empty(),
         group: gentrix_core::layout::group_example(tab, target.pane),
         inactive,

@@ -850,6 +850,8 @@ In Search, press Down to browse results and Up from the first row to return to t
 
 If the terminal owner of an open task was lost, **Back**, **Forward** and **Last task** show that task’s read-only recovery details and leave your current pane in place. The return point is used, not replaced with a visit to another pane. Task positions and **Next open task** or **Previous open task** still count the interrupted task. Choosing it shows the same evidence without changing your history.
 
+In Actions, **F1** checks the destination without consuming the return point. **Refresh** the explanation to check again: the terminal owner can disappear without a layout change. **Show operation** and `gentrix describe --examples task:ID --target JSON` report the same observation for the selected task. `scope.ownerUnavailable: true` is separate from `scope.active`, which means the pane still has an open placement. Neither field proves the program exited.
+
 If you hold **Back**, **Forward** or **Last task** and the destination changes, release and press again. Folding the sidebar, opening a dialog or switching windows also cancels the press. Keyboard shortcuts still work with the sidebar folded.
 
 If a jump is still checking its destination, you can keep typing, open **Search** or **All tabs**, or switch windows. This cancels the pending visit without consuming a return point. It does not cancel a confirmed Park, Recover or move.
