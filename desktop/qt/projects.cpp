@@ -86,6 +86,45 @@ QStringList components(const QString &path)
     return parts;
 }
 
+QString repairScope(const QJsonObject &impact, const QJsonObject &owner, const QString &project)
+{
+    const auto desk = impact["instance"].toObject();
+    const auto cut = impact["interrupted"];
+    const bool interrupted = cut.isObject();
+    const auto rows = impact["tasks"].toArray();
+    if (impact["project"] != project || !impact["tasks"].isArray() || !impact["unaddressed"].isBool() ||
+        !validId(desk["keeper"].toString()) || !validId(desk["boot"].toString()) ||
+        (interrupted ? desk == owner : (!cut.isNull() || desk != owner))) return {};
+    QString text = "\n\n";
+    if (interrupted) {
+        const auto checkpoint = cut.toObject();
+        const auto serial = checkpoint["serial"].toString();
+        if (!serial.toULongLong() || !checkpoint["fallback"].isBool()) return {};
+        text += "Interrupted layout · Checkpoint " + serial + (checkpoint["fallback"].toBool() ? " · Fallback" : "") +
+                "\nHistorical placements, not running jobs. No work will be restarted.\n";
+    } else text += "Current desk · Placements, not process status\n";
+    if (impact["unaddressed"].toBool()) {
+        if (!rows.isEmpty()) return {};
+        return text + "Task membership unavailable in this layout. Check the original work separately.";
+    }
+    text += QString("Tasks bound to this project: %1").arg(rows.size());
+    QSet<QString> tasks, runs;
+    for (const auto &value : rows) {
+        const auto row = value.toObject(), target = row["target"].toObject();
+        const auto task = row["task"].toString(), run = target["run"].toString(), pane = target["pane"].toString();
+        const auto space = row["space"].toString(), tab = row["tab"].toString(), revision = row["revision"].toString();
+        const auto state = row["state"].toString();
+        if (!validId(task) || tasks.contains(task) || !validId(run) || runs.contains(run) || !validId(pane) ||
+            target["instance"] != desk || !validId(space) || !validId(tab) || !revision.toULongLong() ||
+            (state != "open" && state != "parked" && state != "ended" && state != "removed")) return {};
+        tasks.insert(task);
+        runs.insert(run);
+        text += "\n\n" + state + " · task:" + task + "\nspace:" + space + " · tab:" + tab + " · Revision " + revision +
+                "\npane:" + pane + " · run:" + run;
+    }
+    return text;
+}
+
 struct Reply {
     bool success;
     QByteArray output;
@@ -1866,8 +1905,9 @@ private:
                 const auto request = data["request"].toObject(), project = request["project"].toObject();
                 const auto owner = request["instance"].toObject();
                 const auto root = request["root"].toString(), token = data["review"].toString();
-                static const QRegularExpression hash("\\A[0-9a-f]{64}\\z");
-                if (!reply.success || project["id"] != repairId || project["root"] != oldRoot || root == oldRoot
+                static const QRegularExpression hash("\\Asha256:[0-9a-f]{64}\\.sha256:[0-9a-f]{64}\\z");
+                const auto scope = repairScope(data["impact"].toObject(), owner, repairId);
+                if (!reply.success || scope.isEmpty() || project["id"] != repairId || project["root"] != oldRoot || root == oldRoot
                     || !root.startsWith('/') || components(root) != components(source) || root != QDir::cleanPath(root)
                     || owner["boot"] != guard[1] || owner["keeper"] != guard[2] || !validId(request["operation"].toString())
                     || !validId(request["previous"].toString()) || !hash.match(token).hasMatch()) {
@@ -1879,8 +1919,8 @@ private:
                 preview->setPlainText("Project: " + repairId + "\nSaved path: " + visibleMessage(oldRoot)
                     + "\nNew path: " + visibleMessage(root) + "\n\nSame directory verified by device, inode and creation time."
                       "\nThis updates the catalog for all local windows. Future project shells use the new path."
-                      "\nRunning jobs and files stay where they are. Old drafts and route matches are not redirected.");
-                status->setText("Review both paths before updating the catalog.");
+                      "\nRunning jobs and files stay where they are. Old drafts and route matches are not redirected." + scope);
+                status->setText("Review both paths and project tasks. Placements are rechecked before submitting the update.");
                 save->setEnabled(true);
             });
             return;
@@ -1978,7 +2018,7 @@ private:
             if (reply.refusal.isEmpty()) return checkProjectReceipt(operation);
             pages->setEnabled(true);
             invalidateReview();
-            if (moving) status->setText("Path update refused. Check both paths and review again.\n" + reply.detail);
+            if (moving) status->setText("Path update refused. Check both paths and task placements, then review again.\n" + reply.detail);
             else status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
                 : "Save refused. Check the directory and review again.\n" + reply.detail);
         }, moving ? QJsonDocument(relocation).toJson(QJsonDocument::Compact) : QByteArray{});

@@ -2980,6 +2980,80 @@ done
         self.assertEqual(self.projects()[0]['root'], str(moved))
         self.assertFalse(json.loads(self.cli('list')))
 
+    def test_repair_scope_rechecks_only_this_project_and_replays_after_another_layout_edit(self):
+        from layout import Layout
+        root = self.root / 'before'
+        root.mkdir()
+        project = self.add(root)
+        home = self.layout()['space']
+        away = self.cli('space-new', 'Other space')
+        pane = self.cli('project-open', project, home)
+        split = self.cli('split', pane, 'right', '1', '--purpose', 'private-label', '--', '/bin/cat')
+        held = self.cli('project-open', project, away)
+        done = self.cli('project-open', project, home)
+        removed = self.cli('split', done, 'below', '1', '--', '/bin/true')
+        self.cli('wait', removed, '3')
+        tab = self.layout()['tabs'][2]
+        master, proc, _ = Layout.review(self, tab, removed, command='close-pane')
+        os.write(master, f'close {removed}\n'.encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+        self.cli('send', done, data=b'exit 0\n')
+        self.cli('wait', done, '3')
+        self.cli('park', tab['id'], '3', 'unlimited')
+        tab = self.layout()['tabs'][2]
+        master, proc, _ = Layout.review(self, tab, tab['hold']['operation'])
+        os.write(master, f"end {tab['id']}\n".encode())
+        self.assertEqual(proc.wait(timeout=4), 0)
+        twin = self.cli('open', '--cwd', root, '--', '/bin/cat')
+        moved = root.rename(self.root / 'after')
+        old = self.repair_review(project, moved)
+        self.assertNotIn(twin, str(old))
+        self.assertNotIn('private-label', str(old))
+        held_tab = json.loads(self.cli('address', held))['tab']
+        self.cli('park', held_tab, '1', 'unlimited')
+        self.repair_apply(old, 'Stale')
+        self.cli('inspect', old['request']['operation'], failure='Missing')
+        plan = self.repair_review(project, moved)
+        impact = plan['impact']
+        self.assertIsNone(impact['interrupted'])
+        self.assertEqual(impact['project'], project)
+        self.assertEqual([(r['target']['pane'], r['space'], r['state']) for r in impact['tasks']],
+                         [(pane, home, 'open'), (split, home, 'open'), (held, away, 'parked'),
+                          (done, home, 'ended'), (removed, home, 'removed')])
+        for item in impact['tasks']:
+            current = json.loads(self.cli('address', 'task:' + item['task']))
+            self.assertEqual((item['target'], item['tab']), (current['target'], current['tab']))
+        self.cli('open', '--', '/bin/cat')
+        self.assertEqual(self.repair_apply(plan), plan['request'])
+        self.cli('split', pane, 'below', '2', '--', '/bin/cat')
+        self.assertEqual(self.repair_apply(plan), plan['request'])
+        self.assertNotIn('impact', self.cli('inspect', plan['request']['operation']))
+        self.assertEqual(self.projects()[0]['root'], str(moved))
+
+    def test_repair_preview_distinguishes_interrupted_work_from_current_bindings(self):
+        root = self.root / 'old'
+        root.mkdir()
+        project = self.add(root)
+        pane = self.cli('project-open', project, self.layout()['space'])
+        location = json.loads(self.cli('address', pane))
+        saved = json.loads(self.cli('saved'))['checkpoint']
+        moved = root.rename(self.root / 'new')
+        self.restart(cold=True)
+        prior = self.repair_review(project, moved)
+        self.assertEqual(prior['impact']['interrupted'], dict(serial=saved['serial'], fallback=False))
+        self.assertEqual(prior['impact']['instance'], location['target']['instance'])
+        self.assertNotEqual(prior['request']['instance'], prior['impact']['instance'])
+        task, = prior['impact']['tasks']
+        self.assertEqual((task['target'], task['task']), (location['target'], location['task']))
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('open', '--', '/bin/cat')
+        self.repair_apply(prior, 'Stale')
+        fresh = self.repair_review(project, moved)
+        self.assertIsNone(fresh['impact']['interrupted'])
+        self.assertEqual(fresh['impact']['tasks'], [])
+        self.repair_apply(fresh)
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+
     def test_repair_refuses_alias_replacement_conflicting_name_and_old_review_after_rename_back(self):
         root, alias, occupied = (self.root / n for n in ('original', 'link', 'taken'))
         root.mkdir()
@@ -3042,13 +3116,16 @@ done
         root = self.root / 'old checkout'
         root.mkdir()
         project = self.add(root)
-        moved = root.rename(self.root / 'moved checkout')
         origin = self.cli('open', '--', '/bin/cat')
+        held = self.cli('project-open', project, self.layout()['space'])
+        address = json.loads(self.cli('address', held))
+        self.cli('park', address['tab'], '1', 'unlimited')
+        moved = root.rename(self.root / 'moved checkout')
         before = self.layout()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
-        sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project, receipt],
+        sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project, receipt, address['task'], held],
                env=env, cwd=self.root, timeout=30, check=True)
         projects = {row['root']: row for row in self.projects()}
         self.assertEqual(set(projects), {str(root), str(extra)})

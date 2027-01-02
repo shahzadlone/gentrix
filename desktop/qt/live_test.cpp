@@ -36968,6 +36968,9 @@ private slots:
             QTRY_VERIFY(save->isEnabled());
             QVERIFY(preview->toPlainText().contains(from) && preview->toPlainText().contains(to)
                     && preview->toPlainText().contains(panes[4]));
+            QVERIFY(preview->toPlainText().contains("Tasks bound to this project: 1"));
+            QVERIFY(preview->toPlainText().contains("parked · task:" + panes[6]));
+            QVERIFY(preview->toPlainText().contains("pane:" + panes[7]) && !preview->toPlainText().contains(panes[1]));
             if (!pass) {
                 QTest::keyPress(save, Qt::Key_Space);
                 path->setText(from);
@@ -44299,7 +44302,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
-    if (test.panes.size() == 6 && test.panes.first() == "--repair-project")
+    if (test.panes.size() == 8 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
     if (test.panes.size() == 4 && test.panes.first() == "--copy-receipts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "copyReceipts"});

@@ -44,14 +44,85 @@ pub fn add(client: &mut Client, path: &str, review: &str, options: &[String]) ->
     Ok(())
 }
 
+// Path repair changes the catalog, not the layout. Review only the bindings
+// which use this project, never infer membership from a working directory.
+fn repair_impact(client: &mut Client, project: ProjectId) -> io::Result<serde_json::Value> {
+    use serde_json::json;
+    let (mut layout, _) = tabs::tabs(client)?;
+    let mut interrupted = None;
+    if layout.tabs.is_empty() && layout.spaces.is_empty() {
+        match tabs::checked(client, Action::Saved {})? {
+            Outcome::Saved(Some(prior)) if prior.layout.instance != client.instance() => {
+                interrupted = Some(json!({"serial": prior.serial, "fallback": prior.fallback}));
+                layout = prior.layout;
+            }
+            Outcome::Saved(Some(_)) => (layout, _) = tabs::tabs(client)?,
+            Outcome::Saved(None) => (),
+            _ => return Err(invalid()),
+        }
+    }
+    gentrix_core::layout::validate(&layout).map_err(|_| invalid())?;
+    let mut affected: std::collections::HashMap<_, _> = layout
+        .tasks
+        .iter()
+        .filter(|b| b.project == Some(project))
+        .map(|b| (b.run, b.task))
+        .collect();
+    let mut tasks = Vec::with_capacity(affected.len());
+    let mut add = |target: Target, space: SpaceId, tab: TabId, revision: Revision, state: &str| {
+        if let Some(task) = affected.remove(&target.run) {
+            tasks.push(json!({"task":task,"target":target,"space":space,"tab":tab,"revision":revision,"state":state}));
+        }
+    };
+    for tab in &layout.tabs {
+        let state = if tab.end.is_some() {
+            "ended"
+        } else if tab.hold.is_some() {
+            "parked"
+        } else {
+            "open"
+        };
+        for target in tab.targets() {
+            add(
+                target,
+                tab.space.unwrap_or(layout.space),
+                tab.id,
+                tab.revision,
+                state,
+            );
+        }
+    }
+    for closed in &layout.closed {
+        add(
+            closed.target,
+            closed.space,
+            closed.tab,
+            closed.revision,
+            "removed",
+        );
+    }
+    if !affected.is_empty() || interrupted.is_none() && layout.instance != client.instance() {
+        return Err(invalid());
+    }
+    Ok(
+        json!({"project":project,"instance":layout.instance,"interrupted":interrupted,"tasks":tasks,
+              "unaddressed":layout.tasks.is_empty() && !layout.tabs.is_empty()}),
+    )
+}
+
+fn repair_token(change: &ProjectRelocation, scope: &str) -> io::Result<String> {
+    let binding = project::files::hash(("gentrix.project.repair.v1", change, scope))
+        .map_err(|_| invalid())?;
+    Ok(format!("{binding}.{scope}"))
+}
+
 pub(super) fn repair(client: &mut Client, args: &[String]) -> io::Result<()> {
-    use sha2::{Digest, Sha256};
-    if !client.supports("project.relocate") {
+    if !client.supports("project.relocate")
+        || !client.supports("tab.inspect")
+        || !client.supports("layout.saved")
+    {
         return Err(io::Error::other("Unsupported"));
     }
-    let token = |change: &ProjectRelocation| {
-        format!("{:x}", Sha256::digest(project::relocation_binding(change)))
-    };
     let instance = client.instance();
     match args {
         [verb, id, path] if verb == "review" => {
@@ -74,18 +145,36 @@ pub(super) fn repair(client: &mut Client, args: &[String]) -> io::Result<()> {
             {
                 return Err(invalid());
             }
-            print_private(&serde_json::json!({"request":change, "review":token(&change)}))
+            let impact = repair_impact(client, project)?;
+            let scope = project::files::hash(&impact).map_err(|_| invalid())?;
+            let review = repair_token(&change, &scope)?;
+            print_private(&serde_json::json!({"request":change, "review":review, "impact":impact}))
         }
         [verb, review] if verb == "apply" => {
             let change: Box<ProjectRelocation> = project_file::text_request()
                 .map_err(|reason| io::Error::other(format!("{reason:?}")))?;
+            let stale = || io::Error::other("Stale");
+            let (_, scope) = review.split_once('.').ok_or_else(stale)?;
             if change.instance != instance
                 || !project::valid_relocation(&change)
-                || token(&change) != *review
+                || repair_token(&change, scope)? != *review
             {
-                return Err(io::Error::other("Stale"));
+                return Err(stale());
             }
             let operation = change.operation;
+            let impact = repair_impact(client, change.project.id)?;
+            if project::files::hash(&impact).map_err(|_| invalid())? != scope {
+                // A later split or park cannot invalidate a published receipt.
+                // Never resubmit an old review to find out whether it succeeded.
+                if client.supports("operation.receipt")
+                    && let Outcome::ProjectRelocated(receipt) =
+                        client.request(Action::Receipt { operation })?
+                    && receipt == change
+                {
+                    return print_private(&receipt);
+                }
+                return Err(stale());
+            }
             eprintln!(
                 "operation {operation} · If unknown, inspect this ID before taking any further action."
             );
@@ -94,7 +183,7 @@ pub(super) fn repair(client: &mut Client, args: &[String]) -> io::Result<()> {
             else {
                 return Err(io::Error::other("Unknown"));
             };
-            if receipt.operation != operation || token(&receipt) != *review {
+            if receipt.operation != operation || repair_token(&receipt, scope)? != *review {
                 return Err(io::Error::other("Unknown"));
             }
             print_private(&receipt)
