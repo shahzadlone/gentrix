@@ -2209,7 +2209,13 @@ done
         self.assertEqual(self.repair_review(project, moved)['request']['previous'], back['request']['operation'])
         self.assertFalse(json.loads(self.cli('list')))
 
+    def test_project_save_and_repair_read_original_receipts_after_lost_replies(self):
+        self.project_reply_loss('published')
+
     def test_repair_dialog_revokes_old_choices_and_lost_replies_without_launching(self):
+        self.project_reply_loss('unknown')
+
+    def project_reply_loss(self, receipt):
         extra = self.root / 'private extra root'
         extra.mkdir()
         root = self.root / 'old checkout'
@@ -2221,7 +2227,7 @@ done
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
-        sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project],
+        sp.run([self.bin / 'gentrix-qt-test', '--repair-project', origin, root, moved, project, receipt],
                env=env, cwd=self.root, timeout=30, check=True)
         projects = {row['root']: row for row in self.projects()}
         self.assertEqual(set(projects), {str(root), str(extra)})

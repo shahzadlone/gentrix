@@ -774,6 +774,8 @@ public:
         if (writable) originals->saveGroups = [this](const QJsonObject &batch) { saveOrganization(batch, false); };
         items->addWidget(originals, 1);
         items->addWidget(guide);
+        confirmation->setObjectName("projectConfirmation");
+        items->addWidget(confirmation);
         const QString scope = host ? "Open shell starts a new Host shell at the selected root in the current space: " :
             writable ? "Host shells unavailable. Check the profile and Terminal default in Settings → Workspace. Current space: " :
                        "Read-only · Current space: ";
@@ -1711,6 +1713,7 @@ private:
     void refreshCatalog()
     {
         if (!originals->freeze()) return load(selectedId());
+        confirmation->hide();
         activation.cancel();
         catalogAvailable = false;
         for (auto *button : {refresh, add, launch, capped, checkout, worktrees, repair, organize, triage, reorder, board, undoOrganization}) button->setEnabled(false);
@@ -1756,18 +1759,21 @@ private:
         worktrees->setEnabled(false);
         add->setEnabled(writable);
         refresh->setEnabled(false);
-        status->setText(receipt + "Checking local project roots…");
+        // Selection hints change again when the originals arrive.
+        confirmation->setText(receipt);
+        confirmation->setVisible(!receipt.isEmpty());
+        status->setText("Checking local project roots…");
         organize->setEnabled(false);
         triage->setEnabled(false);
         undoOrganization->setEnabled(false);
         reorder->setEnabled(false);
         board->setEnabled(false);
         personalState->clear();
-        run({"projects", "--personal"}, [this, selection, receipt](const Reply &reply) {
+        run({"projects", "--personal"}, [this, selection](const Reply &reply) {
             refresh->setEnabled(true);
             if (!reply.success || !present(QJsonDocument::fromJson(reply.output), selection)) {
                 list->clear();
-                status->setText(receipt + "Project catalog unavailable. Refresh to try again.\n" + reply.detail);
+                status->setText("Project catalog unavailable. Refresh to try again.\n" + reply.detail);
                 originals->load({});
                 return;
             }
@@ -1775,8 +1781,6 @@ private:
             list->setEnabled(true);
             originals->load(selection);
             selectionChanged();
-            if (!receipt.isEmpty())
-                status->setText(receipt + status->text());
         });
     }
 
@@ -1789,6 +1793,7 @@ private:
         if (active)
             std::exchange(active, nullptr)->kill();
         reviewedPath.clear();
+        reviewedRoot.clear();
         digest.clear();
         relocation = {};
         preview->clear();
@@ -1859,9 +1864,45 @@ private:
             return;
         }
         reviewedPath = source;
+        reviewedRoot = root;
         digest = token;
         save->setEnabled(true);
         status->setText("Ready to save this project.");
+    }
+
+    void savedProject(QString id, const QString &operation = {})
+    {
+        QString message = repairId.isEmpty() ? "Project saved" : "Path updated";
+        if (!operation.isEmpty()) message += " · Journal confirmed " + operation;
+        pages->setEnabled(true);
+        setAdding(false);
+        // The receipt is historical. Only a fresh catalog may enable Open.
+        load(id, message + " · Project ID: " + id);
+    }
+
+    void checkProjectReceipt(const QString &operation)
+    {
+        // Adoption and relocation are catalog-only decisions. Read once;
+        // never ask the keeper to repeat or reconcile the write.
+        cancel->setText("Close");
+        status->setText("Reply lost. Checking the journal once…\nOperation: " + operation);
+        run({"receipt", operation}, [this, operation](const Reply &reply) {
+            if (!isVisible()) return;
+            const auto entry = QJsonDocument::fromJson(reply.output).object();
+            const auto owner = entry["instance"].toObject();
+            const auto result = entry["outcome"].toObject();
+            if (reply.success && owner["boot"] == guard[1] && owner["keeper"] == guard[2] && entry["operation"] == operation &&
+                entry["state"] == "published" && result.size() == 1) {
+                if (!repairId.isEmpty() && result["project_relocated"] == relocation)
+                    return savedProject(repairId, operation);
+                const auto saved = result["adopted"].toObject();
+                const auto id = saved["id"].toString();
+                if (repairId.isEmpty() && validId(id) && saved["root"] == reviewedRoot)
+                    return savedProject(id, operation);
+            }
+            status->setText("Result unknown. Do not repeat the request. Read the journal in Operations or check separately:\n"
+                            "gentrix receipt " + operation + " " + guard.join(' '));
+        });
     }
 
     void adopt()
@@ -1870,57 +1911,32 @@ private:
         pages->setEnabled(false);
         for (auto *action : {add, refresh, cancel, launch, save})
             action->setEnabled(false);
-        if (!repairId.isEmpty()) {
-            status->setText("Updating the project path…");
-            record(relocation["operation"].toString(), "Repair project path");
-            run({"project-repair", "apply", digest}, [this](const Reply &reply) {
-                pending = false;
-                cancel->setEnabled(true);
-                cancel->setFocus();
-                if (reply.success && QJsonDocument::fromJson(reply.output).object() == relocation) {
-                    const auto id = repairId;
-                    pages->setEnabled(true);
-                    setAdding(false);
-                    load(id, "Path updated · Project ID: " + id + "\n");
-                } else if (!reply.refusal.isEmpty()) {
-                    pages->setEnabled(true);
-                    invalidateReview();
-                    status->setText("Path update refused. Check both paths and review again.\n" + reply.detail);
-                } else {
-                    cancel->setText("Close");
-                    status->setText("Result unknown. Do not repeat the update. Read the journal in Operations or check separately:\ngentrix inspect "
-                        + relocation["operation"].toString() + " " + guard.join(' '));
-                }
-            }, QJsonDocument(relocation).toJson(QJsonDocument::Compact));
-            return;
-        }
-        status->setText("Saving the project…");
-        const auto operation = QUuid::createUuid().toString(QUuid::Id128);
-        record(operation, "Save project");
-        run({"project-add", reviewedPath, digest, "--operation", operation}, [this, operation](const Reply &reply) {
+        const bool moving = !repairId.isEmpty();
+        const auto operation = moving ? relocation["operation"].toString() : QUuid::createUuid().toString(QUuid::Id128);
+        status->setText(moving ? "Updating the project path…" : "Saving the project…");
+        record(operation, moving ? "Repair project path" : "Save project");
+        const auto args = moving ? QStringList{"project-repair", "apply", digest} :
+                                   QStringList{"project-add", reviewedPath, digest, "--operation", operation};
+        run(args, [this, operation, moving](const Reply &reply) {
             pending = false;
             cancel->setEnabled(true);
             cancel->setFocus();
-            auto id = QString::fromLatin1(reply.output);
-            if (id.endsWith('\n'))
-                id.chop(1);
-            if (reply.success && validId(id)) {
-                pages->setEnabled(true);
-                setAdding(false);
-                load(id, "Project saved · Project ID: " + id + "\n");
-                return;
+            if (reply.success) {
+                if (moving) {
+                    if (QJsonDocument::fromJson(reply.output).object() == relocation) return savedProject(repairId);
+                } else {
+                    auto id = QString::fromLatin1(reply.output);
+                    if (id.endsWith('\n')) id.chop(1);
+                    if (validId(id)) return savedProject(id);
+                }
             }
-            if (reply.refusal.isEmpty()) {
-                cancel->setText("Close");
-                status->setText("Result unknown. Do not repeat the save. Read the journal in Operations or check separately:\ngentrix receipt "
-                    + operation + " " + guard.join(' '));
-                return;
-            }
+            if (reply.refusal.isEmpty()) return checkProjectReceipt(operation);
             pages->setEnabled(true);
             invalidateReview();
-            status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
+            if (moving) status->setText("Path update refused. Check both paths and review again.\n" + reply.detail);
+            else status->setText(reply.refusal == "Conflict" ? "Project already added or in conflict. Refresh Projects."
                 : "Save refused. Check the directory and review again.\n" + reply.detail);
-        });
+        }, moving ? QJsonDocument(relocation).toJson(QJsonDocument::Compact) : QByteArray{});
     }
 
     void run(const QStringList &args, std::function<void(const Reply &)> receive, const QByteArray &input = {})
@@ -1992,6 +2008,7 @@ private:
     QLineEdit *path = new QLineEdit;
     QPlainTextEdit *preview = new QPlainTextEdit;
     QLabel *status = note({});
+    QLabel *confirmation = note({});
     QPushButton *refresh = button("projectsRefresh", "Refresh");
     QPushButton *organize = button("projectOrganize", "Organize…");
     QPushButton *triage = button("projectTriageOpen", "Visibility…");
@@ -2021,7 +2038,7 @@ private:
     VisibleChoice catalogChoice{list, activation};
     QLabel *guide = choiceHint(list);
     QPushButton *cancel = button("projectsClose", "Close");
-    QString reviewedPath, digest;
+    QString reviewedPath, reviewedRoot, digest;
     QString repairId, oldRoot;
     QJsonObject relocation;
     QProcess *active = nullptr;

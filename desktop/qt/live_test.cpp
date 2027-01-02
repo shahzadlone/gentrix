@@ -32820,7 +32820,22 @@ private slots:
         auto *save = dialog->findChild<QPushButton *>("projectSave");
         auto *preview = dialog->findChild<QPlainTextEdit *>("projectPreview");
         auto *state = dialog->findChild<QLabel *>("projectsStatus");
-        QString repairOperation;
+        const bool unknown = panes[5] == "unknown";
+        QString repairOperation, receiptOperation;
+        const auto loseReply = [&](QProcess *child) {
+            receiptOperation.clear();
+            child->closeReadChannel(QProcess::StandardOutput);
+            connect(child, &QProcess::finished, desk.get(), [&, guard = child->arguments().last(3)] {
+                auto *lookup = holdClient(qApp, "receipt");
+                QVERIFY(lookup && !holdClient(qApp, "inspect"));
+                const auto args = lookup->arguments();
+                QCOMPARE(args.size(), 5);
+                QCOMPARE(args.last(3), guard);
+                QCOMPARE(args[1].size(), 32);
+                receiptOperation = args[1];
+                if (unknown) lookup->closeReadChannel(QProcess::StandardOutput);
+            });
+        };
         for (int pass : {0, 1, 2}) {
             const auto from = panes[pass == 2 ? 3 : 2], to = panes[pass == 2 ? 2 : 3];
             QTRY_VERIFY(list->topLevelItemCount() == 1 && list->topLevelItem(0)->text(2) == "missing");
@@ -32857,10 +32872,19 @@ private slots:
             save->click();
             auto *child = holdClient(qApp, "project-repair");
             QVERIFY(child && child->arguments().value(1) == "apply");
-            child->closeReadChannel(QProcess::StandardOutput);
-            QTRY_VERIFY(state->text().contains("Result unknown") && state->text().contains("gentrix inspect "));
-            repairOperation = state->text().section("gentrix inspect ", 1).section(' ', 0, 0);
-            QVERIFY(!save->isEnabled() && !review->isEnabled() && !path->isEnabled());
+            loseReply(child);
+            QTRY_VERIFY(!receiptOperation.isEmpty());
+            repairOperation = receiptOperation;
+            if (unknown) {
+                QTRY_VERIFY(state->text().contains("Result unknown") && state->text().contains("gentrix receipt " + repairOperation));
+                QVERIFY(!save->isEnabled() && !review->isEnabled() && !path->isEnabled());
+            } else {
+                auto *confirmation = dialog->findChild<QLabel *>("projectConfirmation");
+                QTRY_VERIFY_WITH_TIMEOUT(confirmation->isVisible() && launch->isEnabled(), 5000);
+                QVERIFY(confirmation->text().contains("Journal confirmed " + repairOperation));
+                QVERIFY(list->currentItem() && list->currentItem()->text(3) == panes[4]);
+                QCOMPARE(list->currentItem()->text(1), to);
+            }
             QTest::keyClick(dialog, Qt::Key_Escape);
         }
         QTRY_VERIFY(!QApplication::activeModalWidget());
@@ -32878,10 +32902,23 @@ private slots:
         auto *saving = holdClient(qApp, "project-add");
         QVERIFY(saving && saving->arguments().value(3) == "--operation");
         const auto saveOperation = saving->arguments().value(4);
-        saving->closeReadChannel(QProcess::StandardOutput);
+        loseReply(saving);
         state = dialog->findChild<QLabel *>("projectsStatus");
-        QTRY_VERIFY(state->text().contains("gentrix receipt " + saveOperation));
-        QVERIFY(!save->isEnabled());
+        QTRY_COMPARE(receiptOperation, saveOperation);
+        if (unknown) {
+            QTRY_VERIFY(state->text().contains("Result unknown") && state->text().contains("gentrix receipt " + saveOperation));
+            QVERIFY(!save->isEnabled() && !dialog->findChild<QLineEdit *>("projectPath")->isEnabled());
+        } else {
+            list = dialog->findChild<QTreeWidget *>("projectList");
+            auto *confirmation = dialog->findChild<QLabel *>("projectConfirmation");
+            QTRY_VERIFY(dialog->findChild<QLineEdit *>("projectFilter")->isEnabled() && list->topLevelItemCount() == 2);
+            QVERIFY(confirmation->isVisible() && confirmation->text().contains("Journal confirmed " + saveOperation));
+            QVERIFY(list->currentItem() && list->currentItem()->text(1) == QDir::home().absoluteFilePath("private extra root"));
+            QVERIFY(confirmation->text().contains(list->currentItem()->text(3)) && list->currentItem()->text(3) != panes[4]);
+            QVERIFY(state->text().contains(list->currentItem()->text(1)));
+        }
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".project-" + panes[5] + ".png", "PNG"));
         QTest::keyClick(dialog, Qt::Key_Escape);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         desk->findChild<QPushButton *>("operations")->click();
@@ -39592,7 +39629,7 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "refreshProjects"});
     if (test.panes.size() == 4 && test.panes.first() == "--worktrees")
         return QTest::qExec(&test, QStringList{app.applicationName(), "registeredWorktrees"});
-    if (test.panes.size() == 5 && test.panes.first() == "--repair-project")
+    if (test.panes.size() == 6 && test.panes.first() == "--repair-project")
         return QTest::qExec(&test, QStringList{app.applicationName(), "repairProject"});
     if (test.panes.size() == 4 && test.panes.first() == "--copy-receipts")
         return QTest::qExec(&test, QStringList{app.applicationName(), "copyReceipts"});

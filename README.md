@@ -1191,7 +1191,7 @@ With a running desk, use `gentrix project-clone review PROJECT /absolute/new-fol
 
 If you moved a folder, select its **missing** or **changed** entry in **Projects → Repair path…**. Enter the new path to the original directory, choose **Review**, check both paths and select **Update path**. Gentrix checks device, inode and creation time. A copy, a symlink to the new path or another saved project’s path cannot replace the original. If the old path has been reused, the replacement is left alone.
 
-If a save or path update loses its reply, do not repeat it. Open **Operations** in the same window, select the recent **Save project** or **Repair project path** request and choose **Read journal**. A recorded change identifies the project without listing private paths. Check **Projects** for its current location. Keep the operation ID for use in another window.
+If a save or path update loses its reply, Projects reads the original journal entry once. A matching receipt confirms the change and refreshes the catalog. If the result is still unknown, do not repeat it. Open **Operations** in the same window, select the recent **Save project** or **Repair project path** request and choose **Read journal**. A recorded change identifies the project without listing private paths. Check **Projects** for its current location. Keep the operation ID for use in another window.
 
 The project ID stays the same. Future project shells use the updated path in every local window. Repair does not move files, run setup, restart processes or change terminal control. Refresh other windows before using the new location. Recheck route matches and create a new draft at the new path rather than redirecting a kept draft.
 
