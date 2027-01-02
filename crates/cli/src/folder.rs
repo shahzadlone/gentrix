@@ -647,6 +647,5 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
     if let Some(project) = directory.project {
         preview["project"] = json!(project);
     }
-    println!("{preview}");
-    Ok(())
+    print_private(&preview)
 }

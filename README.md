@@ -1301,6 +1301,8 @@ For **Split**, select a side or **Window**, then **Open here… → Terminal →
 
 Folder and new-space reviews identify the Host program and its source. Gentrix requests no login flag or extra arguments. Only an **unset** `SHELL` selects `/bin/sh`. An empty, relative or non-UTF-8 override never selects a substitute. An explicit command after `--` keeps its own program and arguments. The check tests whether the file is executable, not whether an interpreter or startup script will succeed. No program runs during review.
 
+Shell reviews show programs and folders in double quotes. A line break appears as `\n`, a literal backslash as `\\` and a direction override such as U+202E as `\u202e`. This is display notation, not a shell command. The launch uses the actual filename.
+
 For `directory-review`, check `shell.status` and use only a non-null `review`. An invalid or unavailable shell still allows inspection of matching live panes. For `space-plan`, a failed shell check offers an empty space instead; review that choice before creating it. A changed choice invalidates the previous token.
 
 Confirmation rechecks the program’s source, file identity, size and change time. Replacing the executable or redirecting a link to another file requires a new review, even at the same path. **Finish request…** also rechecks this information for pending launches, including first shells. Older reminders without matching evidence remain available for inspection and dismissal, not approval. This is a local check, not a guarantee against changes after confirmation.

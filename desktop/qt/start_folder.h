@@ -5,7 +5,6 @@
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
-#include <QJsonDocument>
 #include <QJsonObject>
 #include <QLabel>
 #include <QPushButton>
@@ -47,7 +46,7 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     auto *title = label("Starting folder · Local · " + QSysInfo::machineHostName());
     title->setStyleSheet("font-size: 17px; font-weight: 600");
     const auto root = folder["cwd"].toString(), source = folder["source"].toString();
-    auto *path = label(source == root ? root : source + "\nResolves to " + root);
+    auto *path = label(source == root ? quotedLiteral(root) : quotedLiteral(source) + "\nResolves to " + quotedLiteral(root));
     path->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
     path->setObjectName("folderPath");
     auto *matches = new QTreeWidget(dialog);
@@ -98,8 +97,7 @@ inline void chooseStartingFolder(QWidget *parent, const QJsonObject &folder, con
     const auto mode = hostShellMode(folder);
     const bool allowed = !mode.isEmpty() && folder["review"].toString().size() == 64;
     if (allowed) {
-        const auto quoted = QJsonDocument(QJsonArray{folder["program"]}).toJson(QJsonDocument::Compact);
-        label("New shell · Host / Home space · " + visibleMessage(QString::fromUtf8(quoted.mid(1, quoted.size() - 2))) +
+        label("New shell · Host / Home space · " + quotedLiteral(folder["program"]) +
               "\n" + mode + "\nStarts in the folder above. Does not adopt a project or run project setup.");
     } else if (mode.isEmpty()) {
         label(hostShellIssue(folder) + "\nNo substitute shell will be started.");

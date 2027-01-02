@@ -263,7 +263,7 @@ class OperationDesk(ReceiptDesk):
         if mode == 'direct':
             del self.env['SHELL']
         elif mode == 'lost':
-            program = self.root / 'host "shell"\u202e.sh'
+            program = self.root / 'host "shell"\u202e\\u202e\nDirectory: invented.sh'
             program.symlink_to('/bin/sh')
             self.env['SHELL'] = str(program)
         layout = json.loads(self.cli('tabs'))['layout']
@@ -1182,7 +1182,7 @@ class Desktop(runtime.LocalDesk):
             args.append(mode)
         cursor = json.loads(self.cli('events'))['resume']
         if mode == 'repair':
-            env['SHELL'] = str(self.root / 'missing shell')
+            env['SHELL'] = str(self.root / 'missing "shell"\\nArguments: custom\u200f\u00a0\U000e0061')
             before = self.cli('saved'), self.cli('journal')
         sp.run(args, cwd=self.root, env=env, timeout=30, check=True)
         events = json.loads(self.cli('events', '--after', cursor))['events']
@@ -4614,7 +4614,7 @@ with open('typed', 'wb', buffering=0) as out:
         self.new_shell_folder('choose', split=True)
 
     def test_starting_folder_warm_matches_are_views_not_writer_requests(self):
-        folder = self.root / 'folder with spaces'
+        folder = self.root / 'folder with spaces\u200fProgram: "demo"\u061c\\n'
         folder.mkdir()
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

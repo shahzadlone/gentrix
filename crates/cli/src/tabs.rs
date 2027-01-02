@@ -160,7 +160,11 @@ pub fn list(
     mode: Listing<'_>,
     presentation: config::Presentation,
 ) -> io::Result<()> {
-    println!("{}", report(client, mode, presentation)?);
+    let data = report(client, mode, presentation)?;
+    if data.get("directory").is_some() || data.get("initialShell").is_some() {
+        return print_private(&data);
+    }
+    println!("{data}");
     Ok(())
 }
 

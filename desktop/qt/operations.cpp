@@ -642,14 +642,10 @@ private:
             return;
         const auto operation = id->text();
         const auto token = proposal["review"].toString();
-        const auto quoted = [](const QJsonValue &path) {
-            const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
-            return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
-        };
         const QString question = proposal["recoveryTask"].isString() ? "Start an independent local shell?" : "Start the original local host shell?";
         confirmChoice(this, "finish", "Finish request?", question + "\nOperation: " + operation + "\n" + authority +
-            "Program: " + quoted(proposal["program"]) + "\n" + hostShellMode(proposal) +
-            "\nArguments: none\nDirectory: " + quoted(proposal["cwd"]) +
+            "Program: " + quotedLiteral(proposal["program"]) + "\n" + hostShellMode(proposal) +
+            "\nArguments: none\nDirectory: " + quotedLiteral(proposal["cwd"]) +
             "\n\nThis can run shell startup files. No previous terminal input will be sent. "
             "The new pane will not take focus. Inspect this ID if the reply is lost.",
             "Finish request", [this, operation, token, reviewed = revision] {

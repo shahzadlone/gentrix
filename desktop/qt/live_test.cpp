@@ -32824,7 +32824,7 @@ private slots:
         if (repairProgram) {
             auto *notice = desk->findChild<QLabel *>("workspaceNotice");
             const auto path = QDir::homePath() + "/missing host shell";
-            QTRY_VERIFY(notice->isVisible() && notice->text().contains("Host shell missing: " + path));
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("Host shell missing: \"" + path + "\""));
             QVERIFY(notice->text().contains("Nothing started") && shell->isEnabled());
             if (!capture.isEmpty())
                 QVERIFY(desk->grab().save(capture + ".missing-shell.png", "PNG"));
@@ -33166,9 +33166,9 @@ private slots:
         tail.movePosition(QTextCursor::EndOfBlock);
         QVERIFY(policy->viewport()->rect().contains(policy->cursorRect(tail)));
         QTest::mouseClick(confirm, Qt::LeftButton);
-        QTRY_VERIFY(confirm->isEnabled() && policy->toPlainText().contains("Program: /bin/sh"));
+        QTRY_VERIFY(confirm->isEnabled() && policy->toPlainText().contains("Program: \"/bin/sh\""));
         QVERIFY(policy->toPlainText().contains("From SHELL · No login flag"));
-        QVERIFY(policy->toPlainText().contains("Directory: " + QDir::homePath()));
+        QVERIFY(policy->toPlainText().contains("Directory: \"" + QDir::homePath() + "\""));
         QVERIFY(status->text().contains("settings changed"));
         auto *name = dialog->findChild<QLineEdit *>("spaceName");
         QCOMPARE(name->text(), "Build");
@@ -34635,7 +34635,7 @@ private slots:
                 const auto shell = qgetenv("SHELL");
                 qputenv("SHELL", "/missing-host-shell");
                 review->click();
-                QTRY_VERIFY(details->toPlainText().contains("Host shell missing: /missing-host-shell"));
+                QTRY_VERIFY(details->toPlainText().contains("Host shell missing: \"/missing-host-shell\""));
                 QVERIFY(!create->isEnabled());
                 qputenv("SHELL", shell);
                 review->click();
@@ -34735,7 +34735,9 @@ private slots:
         QTRY_VERIFY(QApplication::activeModalWidget());
         auto *dialog = QApplication::activeModalWidget();
         QVERIFY(dialog->objectName() == "startingFolder");
-        QVERIFY(dialog->findChild<QLabel *>("folderPath")->text().contains(path));
+        const auto literal = dialog->findChild<QLabel *>("folderPath")->text();
+        QVERIFY(literal.contains("\\u200fProgram: \\\"demo\\\"\\u061c\\\\n") && !literal.contains('\n'));
+        QCOMPARE(QJsonDocument::fromJson(("[" + literal + "]").toUtf8()).array().first().toString(), path);
         auto *matches = dialog->findChild<QTreeWidget *>("folderMatches");
         auto *jump = dialog->findChild<QPushButton *>("viewFolderMatch");
         auto *start = dialog->findChild<QPushButton *>("openFolderShell");
@@ -34877,8 +34879,8 @@ private slots:
                 QVERIFY(scope.contains("Program: \"/bin/sh\""));
             } else QVERIFY(scope.contains("From SHELL · No login flag"));
             if (mode == "lost") {
-                QVERIFY2(scope.contains("host \\\"shell\\\"⟨U+202E⟩.sh"), qPrintable(scope));
-                QVERIFY(!scope.contains(QChar(0x202e)));
+                QVERIFY2(scope.contains("host \\\"shell\\\"\\u202e\\\\u202e\\nDirectory: invented.sh"), qPrintable(scope));
+                QVERIFY(!scope.contains(QChar(0x202e)) && scope.count("\nDirectory: ") == 1);
             }
             if (folder) QVERIFY(proof->toPlainText().contains(panes[4]));
             if (mode == "managed") {
@@ -36028,8 +36030,10 @@ private slots:
                 auto *again = proposal->findChild<QPushButton *>("reviewShellLimits");
                 QTRY_VERIFY2(again->isEnabled() && details->toPlainText().contains("Host shell missing"), qPrintable(details->toPlainText()));
                 QVERIFY(!confirm->isEnabled() && !details->toPlainText().contains("Operation:"));
-                const auto path = QDir::home().filePath("missing shell");
-                QVERIFY(details->toPlainText().contains(path) && !details->toPlainText().contains("/bin/sh"));
+                const auto path = qEnvironmentVariable("SHELL");
+                const auto quoted = "\"" + QDir::homePath() + "/missing \\\"shell\\\"\\\\nArguments: custom\\u200f\\u00a0\\udb40\\udc61\"";
+                QVERIFY2(details->toPlainText().contains(quoted), qPrintable(details->toPlainText()));
+                QVERIFY(!details->toPlainText().contains("/bin/sh"));
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(proposal->grab().save(capture + ".independent-missing.png", "PNG"));
                 QVERIFY(QFile::link("/bin/sh", path));
@@ -36037,7 +36041,8 @@ private slots:
                 again->click();
                 QTRY_VERIFY2(confirm->isEnabled(), qPrintable(details->toPlainText()));
                 const auto text = details->toPlainText();
-                QVERIFY(text.contains("Program: " + path) && text.contains("From SHELL · No login flag"));
+                QVERIFY(text.contains("Program: " + quoted) && text.contains("From SHELL · No login flag"));
+                QVERIFY(!text.contains("\nArguments: custom") && !text.contains(QChar(0x200f)));
                 QVERIFY(text.contains("Arguments: none") && !text.contains("private-output"));
                 QTest::keyClick(proposal, Qt::Key_Escape);
                 QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
@@ -36083,7 +36088,7 @@ private slots:
             }
             const auto text = details->toPlainText();
             QVERIFY(text.contains(panes[1]) && text.contains("fallback") && text.contains("Host / Plain shell"));
-            QVERIFY(text.contains("Program: /bin/sh") && text.contains("Arguments: none") && text.contains(QDir::homePath()));
+            QVERIFY(text.contains("Program: \"/bin/sh\"") && text.contains("Arguments: none") && text.contains(QDir::homePath()));
             QVERIFY(!text.contains("private-output") && !text.contains("previous working directory"));
             QVERIFY(!desk->findChild<QWidget *>(panes[2]));
             if (!pass) {

@@ -19,6 +19,7 @@
 #include "visible_choice.h"
 #include "memory_strip.h"
 #include "visible_message.h"
+#include "quoted_literal.h"
 #include <QApplication>
 #include <QClipboard>
 #include <QComboBox>
@@ -97,13 +98,6 @@ void SearchFilter::QueryRange::restore(QLineEdit *query) const
 
 namespace {
 
-QString quotedFolder(const QJsonValue &path)
-{
-    // A literal newline or direction control must not introduce another heading.
-    const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
-    return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
-}
-
 // Keep raw paths only with the explicit sample. Rows and their accessible
 // descriptions identify the matching roles; render paths only in the preview.
 struct FolderSample {
@@ -132,9 +126,9 @@ struct FolderSample {
     QString preview() const
     {
         QString text;
-        if (roles & Starting) text += "\nStarting folder: " + quotedFolder(data["starting"]);
+        if (roles & Starting) text += "\nStarting folder: " + quotedLiteral(data["starting"]);
         const auto process = [&](const QString &label, const QJsonObject &row) {
-            text += "\n" + label + " · PID " + QString::number(row["pid"].toInteger()) + ": " + quotedFolder(row["cwd"]);
+            text += "\n" + label + " · PID " + QString::number(row["pid"].toInteger()) + ": " + quotedLiteral(row["cwd"]);
         };
         if (roles & Original) process("Original process", data["leader"].toObject());
         if (roles & Foreground) process("Foreground group leader", data["foreground"].toObject());
@@ -587,7 +581,7 @@ private:
         const auto pid = process["pid"].toInteger();
         if (state != "observed" || pid <= 0 || !process["cwd"].toString().startsWith('/'))
             return "Folder unavailable";
-        return "PID " + QString::number(pid) + " · Observed\n" + quotedFolder(process["cwd"]);
+        return "PID " + QString::number(pid) + " · Observed\n" + quotedLiteral(process["cwd"]);
     }
 
     void read()
@@ -602,7 +596,7 @@ private:
                 paths->setPlainText("No verified folders. The task changed, the desk is offline or this keeper lacks folder reporting.");
                 return;
             }
-            paths->setPlainText("Starting folder · Requested at launch\n" + quotedFolder(data["starting"]) +
+            paths->setPlainText("Starting folder · Requested at launch\n" + quotedLiteral(data["starting"]) +
                                 "\n\nOriginal process · " + observation(data["leader"].toObject(), false) +
                                 "\n\nForeground group leader · " + observation(data["foreground"].toObject(), true));
         });

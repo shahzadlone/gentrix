@@ -5,7 +5,7 @@
 #include "layout_preview.h"
 #include "launch_progress.h"
 #include "announce.h"
-#include "visible_message.h"
+#include "quoted_literal.h"
 #include "spaces.h"
 
 #include <QApplication>
@@ -317,8 +317,8 @@ public:
             mode = data["mode"].toString();
             QString description;
             if (mode == "shell" && !hostShellMode(data).isEmpty() && data["cwd"].toString().startsWith('/'))
-                description = "Opens one Plain shell on Host.\nProgram: " + visibleMessage(data["program"].toString()).replace('\n', "\\n")
-                            + "\n" + hostShellMode(data) + "\nDirectory: " + visibleMessage(data["cwd"].toString()).replace('\n', "\\n");
+                description = "Opens one Plain shell on Host.\nProgram: " + quotedLiteral(data["program"])
+                            + "\n" + hostShellMode(data) + "\nDirectory: " + quotedLiteral(data["cwd"]);
             else if (mode == "unavailable" && data["shell"].isObject())
                 description = "Creates an empty space without a substitute.\n" + hostShellIssue(data);
             else if (mode == "empty")

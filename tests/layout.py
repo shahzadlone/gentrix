@@ -30,6 +30,33 @@ class Layout(LocalDesk):
     def tabs(self, name='tabs'):
         return json.loads(self.cli(name))['layout']['tabs']
 
+    def test_shell_reviews_escape_direction_marks_without_changing_the_program(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('schema=1\n[workspace]\nauto_start=true\n')
+        program = self.root / 'shell\u202e\\u202e\nDirectory: other'
+        self.env['SHELL'] = program
+
+        def check(*args, key=None, failure=None):
+            raw = self.cli(*args, failure=failure)
+            self.assertNotIn('\u202e', raw)
+            self.assertNotIn('\n', raw)
+            data = json.loads(raw)
+            plan = data[key] if key else data
+            self.assertEqual(plan['program'], str(program))
+            return plan
+
+        check('desk', '--workspace-ui', '--remember', key='initialShell')
+        program.symlink_to('/bin/sh')
+        self.cli('open', '--', '/bin/cat')
+        plan = check('space-plan')
+        check('space-new', '--review', '0' * 64, 'Wrong', key='plan', failure='review again')
+        check('directory-review', json.loads(self.cli('tabs'))['layout']['space'], '--cwd', self.root)
+        check('desk', '--cwd', self.root, key='directory')
+        self.assertEqual(plan['shell']['status'], 'executable')
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+
     def test_only_an_unset_shell_uses_the_default_and_explicit_argv_remains_literal(self):
         for invalid in ('', 'bin/sh', b'/bin/\xff'):
             self.env['SHELL'] = invalid

@@ -4,7 +4,7 @@
 #include "fetch.h"
 #include "search.h"
 #include "managed_budget.h"
-#include "visible_message.h"
+#include "quoted_literal.h"
 
 #include "folder_browse.h"
 #include <QLineEdit>
@@ -188,13 +188,13 @@ private:
         }
         if (!project.isEmpty()) {
             review->setEnabled(limits->limited());
-            details->setPlainText((root.isEmpty() ? QString() : "Selected root: " + visibleMessage(root) + '\n') +
+            details->setPlainText((root.isEmpty() ? QString() : "Selected root: " + quotedLiteral(root) + '\n') +
                                   "Review the project root and limits before starting a shell.");
             return;
         }
         if (preferred->isChecked()) {
             review->setEnabled(true);
-            details->setPlainText("Starting folder: " + visibleMessage(saved) + "\nReview to check this folder on the local machine.");
+            details->setPlainText("Starting folder: " + quotedLiteral(saved) + "\nReview to check this folder on the local machine.");
             return;
         }
         review->setEnabled(inherit->isChecked() || foreground->isChecked() ||
@@ -257,21 +257,17 @@ private:
                 details->setPlainText("Cannot verify this directory on the original desk. Check the pane and Host settings, choose an accessible folder or refresh the desk. Nothing started.");
                 return;
             }
-            const auto quote = [](const QJsonValue &value) {
-                const auto encoded = QJsonDocument(QJsonArray{value}).toJson(QJsonDocument::Compact);
-                return visibleMessage(QString::fromUtf8(encoded.mid(1, encoded.size() - 2)));
-            };
             QString text;
             if (limits->limited()) text = managedBudgetText(data["budget"].toObject()) + '\n';
-            text += "Folder: " + quote(data["cwd"]) + "\nShell: " + quote(data["program"]) + " · " + mode +
-                "\nSpace: " + quote(data["spaceName"]) + " · " + space;
+            text += "Folder: " + quotedLiteral(data["cwd"]) + "\nShell: " + quotedLiteral(data["program"]) + " · " + mode +
+                "\nSpace: " + quotedLiteral(data["spaceName"]) + " · " + space;
             if (current) {
                 text += (tool ? "\nUsing foreground group leader · PID " : "\nUsing original process · PID ") +
                         QString::number((tool ? job : leader)["pid"].toInteger());
                 const auto other = data["otherProcess"].toObject();
                 if (other["pid"].toInteger() > 0 && other["cwd"].toString().startsWith('/'))
                     text += (tool ? "\nOriginal process · PID " : "\nForeground group leader · PID ") +
-                            QString::number(other["pid"].toInteger()) + ": " + quote(other["cwd"]);
+                            QString::number(other["pid"].toInteger()) + ": " + quotedLiteral(other["cwd"]);
                 else if (tool)
                     text += "\nOriginal process folder unavailable";
                 text += "\nPane: " + origin.pane() + "\nTask: " + origin.task;

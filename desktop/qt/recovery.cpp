@@ -1001,7 +1001,7 @@ public:
             else if (!plan["folderState"].isString())
                 facts += "Original folder not recorded. This proposes your current Home folder, not the old working directory.\n";
             if (!folder.isEmpty())
-                facts += "Folder: " + folder + "\n";
+                facts += "Folder: " + quotedLiteral(folder) + "\n";
             const auto op = plan["operation"].toString(), token = plan["review"].toString();
             const auto mode = hostShellMode(plan);
             if (mode.isEmpty() && plan.contains("shell")) {
@@ -1021,7 +1021,7 @@ public:
             facts.prepend(editor->limited() ? managedBudgetText(plan["budget"].toObject()) + '\n' :
                           QString("No separate memory limit. Previous limits are not restored.\n"));
             facts += "\nNew shell · Local · " + QSysInfo::machineHostName() + "\nHost / Plain shell · Home space " + plan["space"].toString()
-                + "\nProgram: " + plan["program"].toString() + "\n" + mode + "\nArguments: none"
+                + "\nProgram: " + quotedLiteral(plan["program"]) + "\n" + mode + "\nArguments: none"
                   "\nEnvironment: inherited from the current keeper, not the interrupted job. New task ID, TERM=xterm-256color, "
                   "COLORTERM=truecolor; LINES and COLUMNS removed.\nKeeper: " + instance["keeper"].toString() + "\nOperation: " + op;
             details->setPlainText(facts);

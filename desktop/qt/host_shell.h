@@ -1,6 +1,6 @@
 #pragma once
 
-#include "visible_message.h"
+#include "quoted_literal.h"
 #include <QJsonObject>
 
 // This is the launcher's request, not a claim about the behavior of a
@@ -21,5 +21,5 @@ inline QString hostShellIssue(const QJsonObject &plan)
     if (status == "invalid") return "SHELL must be an absolute UTF-8 program path.";
     const QString reason = status == "missing" ? "Host shell missing" : status == "notExecutable" ? "Host shell not executable" :
                            "Host shell could not be verified";
-    return reason + ": " + visibleMessage(plan["program"].toString()).replace('\n', "\\n");
+    return reason + ": " + quotedLiteral(plan["program"]);
 }
