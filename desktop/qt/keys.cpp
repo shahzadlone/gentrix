@@ -398,7 +398,7 @@ void KeyTable::reset()
 {
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
-    quoting = false;
+    quoting = interrupted = false;
     leaderChange = {};
     panel->hide();
     owner.clear();
@@ -411,10 +411,11 @@ void KeyTable::orderChanged(OrderChange change)
 {
     // Keep listening for the final key; cancelling would leak it to the
     // guest. Agent order, tab strip and shared layout change independently.
+    if (change == OrderChange::Panes && !repeat.isEmpty()) reset();
     if (pending()) leaderChange |= change;
     if (!capOwner) return;
     heldChange |= change;
-    if (displayed && change != OrderChange::Agents) {
+    if (displayed && (change == OrderChange::Strip || change == OrderChange::Layout)) {
         displayed = 0;
         legends(positions, {});
     }
@@ -545,8 +546,21 @@ ShortcutTrace traceShortcut(const QKeyEvent &event, const QJsonObject &keyboard,
     return result;
 }
 
+void KeyTable::reparenting(QWidget *widget)
+{
+    auto *prior = moving.data();
+    moving = widget;
+    if (prior && !prior->hasFocus()) cancel(prior);
+}
+
 void KeyTable::cancel(QWidget *widget)
 {
+    // A splitter can detach and reseat the focused screen synchronously.
+    // Keep only the fence on the pending key, never literal or repeat authority.
+    if (widget && widget == moving) {
+        if (widget == owner && pending()) interrupted = true;
+        if (repeat.isEmpty()) return;
+    }
     if (capOwner && (!widget || widget == capOwner))
         showModifiers(nullptr, 0);
     if ((!widget || widget == owner) && (owner || timer.isActive()))
@@ -647,6 +661,11 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     }
     if (second && !released)
         return Handled;
+    if (second && interrupted) {
+        reset();
+        message("Pane layout changed · Release and repeat the shortcut · Nothing sent");
+        return Handled;
+    }
     if (second && quoting) {
         reset();
         return writer ? Quoted : Handled;
@@ -671,12 +690,16 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         message("Agent order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;
     }
+    if (change.testFlag(OrderChange::Panes) && (command.startsWith("resize.") || command == "pane.next" ||
+        command == "pane.previous" || command == "pane.last" || command == "pane.left" || command == "pane.right" ||
+        command == "pane.up" || command == "pane.down")) {
+        message("Pane layout changed · Release and repeat the shortcut · Nothing sent");
+        return Handled;
+    }
     const bool layout = change.testFlag(OrderChange::Layout);
-    const bool positional = !command.isEmpty() && (command.back().isDigit() || command.endsWith(".next") ||
-                            command.endsWith(".previous") || command == "tab.last");
-    if ((layout && command == "pane.last") || (positional &&
-        ((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
-         (command.startsWith("task.") && layout)))) {
+    if (((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
+         (command.startsWith("task.") && layout)) &&
+        (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") || command == "tab.last")) {
         message(layout ? "Layout changed · Release and repeat the shortcut · Nothing sent" :
                          "Tab order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;

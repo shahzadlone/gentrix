@@ -1660,6 +1660,10 @@ private slots:
         actions->findChild<QLineEdit *>("paletteQuery")->setText("pane.last");
         QVERIFY(!actions->findChild<QPushButton *>("paletteOpen")->isEnabled());
         QVERIFY(actions->findChild<QLabel *>("palettePreview")->text().contains("No previous pane"));
+        for (const auto *command : {"pane.next", "pane.previous"}) {
+            actions->findChild<QLineEdit *>("paletteQuery")->setText(command);
+            QVERIFY(actions->findChild<QLabel *>("palettePreview")->text().contains(panes[1]));
+        }
         QTest::keyClick(actions, Qt::Key_Escape);
         QTRY_COMPARE(QApplication::activeModalWidget(), search);
         QTest::keyClick(search, Qt::Key_Escape);
@@ -1844,17 +1848,17 @@ private slots:
         QTRY_VERIFY(top->hasFocus() && !bottom->isVisible() && tab->text().contains("Zoomed"));
         const auto modal = [] { return QApplication::activeModalWidget(); };
         QLineEdit *field = nullptr;
-        auto palette = [&] {
+        auto palette = [&](const QString &command, const QString &target) {
             desk->findChild<QPushButton *>("searchTasks")->click();
             QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
             modal()->findChild<QPushButton *>("searchActions")->click();
             QTRY_VERIFY(modal() && modal()->objectName() == "commandPalette");
             field = modal()->findChild<QLineEdit *>("paletteQuery");
-            field->setText("pane.last");
+            field->setText(command);
             QTRY_VERIFY(field->hasFocus() && modal()->findChild<QPushButton *>("paletteOpen")->isEnabled());
-            QVERIFY(modal()->findChild<QLabel *>("palettePreview")->text().contains(panes[2]));
+            QVERIFY(modal()->findChild<QLabel *>("palettePreview")->text().contains(target));
         };
-        palette();
+        palette("pane.last", panes[2]);
         if (QTest::currentTestFailed()) return;
         auto *actions = modal();
         QTest::keyClick(field, Qt::Key_F1);
@@ -1870,6 +1874,28 @@ private slots:
         desk->activateWindow();
         QTRY_VERIFY(bottom->hasFocus() && !top->isVisible() && tab->text().contains("Zoomed"));
         QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
+        palette("leader ]", panes[0]); // Wrap without entering the left pane's Review.
+        if (QTest::currentTestFailed()) return;
+        field->setText("leader [");
+        QVERIFY(modal()->findChild<QLabel *>("palettePreview")->text().contains(panes[1]));
+        actions = modal();
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains(panes[1]) && details->toPlainText().contains("wrap in layout order"));
+        QVERIFY(!details->toPlainText().contains(panes[2]));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), actions);
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QTRY_VERIFY(top->hasFocus() && !bottom->isVisible() && tab->text().contains("Zoomed"));
+        palette("pane.next", panes[2]);
+        if (QTest::currentTestFailed()) return;
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QTRY_VERIFY(bottom->hasFocus() && !top->isVisible() && tab->text().contains("Zoomed"));
+        QVERIFY(!desk->findChild<QPushButton *>("navigateBack")->isEnabled());
         desk->resize(590, 630);
         QTRY_VERIFY(pager->isVisible());
         QTest::mouseClick(previous, Qt::LeftButton);
@@ -1880,7 +1906,7 @@ private slots:
         QTRY_VERIFY(left->isVisible() && bottom->isVisible());
         desk->resize(590, 630);
         QTRY_VERIFY(pager->isVisible());
-        palette();
+        palette("pane.last", panes[2]);
         if (QTest::currentTestFailed()) return;
         QProcess client;
         client.start(QCoreApplication::applicationDirPath() + "/gentrix",
@@ -1890,13 +1916,17 @@ private slots:
         QTest::keyClick(field, Qt::Key_Return);
         desk->activateWindow();
         auto *hint = desk->findChild<QLabel *>("keyboardHelp");
-        QTRY_VERIFY(hint->isVisible() && hint->text().contains("Last pane changed"));
+        QTRY_VERIFY(hint->isVisible() && hint->text().contains("Pane choice changed"));
         QTRY_VERIFY(desk->findChild<QWidget *>(added));
         QCOMPARE(label->text(), "Pane 3 of 4");
         QVERIFY(top->hasFocus() && !bottom->isVisible() && !left->isVisible());
         auto *reader = desk->findChild<QWidget *>(added)->findChild<QPlainTextEdit *>();
         QVERIFY(!reader->isVisible());
-        QTest::mouseClick(previous, Qt::LeftButton);
+        palette("pane.previous", added);
+        if (QTest::currentTestFailed()) return;
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".pane-step.png", "PNG"));
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
         QTRY_VERIFY(reader->isVisible() && reader->hasFocus() && !reader->testAttribute(Qt::WA_InputMethodEnabled));
         QTest::mouseClick(next, Qt::LeftButton);
         QTRY_VERIFY(top->hasFocus());
@@ -3229,6 +3259,33 @@ private slots:
         QTRY_VERIFY(desk->findChild<QWidget *>(siblings[3])->isAncestorOf(desk->focusWidget()));
         back->click();
         QTRY_VERIFY(screen->hasFocus());
+        // A peer introduces a new successor while the leader is pending.
+        const auto split = [&](int revision, const QString &side) {
+            QProcess peer;
+            peer.start(cli, {"split", panes[1], side, QString::number(revision), "--", "/bin/cat"});
+            QVERIFY2(peer.waitForFinished(3000) && !peer.exitCode(), peer.readAllStandardError().constData());
+            const auto added = QString::fromUtf8(peer.readAllStandardOutput()).trimmed();
+            QTRY_VERIFY(desk->findChild<QWidget *>(added));
+            QVERIFY(screen->hasFocus());
+        };
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        split(1, "right");
+        QTest::keyClick(screen, Qt::Key_BracketRight);
+        QVERIFY(screen->hasFocus());
+        QVERIFY2(hint->text().contains("Pane layout changed"), qPrintable(hint->text()));
+        QTest::keyClick(screen, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(screen, Qt::Key_V);
+        QVERIFY(hint->accessibleDescription().contains("Send one key"));
+        split(2, "below");
+        QTest::keyClick(screen, Qt::Key_X);
+        QVERIFY(hint->text().contains("Pane layout changed"));
+        QTest::keyPress(screen, Qt::Key_Alt);
+        split(3, "right");
+        whileAltHeld(screen, Qt::Key_N);
+        QVERIFY(screen->hasFocus() && hint->text().contains("Pane layout changed"));
+        QTest::keyRelease(screen, Qt::Key_Alt);
+        QTest::keyClicks(screen, "-kept");
+        QTRY_VERIFY(screen->toPlainText().contains("beforeafter-kept"));
     }
 
     void tabActions()
@@ -21858,6 +21915,24 @@ private slots:
         QApplication::sendEvent(a, &repeat);
         QCOMPARE(columns->sizes(), stopped);
         QTest::keyRelease(a, Qt::Key_Right, mods);
+        const auto wide = desk->size();
+        auto project = [&] {
+            desk->resize(590, 630);
+            QTRY_VERIFY(!right->isVisible() && a->hasFocus());
+            desk->resize(wide);
+            QTRY_VERIFY(right->isVisible() && a->hasFocus());
+        };
+        QTest::keyPress(a, Qt::Key_Right, mods);
+        QVERIFY(columns->sizes()[0] > stopped[0]);
+        project();
+        const auto returned = columns->sizes();
+        QApplication::sendEvent(a, &repeat);
+        QCOMPARE(columns->sizes(), returned);
+        QTest::keyRelease(a, Qt::Key_Right, mods);
+        leader(a);
+        project();
+        QTest::keyClick(a, Qt::Key_L);
+        QVERIFY(a->hasFocus() && hint->text().contains("Pane layout changed"));
         chord(a, Qt::Key_L);
         QTRY_VERIFY(right->hasFocus());
         QTest::keyClicks(right, "r");

@@ -767,9 +767,23 @@ public:
             previousPane = std::exchange(visitedPane, current);
     }
 
-    QString lastPane() const
+    QWidget *paneStep(const QString &command) const
     {
-        return !rebuilding && current == visitedPane ? previousPane : QString{};
+        if (rebuilding || ordered.size() < 2) return nullptr;
+        if (command == "pane.last")
+            return current == visitedPane ? leaves.value(previousPane) : nullptr;
+        const auto count = ordered.size();
+        const auto at = ordered.indexOf(leaves.value(current));
+        return ordered[(at + (command == "pane.previous" ? -1 : 1) + count) % count];
+    }
+
+    bool focusStep(const QString &command, const QString &expected)
+    {
+        auto *destination = paneStep(command);
+        if (!destination || destination->objectName() != expected) return false;
+        previousEdge.reset();
+        focusLeaf(destination);
+        return true;
     }
 
     bool arrange(const QString &command)
@@ -796,17 +810,11 @@ public:
         }
         if (!command.startsWith("pane."))
             return false;
-        if (direction == "last") {
-            auto *destination = leaves.value(lastPane());
+        const bool stackedArrow = compact && (horizontal || direction == "up" || direction == "down");
+        if (direction == "last" || direction == "next" || direction == "previous" || stackedArrow) {
+            auto *destination = paneStep(stackedArrow ? (reverse ? QStringLiteral("pane.previous") : QStringLiteral("pane.next")) : command);
             if (!destination) return false;
             focusLeaf(destination);
-            return true;
-        }
-        if (direction == "next" || direction == "previous" ||
-            (compact && (horizontal || direction == "up" || direction == "down"))) {
-            const auto count = ordered.size();
-            const auto next = (ordered.indexOf(origin) + (direction == "previous" || reverse ? -1 : 1) + count) % count;
-            focusLeaf(ordered[next]);
             return true;
         }
         if (!horizontal && direction != "up" && direction != "down")
@@ -933,6 +941,7 @@ public:
         // then. Preserve this desk's control, not the application focus.
         QPointer<QWidget> prior = changed ? this->window()->focusWidget() : nullptr;
         if (prior && !isAncestorOf(prior)) prior.clear();
+        if (prior) fence.keys->reparenting(prior);
         if (changed && (single() || partial() || !savedSizes.isEmpty())) {
             // Expand offscreen at the last full size before editing branches.
             rebuilding = true;
@@ -1103,6 +1112,7 @@ public:
         }
         if (rebuilding && prior && prior->isVisibleTo(this))
             prior->setFocus();
+        if (prior) fence.keys->reparenting(nullptr);
         rebuilding = false;
         updateMap();
     }
@@ -1523,6 +1533,7 @@ private:
         const bool next = stacks(required, reserved);
         const bool transition = next != compact;
         compact = next;
+        if (transition && isVisible()) fence.keys->orderChanged(KeyTable::OrderChange::Panes);
         if (transition && placement)
             placement->reject();
         if (compact && !single() && !reflow)
@@ -1816,11 +1827,11 @@ struct Visit {
     FocusDesk::Reading focus;
 };
 
-enum class Direction { Jump, Back, Forward, Recent, Cycle, LastPane, Recover };
+enum class Direction { Jump, Back, Forward, Recent, Cycle, Pane, Recover };
 struct Travel {
     Visit from, to;
     Direction direction;
-    QString stripStep;
+    QString step;
 };
 
 struct LocalLaunch {
@@ -3014,15 +3025,19 @@ private:
         const auto buttons = strip.ordered();
         const auto selectedTab = active() ? buttons.indexOf(active()->button) : -1;
         QHash<QString, QString> tabPanes;
-        const auto previousPane = active() && focusDesk->isHidden() ? active()->lastPane() : QString{};
-        const auto prior = previousPane.isEmpty() ? Ticket{} : locate(layout, previousPane);
-        tabPanes.insert("pane.last", previousPane);
-        items.append({"pane.last", "Last pane in this tab", prior.task.isEmpty() ? QString("No previous pane available in this tab.") :
-                      "Pane " + previousPane + " · This window only. Keep zoom and input ownership.",
-                      fence.keys->shortcut("pane.last"), !prior.task.isEmpty(), true, [this, current, prior] {
-            if (current() && active() && active()->lastPane() == prior.pane())
-                travel({prior, filter}, Direction::LastPane);
-        }});
+        const auto offerPane = [&](const QString &id, const QString &title) {
+            auto *leaf = active() && focusDesk->isHidden() ? active()->paneStep(id) : nullptr;
+            const auto pane = leaf ? leaf->objectName() : QString{};
+            tabPanes.insert(id, pane);
+            const auto missing = id == "pane.last" ? "No previous pane available in this tab." : "No other unminimized pane in this tab.";
+            const auto detail = leaf ? "Pane " + pane + " · This window only. Keep zoom and input ownership." : QString(missing);
+            items.append({id, title, detail, fence.keys->shortcut(id), bool(leaf), true, [this, current, layout, id, pane] {
+                if (current()) travel({locate(layout, pane), filter}, Direction::Pane, id);
+            }});
+        };
+        offerPane("pane.last", "Last pane in this tab");
+        offerPane("pane.next", "Next pane in this tab");
+        offerPane("pane.previous", "Previous pane in this tab");
         const auto offerTab = [&](const QString &step, const QString &title) {
             const auto id = "tab." + step;
             const int index = stripDestination(step, selectedTab, buttons.size());
@@ -4180,11 +4195,11 @@ private:
         notice->show();
     }
 
-    void travel(const Visit &dest, Direction direction, const QString &stripStep = {})
+    void travel(const Visit &dest, Direction direction, const QString &step = {})
     {
         // Review and history are never writer requests. Obtain a fresh cut
         // before either selecting the pane or consuming a history entry.
-        run({"tabs"}, {}, visit, {}, false, {}, Travel{here(), dest, direction, stripStep});
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{here(), dest, direction, step});
     }
 
     void arrive(const Travel &route, bool changed)
@@ -4194,9 +4209,9 @@ private:
         // Cycling is a choice by position. Even an edit elsewhere can
         // change wraparound. Don't follow a moved target or open evidence.
         const auto found = ticket.tab.isEmpty() ? ticket : locate(layout, ticket.pane());
-        const bool byStrip = !route.stripStep.isEmpty();
+        const bool byStrip = route.direction == Direction::Cycle && !route.step.isEmpty();
         if (route.direction == Direction::Cycle && (changed || found != ticket ||
-            (byStrip && !atStripPosition(route.stripStep, ticket.pane())))) {
+            (byStrip && !atStripPosition(route.step, ticket.pane())))) {
             present(snapshot, {}, {}, false);
             if (byStrip) return showTabChange();
             notice->setText("Task order changed. Choose again in the updated layout.");
@@ -4229,7 +4244,7 @@ private:
         }
         // Owner loss does not change the layout revision. A jump reviewed
         // before the loss must not move focus away from a surviving writer.
-        if ((route.direction == Direction::Jump || route.direction == Direction::LastPane || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
+        if ((route.direction == Direction::Jump || route.direction == Direction::Pane || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
             for (const auto &value : snapshot["unavailable"].toArray()) {
                 const auto program = value.toObject();
                 if (program["target"] != ticket.target) continue;
@@ -4238,14 +4253,13 @@ private:
                 return;
             }
         }
-        if (route.direction == Direction::LastPane) {
-            // Unlike a task jump this is just a local focus toggle. Keep the
-            // projection, reading positions and Back/Forward stacks intact.
+        if (route.direction == Direction::Pane) {
+            // Keep projection, reading positions and Back/Forward intact.
             present(snapshot, {}, {}, false);
             if (!unavailable.isEmpty() || found != ticket || !currentTarget(ticket.space, route.from.ticket) ||
-                !active() || active()->lastPane() != ticket.pane() || !active()->arrange("pane.last")) {
+                !active() || !active()->focusStep(route.step, ticket.pane())) {
                 // A persistent banner would resize the split we just kept.
-                fence.keys->message("Last pane changed · Check the tab and choose again");
+                fence.keys->message("Pane choice changed · Check the tab and choose again");
             }
             return;
         }
@@ -5047,6 +5061,7 @@ private:
                 });
             }
             const bool revised = !page->revision.isEmpty() && tab["revision"] != page->revision;
+            if (revised && page == active()) fence.keys->orderChanged(KeyTable::OrderChange::Panes);
             const auto remembered = id == restored.tab ? focus["dividers"].toObject()["pairs"].toArray() : QJsonArray{};
             page->updateTree(tab, bindings, detailed, claimAll, select, arrival, cold, remembered);
             if (revised) strip.revised(page->button);

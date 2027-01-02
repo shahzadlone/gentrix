@@ -2381,7 +2381,7 @@ os.write(1, b'\x1b]2;done\x07complete')
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[bindings]\n"alt+1"="tab.1"\n"alt+2"="tab.2"\n'
-                           '"alt+3"="task.3"\n"leader 3"="task.3"\n')
+                           '"alt+3"="task.3"\n"leader 3"="task.3"\n"alt+n"="pane.next"\n')
         first = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
@@ -2390,8 +2390,13 @@ os.write(1, b'\x1b]2;done\x07complete')
                cwd=self.root, env=env, timeout=25, check=True)
         tabs = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual([bool(t.get('hold')) for t in tabs], [False, True, True, False, False])
-        self.assertEqual(self.cli('capture', first), 'beforeafter')
+        self.assertEqual(self.cli('capture', first), 'beforeafter-kept')
         self.assertEqual(self.status(first)['grants']['writer']['generation'], '1')
+        self.assertEqual(len(tabs[0]['splits']), 3)
+        for split in tabs[0]['splits']:
+            new = split['target']['pane']
+            self.assertEqual(self.status(new)['grants']['writer']['generation'], '0')
+            self.assertEqual(self.cli('capture', new), '')
         for tab in tabs[1:]:
             pane = tab['root']['pane']
             self.assertEqual(self.cli('capture', pane), '')

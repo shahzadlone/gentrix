@@ -51,7 +51,7 @@ public:
     enum class Scope { Terminal, Inspector, Desk };
     KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
     void install(const QJsonObject &keyboard);
-    enum class OrderChange { Strip = 1, Layout = 2, Agents = 4 };
+    enum class OrderChange { Strip = 1, Layout = 2, Agents = 4, Panes = 8 };
     void orderChanged(OrderChange change);
     void setLauncher(bool empty, bool canCreate, bool hostAllowed);
     bool claims(const QKeyEvent &event) const;
@@ -60,6 +60,7 @@ public:
     void repeatPress(QWidget *widget, const QKeyEvent &event);
     void release(QWidget *widget, const QKeyEvent &event);
     void cancel(QWidget *widget = nullptr);
+    void reparenting(QWidget *widget);
     bool pending() const { return owner && repeat.isEmpty(); }
     QString shortcut(const QString &command) const { return preferred.value(command); }
     const QJsonObject &installedKeys() const { return installed; }
@@ -89,6 +90,8 @@ private:
     QHash<QString, QString> preferred;
     QJsonObject installed;
     QPointer<QWidget> owner;
+    QPointer<QWidget> moving;
+    bool interrupted = false;
     QTimer timer;
     QDeadlineTimer deadline;
     QLabel *hint, *panel;

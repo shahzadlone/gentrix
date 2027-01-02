@@ -111,11 +111,13 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Open tasks across local spaces", {"task.search", "tab.inspect"},
                 "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
                 "Escape cancels. Back returns to the original visit after a jump."};
-    if (id == "pane.last") {
-        if (t.task.isEmpty()) return {"No previous pane available in this tab", {}, none, close};
+    if (id == "pane.last" || id == "pane.next" || id == "pane.previous") {
+        if (t.task.isEmpty()) return {id == "pane.last" ? "No previous pane available in this tab" :
+                                                          "No other unminimized pane in this tab", {}, none, close};
+        const auto undo = id == "pane.last" ? "Use Last pane again to return. A minimized or moved pane drops out of the pair." :
+            "Next and Previous wrap in layout order, skipping minimized panes. Reverse the step to return in an unchanged layout.";
         return {tab + " · " + pane, {"tab.inspect", "task.resolve"},
-                "Rechecks the original tab and pane. This window only. No layout edit, launch or input request.",
-                "Use Last pane again to return. A minimized or moved pane drops out of the pair.", "task.resolve"};
+                "Rechecks the original tab and pane. This window only. No layout edit, launch or input request.", undo, "task.resolve"};
     }
     if (id == "tab.next" || id == "tab.previous" || id == "tab.last" ||
         (id.startsWith("tab.") && id.size() == 5 && id.back().isDigit())) {
