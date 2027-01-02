@@ -385,6 +385,10 @@ printf '%s' '[{"chord":"ctrl+b","action":"leader"},{"chord":"leader %","action":
 
 If you change a preview while holding its confirmation button, release it and confirm again. If another dialog opens as the review closes, the older action is canceled. This applies to rearranging and moving panes, parking tabs, and opening a shell from a folder or interrupted layout.
 
+To prevent accidental moves, press **F6** then **L** or choose **Lock pane moves in this window** on the tab. Padlocks replace the pane grips. You can’t swap, rotate, rearrange or move panes into or out of that tab here. A drop on it says **Locked**. Press **L** on the tab again to unlock. **Show operation → Window** reports `paneMovesLocked: true` on the tab’s view.
+
+The lock follows the tab in this window, including new panes and returns from another space. It isn’t a permission change: other windows and the CLI can still edit the shared layout. You can still start a split, resize dividers, float, park, or review closing a pane. To protect just a divider’s share, press **L** on the divider instead.
+
 Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.
 
 To review a swap with a visible neighbor, bind `swap.left`, `swap.right`, `swap.up` or `swap.down`. For example, `"leader shift+l" = "swap.right"` opens the swap preview with the tile to the right selected. At a T junction, reversing direction prefers the tile you just left. No wrapping, floating targets or hidden panes. Restore the tiled view first if zoomed or compact. **Cancel** is focused; only **Apply** changes the shared layout. Herdr `swap_pane_*` imports start unchecked.

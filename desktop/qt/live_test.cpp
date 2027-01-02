@@ -390,10 +390,16 @@ private slots:
         moved->setFocus();
         QTest::keyClicks(moved, "moving");
         QTRY_COMPARE(moved->document()->firstBlock().text(), "moving");
+        dest->findChild<QAction *>("lockPaneMoves")->trigger();
+        QVERIFY(moved->hasFocus());
         puts("moving-root");
         fflush(stdout);
         QTRY_VERIFY(page->isAncestorOf(moved));
         QVERIFY(source->isChecked() && survivor->isVisible() && !moved->isVisible());
+        auto *inherited = desk->findChild<QWidget *>(panes[0])->findChild<QToolButton *>("paneGrip");
+        QVERIFY(!inherited->isEnabled() && inherited->accessibleDescription().contains("locked"));
+        QVERIFY(!dest->findChild<QAction *>("arrangePanes")->isEnabled());
+        QVERIFY(!source->findChild<QAction *>("transferPane")->isEnabled());
         QVERIFY(!survivor->hasFocus() && !moved->hasFocus());
         QTest::keyClicks(QApplication::focusWidget(), "stale");
         QTest::keyClicks(moved, "late");
@@ -422,8 +428,14 @@ private slots:
         QVERIFY(page->isAncestorOf(target));
         QCOMPARE(rail->currentItem()->icon().pixmap(rail->iconSize()).toImage(), resume);
         auto *fresh = strip->findChildren<QPushButton *>().last();
+        auto *back = strip->findChildren<QPushButton *>().at(1);
+        QCOMPARE(tabId(back), page->objectName());
+        QVERIFY(back->findChild<QAction *>("lockPaneMoves")->isChecked());
+        QVERIFY(!target->findChild<QToolButton *>("paneGrip")->isEnabled());
+        QVERIFY(!fresh->findChild<QAction *>("lockPaneMoves")->isChecked());
         fresh->click();
         QTRY_VERIFY(moved->hasFocus());
+        QVERIFY(inherited->isEnabled() && !inherited->accessibleDescription().contains("locked"));
         QCOMPARE(moved->textCursor().selectedText(), "e");
         QCOMPARE(desk->findChildren<QWidget *>(panes[0]).size(), 1);
         QTest::keyClick(moved, Qt::Key_Escape);
@@ -458,6 +470,13 @@ private slots:
         pin->trigger();
         if (restricted) {
             QVERIFY(place->isEnabled() && !desk->findChild<QPushButton *>("newTab")->isEnabled());
+            for (auto *tab : {home, source}) {
+                auto *lock = tab->findChild<QAction *>("lockPaneMoves");
+                lock->trigger();
+                QVERIFY(!place->isEnabled());
+                lock->trigger();
+                QVERIFY(place->isEnabled());
+            }
             const auto modal = [] { return QApplication::activeModalWidget(); };
             desk->findChild<QPushButton *>("searchTasks")->click();
             QTRY_VERIFY(modal() && modal()->findChild<QPushButton *>("searchActions"));
@@ -1145,6 +1164,59 @@ private slots:
         auto *privateDest = observer->findChild<QWidget *>(tabId(dest));
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *lock = source->findChild<QAction *>("lockPaneMoves");
+        auto *lockTarget = dest->findChild<QAction *>("lockPaneMoves");
+        QVERIFY(lock && lockTarget && !observer->findChild<QAction *>("lockPaneMoves"));
+        input->setFocus();
+        QTest::keyClick(input, Qt::Key_F6);
+        QTRY_VERIFY(source->hasFocus());
+        QTest::keyClick(source, Qt::Key_L);
+        QVERIFY(lock->isChecked() && source->accessibleDescription().contains("Pane moves locked"));
+        QVERIFY(!grip->isEnabled() && !first->findChild<QToolButton *>("paneGrip")->isEnabled());
+        QVERIFY(!leaf->findChild<QAction *>("moveFromPane")->isEnabled());
+        QVERIFY(!source->findChild<QAction *>("arrangePanes")->isEnabled());
+        QVERIFY(!source->findChild<QAction *>("transferPane")->isEnabled());
+        QVERIFY(leaf->findChild<QAction *>("stopFromPane")->isEnabled());
+        QVERIFY(source->findChild<QAction *>("balanceSplits")->isEnabled());
+        QTest::keyClick(source, Qt::Key_A);
+        QTest::keyClick(source, Qt::Key_T);
+        QVERIFY(!QApplication::activeModalWidget());
+        auto *splitter = qobject_cast<QSplitter *>(leaf->parentWidget());
+        auto *handle = splitter->handle(1);
+        const auto original = splitter->sizes();
+        handle->setFocus();
+        QTest::keyClick(handle, Qt::Key_Right);
+        QVERIFY(splitter->sizes() != original);
+        QTest::keyClick(handle, Qt::Key_L);
+        QVERIFY(lock->isChecked() && handle->accessibleDescription().contains("Fixed share"));
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".locked-tab.png", "PNG"));
+        lock->trigger();
+        QVERIFY(grip->isEnabled() && handle->accessibleDescription().contains("Fixed share"));
+        QTest::keyClick(handle, Qt::Key_L);
+        QTest::keyClick(handle, Qt::Key_Return);
+        QTest::keyClick(handle, Qt::Key_Escape);
+        input->setFocus();
+        lockTarget->trigger();
+        QVERIFY(input->hasFocus());
+        const auto blocked = grip->mapFromGlobal(dest->mapToGlobal(dest->rect().center()));
+        QTest::mousePress(grip, Qt::LeftButton);
+        QTest::mouseMove(grip, blocked);
+        auto *warning = desk->findChild<QLabel *>("dropCell");
+        QVERIFY(warning && warning->isVisible() && warning->text().contains("Locked"));
+        warning->repaint();
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".locked-drop.png", "PNG"));
+        QTest::mouseRelease(grip, Qt::LeftButton, {}, blocked);
+        QVERIFY(!QApplication::activeModalWidget() && from->isAncestorOf(input));
+        leaf->findChild<QAction *>("moveFromPane")->trigger();
+        auto *choices = QApplication::activeModalWidget();
+        QVERIFY(choices && choices->objectName() == "transferDialog");
+        auto *allowed = choices->findChild<QComboBox *>("moveDestination");
+        QVERIFY(allowed->findData(tabId(dest)) == -1 && allowed->currentText().contains("New tab"));
+        QTest::keyClick(choices, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        lockTarget->trigger();
+        QCOMPARE(input->textCursor().selectedText(), "d");
         const auto drag = [&](bool cancel) {
             const auto p = grip->mapFromGlobal(dest->mapToGlobal(dest->rect().center()));
             QTest::mousePress(grip, Qt::LeftButton);
@@ -4889,6 +4961,11 @@ private slots:
         QTest::keyClick(screen, Qt::Key_F6);
         QTest::keyClick(first, Qt::Key_End);
         QTRY_VERIFY(whole(last) && last->hasFocus() && !after->isEnabled());
+        bar->setValue(bar->minimum());
+        QVERIFY(!whole(last) && last->hasFocus());
+        QTest::keyClick(last, Qt::Key_L);
+        QTRY_VERIFY(whole(last) && !last->findChild<QAction *>("lockPaneMoves")->isChecked());
+        QVERIFY(first->isChecked());
         QTest::keyClick(last, Qt::Key_PageDown);
         QVERIFY(last->hasFocus() && !desk->findChild<QListWidget *>("moreTabsList"));
         QTest::keyClick(last, Qt::Key_PageUp);
@@ -14850,6 +14927,7 @@ private slots:
         const auto across = horizontal->sizes(), down = vertical->sizes();
         QVERIFY(across[0] < across[1] && down[0] < down[1]);
         horizontal->handle(1)->findChild<QAction *>("fixDivider")->trigger();
+        desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>()->findChild<QAction *>("lockPaneMoves")->trigger();
         leaf->findChild<QAction *>("floatFromPane")->trigger();
         QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         sibling->findChild<QAction *>("minimizePane")->trigger();
@@ -14959,6 +15037,8 @@ private slots:
             QCOMPARE(above["incomingPanes"].toInt(), 1);
             QVERIFY(tree->toPlainText().contains("Divider 2 · 3 panes · 2 on incoming side"));
             const bool writer = owner == desk.get();
+            QCOMPARE(entries.first().toObject()["view"].toObject()["paneMovesLocked"].toBool(), writer);
+            QCOMPARE(tree->toPlainText().contains("Pane moves locked in this window"), writer);
             QCOMPARE(split["fixedDivider"].toBool(), writer);
             QCOMPARE(tree->toPlainText().contains("Fixed share in this window"), writer);
             QVERIFY(!above["fixedDivider"].toBool());
@@ -16900,6 +16980,9 @@ private slots:
         QTRY_VERIFY(child->testAttribute(Qt::WA_InputMethodEnabled));
         QCOMPARE(desk->focusWidget(), child);
         QTRY_VERIFY(child->hasFocus());
+        // An acknowledged split briefly has a launch reminder. Its row
+        // changes the available height, independently of the divider edit.
+        QTRY_VERIFY(!holdClient(qApp, "reminders") && !desk->findChild<QLabel *>("launchReminders")->isVisible());
         auto *row = nested->handle(1);
         row->setFocus();
         auto *separator = QAccessible::queryAccessibleInterface(row);

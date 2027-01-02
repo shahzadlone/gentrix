@@ -2025,6 +2025,12 @@ def reader(binary, journey, source, tab=None, other=None):
                 return next((a for a, n in scan(bus)[0].items() if n.showing and
                              n.name.startswith('View in this window: ' + mode + ', Active pane 1 of 2')), None)
             indicator = wait_for(lambda: status('Tiled'), 'status on original tab')
+            def move_lock():
+                return 'Pane moves locked in this window' in prop(read_node(bus, button).obj, 'Accessible', 'Description')
+            type_keys(screen, ['l'])
+            wait_for(move_lock, 'tab move lock announced')
+            type_keys(screen, ['l'])
+            wait_for(lambda: not move_lock() and read_node(bus, button).focused, 'same tab unlocked')
             type_keys(screen, ['z'])
             wait_for(lambda: status('Zoomed') == indicator and read_node(bus, original).focused, 'zoom status')
             type_keys(screen, ['Escape'])

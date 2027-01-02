@@ -9,6 +9,7 @@
 #include <QPushButton>
 #include <QStyleOptionButton>
 #include <QStylePainter>
+#include <functional>
 #include <utility>
 
 // The strip, chooser and pane grip activate on a matching physical release.
@@ -164,6 +165,9 @@ public:
     const QString id;
     QAction *pin = new QAction(this);
     QAction *previewPanes = nullptr;
+    std::function<bool()> canEditInPlace;
+    QAction *moveLock = nullptr;
+    bool movesLocked() const { return moveLock && moveLock->isChecked(); }
     bool pinned = false;
 
     void describe(const QString &tip, const QString &description)
@@ -308,6 +312,13 @@ protected:
             QPainter painter(this);
             painter.setPen(QPen(palette().linkVisited().color(), 3, Qt::DashLine, Qt::FlatCap));
             painter.drawLine(14, height() - 4, width() - 14, height() - 4);
+        }
+        if (movesLocked()) {
+            QPainter painter(this);
+            painter.setPen(QPen(palette().buttonText().color(), 1));
+            const int x = width() - 20;
+            painter.drawRoundedRect(x - 2, 3, 4, 6, 2, 2);
+            painter.fillRect(x - 4, 6, 9, 5, palette().buttonText());
         }
         if (pinned) {
             // A mark in the button padding cannot be forged by an OSC title.

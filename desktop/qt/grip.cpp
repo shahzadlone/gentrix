@@ -30,7 +30,7 @@ GripDrop GripHost::hit(QPoint global, const QString &source) const
         auto *top = page->window();
         auto *over = dynamic_cast<TabButton *>(top->childAt(top->mapFromGlobal(global)));
         if (over && over->id != page->objectName())
-            return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->id};
+            return {{}, {}, QRect(over->mapTo(top, QPoint()), over->size()), over->id, over->movesLocked()};
         return {};
     }
     auto *leaf = page->childAt(point);
@@ -66,10 +66,19 @@ public:
     {
         setObjectName("paneGrip");
         setAccessibleName("Arrange pane " + pane);
-        setToolTip("Drag to a pane to swap or place · Drop on another tab to review a move · Esc cancels");
         setFocusPolicy(Qt::StrongFocus);
         setFixedSize(26, 34);
-        setCursor(Qt::OpenHandCursor);
+        lock(false);
+    }
+
+    void lock(bool enabled)
+    {
+        locked = enabled;
+        setCursor(locked ? Qt::ForbiddenCursor : Qt::OpenHandCursor);
+        setToolTip(locked ? "Pane moves locked in this window · F6 then L to unlock" :
+                            "Drag to a pane to swap or place · Drop on another tab to review a move · Esc cancels");
+        setAccessibleDescription(locked ? toolTip() : QString());
+        update();
     }
 
     void place(const GripHost *next)
@@ -90,7 +99,7 @@ private:
             return;
         pressed.clear();
         setDown(false);
-        setCursor(Qt::OpenHandCursor);
+        setCursor(locked ? Qt::ForbiddenCursor : Qt::OpenHandCursor);
         delete std::exchange(source, nullptr);
         delete std::exchange(marker, nullptr);
         drop = {};
@@ -155,7 +164,8 @@ private:
             marker->hide();
             return;
         }
-        marker->setText(!drop.tab.isEmpty() ? "Review move" : drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
+        marker->setText(drop.locked ? "Locked" : !drop.tab.isEmpty() ? "Review move" :
+                        drop.side.isEmpty() ? "Swap panes" : "Place " + drop.side);
         marker->setGeometry(drop.cell);
         marker->show();
     }
@@ -174,7 +184,7 @@ private:
             click();
         } else {
             host->leaves.value(pane)->setFocus();
-            if (!host || host->revision != revision) return;
+            if (!host || host->revision != revision || target.locked) return;
             if (!target.tab.isEmpty()) host->transfer(pane, target.tab);
             else if (!target.pane.isEmpty()) host->place(pane, target.pane, target.side);
         }
@@ -196,6 +206,13 @@ private:
         p.setPen(hasFocus() ? palette().color(QPalette::BrightText) : Qt::transparent);
         p.setBrush(palette().color(isDown() || underMouse() ? QPalette::Midlight : QPalette::Button));
         p.drawRoundedRect(rect().adjusted(1, 1, -1, -1), 4, 4);
+        if (locked) {
+            p.setPen(QPen(palette().color(QPalette::Active, QPalette::ButtonText), 2));
+            p.drawRoundedRect(9, 9, 8, 10, 4, 4);
+            p.fillRect(6, 15, 15, 10, palette().brush(QPalette::Active, QPalette::ButtonText));
+            p.fillRect(12, 18, 3, 4, palette().button());
+            return;
+        }
         p.setPen(Qt::NoPen);
         p.setBrush(palette().color(isEnabled() ? QPalette::ButtonText : QPalette::Shadow));
         for (int x : {10, 16})
@@ -205,6 +222,7 @@ private:
 
     const GripHost *host = nullptr;
     const QString pane;
+    bool locked = false;
     QString pressed;
     QPoint origin;
     QWidget *source = nullptr;
@@ -222,4 +240,9 @@ QToolButton *makeGrip(const QString &pane)
 void placeGrip(QToolButton *grip, const GripHost *host)
 {
     static_cast<Grip *>(grip)->place(host);
+}
+
+void lockGrip(QToolButton *grip, bool locked)
+{
+    static_cast<Grip *>(grip)->lock(locked);
 }

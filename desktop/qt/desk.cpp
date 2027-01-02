@@ -213,10 +213,13 @@ public:
         tab->setPinned(pins.contains(id));
         visible.insert(id, tab);
         const int index = positionOf(tab);
-        connect(tab->pin, &QAction::triggered, this, [this, tab, id] {
-            if (pressed || middle || (tab->hasFocus() && revealFocused(tab)))
-                return;
+        tab->canEditInPlace = [this, tab] {
+            if (pressed || middle || (tab->hasFocus() && revealFocused(tab))) return false;
             priorClick.clear();
+            return true;
+        };
+        connect(tab->pin, &QAction::triggered, this, [this, tab, id] {
+            if (!tab->canEditInPlace()) return;
             if (tab->pinned)
                 pins.removeOne(id);
             else

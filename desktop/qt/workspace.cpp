@@ -457,9 +457,25 @@ public:
             connect(action, &QAction::triggered, this, run);
             return action;
         };
-        if (!readOnly)
+        if (!readOnly) {
             transferPane = visibility("transferPane", "Move pane to tab…", Qt::Key_T,
                                       [this] { transfer(current, {}); });
+            auto *lock = visibility("lockPaneMoves", "Lock pane moves in this window", Qt::Key_L, [this, tab](bool checked) {
+                if (tab != button || fence.composing || rebuilding || QApplication::activeModalWidget() || !tab->canEditInPlace()) {
+                    tab->moveLock->setChecked(movesLocked);
+                    return;
+                }
+                movesLocked = checked;
+                for (auto *link : std::as_const(links))
+                    if (link->grip) lockGrip(link->grip, checked);
+                updateTitle();
+                button->update();
+                visibilityChanged();
+            });
+            tab->moveLock = lock;
+            lock->setCheckable(true);
+            lock->setChecked(movesLocked);
+        }
         floatPane = visibility("toggleFloat", "Float active pane", Qt::Key_F,
                                [this] { toggleFloat(leaves.value(current)); });
         moveFloat = visibility("moveFloat", "Move or resize floating pane", Qt::SHIFT | Qt::Key_F, [this] {
@@ -698,6 +714,7 @@ public:
     QJsonObject tabProjection() const
     {
         QJsonObject view{{"zoomed", explicitZoom}, {"compact", compact}, {"selectedPane", current}};
+        if (movesLocked) view["paneMovesLocked"] = true;
         if (!undoCut.receipt.isEmpty()) view["lastDividerEdit"] = undoCut.receipt;
         return view;
     }
@@ -707,7 +724,8 @@ public:
     // source may send a pane only if the tab will still have another one.
     bool canSendTo(const Page *receiver) const
     {
-        return this != receiver && projectId == receiver->projectId && button && (leaves.size() > 1 || !button->pinned);
+        return this != receiver && !movesLocked && !receiver->movesLocked && projectId == receiver->projectId &&
+               button && (leaves.size() > 1 || !button->pinned);
     }
     void interrupt(const Ticket &ticket, const QJsonObject &program)
     {
@@ -717,8 +735,8 @@ public:
     void enableArrangement(bool enabled, bool otherTabs)
     {
         const bool allowed = enabled && !collapsed();
-        rearrange->setEnabled(allowed && !dividers.isEmpty());
-        const bool movable = allowed && (!dividers.isEmpty() || (otherTabs && !button->pinned));
+        rearrange->setEnabled(allowed && !movesLocked && !dividers.isEmpty());
+        const bool movable = allowed && !movesLocked && (!dividers.isEmpty() || (otherTabs && !button->pinned));
         if (transferPane)
             transferPane->setEnabled(movable);
         for (auto *link : std::as_const(links)) {
@@ -1498,6 +1516,7 @@ public:
     }
 
     QString id, revision, current, projectId;
+    bool movesLocked = false; // Survives tab button recreation on space changes and recovery.
     std::function<void(const QIcon &)> mapChanged;
     std::function<void()> focused;
     std::function<void()> visibilityChanged;
@@ -1528,10 +1547,12 @@ public:
             PaneCommand{"pane.emphasize", emphasize, "Preview enlarging this tile without hiding its neighbors."},
             PaneCommand{"pane.share", sharePair, "Preview a percentage from the left or top of a visible divider in this window."},
             PaneCommand{"pane.undoSizes", undoSizes, "Restore the sizes before the last divider review in this window."},
-            PaneCommand{"pane.rotate", rearrange, "Preview a change to this tab’s shared layout before applying it."},
+            PaneCommand{"pane.rotate", rearrange, movesLocked ? "Pane moves locked in this window. F6 then L to unlock." :
+                        "Preview a change to this tab’s shared layout before applying it."},
             PaneCommand{"pane.close", leaves.size() > 1 ? links.value(current)->remove : nullptr,
                         "Review irreversibly removing this finished split in every window. Never signals a job."},
-            PaneCommand{"pane.transfer", transferPane, "Review moving the same job to another tab in this space for all windows."}
+            PaneCommand{"pane.transfer", transferPane, movesLocked ? "Pane moves locked in this window. F6 then L to unlock." :
+                        "Review moving the same job to another tab in this space for all windows."}
         };
     }
 
@@ -1880,8 +1901,10 @@ private:
         link->page = this;
         // Controls follow the desk, not the physical split coordinate system.
         link->leaf->setLayoutDirection(layoutDirection());
-        if (link->grip)
+        if (link->grip) {
             placeGrip(link->grip, &gripHost);
+            lockGrip(link->grip, movesLocked);
+        }
         links.insert(pane, link);
         leaves.insert(pane, link->leaf);
         return link->leaf;
@@ -1917,6 +1940,7 @@ private:
             state += " · Floating";
         if (zoomed())
             state += " · Zoomed";
+        if (movesLocked) state += " · Moves locked";
         if (tray && tray->count())
             state += QString(" · %1 minimized").arg(tray->count());
         QStringList offline;
@@ -1947,12 +1971,15 @@ private:
         undoSizes->setEnabled(!undoCut.sizes.isEmpty() && !single());
         auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename · J to preview panes" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
-                         (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
+                         (movesLocked ? QString("\nPane moves locked in this window · L to unlock") :
+                          !readOnly ? QString("\nT moves a pane to another tab · L locks pane moves here") : QString()) +
                          "\nF floats or docks · Shift+F moves a float" +
                          (task.isEmpty() ? QString() : "\ntask:" + task + "\nCtrl+C on tab to copy") +
                          (dividers.isEmpty() ? (floating ? QString("\nZ toggles zoom") : QString()) : zoomed() ? "\nZ on tab to restore" :
+                          movesLocked ? "\nZ zooms · R resizes · B balances · E emphasizes · Ctrl+Z undoes sizes" :
                           "\nZ zooms · R resizes · A arranges · B balances · E emphasizes · Ctrl+Z undoes sizes");
         auto description = QString("%1 terminals · %2 minimized").arg(leaves.size()).arg(tray ? tray->count() : 0);
+        if (movesLocked) description += " · Pane moves locked in this window · L to unlock";
         if (!collapsed())
             description += " · active pane " + current;
         if (!name.isEmpty())
@@ -3770,8 +3797,8 @@ private:
     {
         auto *page = byId.value(id);
         auto *receiver = byId.value(destination);
-        if (!page || !page->transferPane || fence.composing || busy || readOnly || storageBlocked ||
-            !page->members().contains(pane) || (!destination.isEmpty() && !receiver))
+        if (!page || !page->transferPane || page->movesLocked || fence.composing || busy || readOnly || storageBlocked ||
+            !page->members().contains(pane) || (!destination.isEmpty() && (!receiver || !page->canSendTo(receiver))))
             return;
         QPointer<QDialog> stage;
         if (!plan.anchor.isEmpty()) {
@@ -3795,10 +3822,14 @@ private:
                     return byId.value(destination)->preview(plan.side, plan.percent, plan.floating);
                 return Page::diagram(pages->window()->palette(), tab, true, byId.value(tab["id"].toString()),
                                      focus, {}, QSize(188, 100));
-            }, [this, stage, plan](const PaneTransfer &change) {
+            }, [this, stage, plan, id](const PaneTransfer &change) {
                 if (busy || readOnly || storageBlocked || fence.composing || (!plan.anchor.isEmpty() && !stage))
                     return;
                 if (stage && !acceptLayer(stage)) return;
+                const auto *source = byId.value(id);
+                const auto *dest = byId.value(change.after["destination"].toObject()["id"].toString());
+                if (!source || source->movesLocked || (change.request["destination"].toObject().contains("beside") &&
+                    (!dest || !source->canSendTo(dest)))) return;
                 run(change.args, change.request["pane"].toString(), visit, {}, false, {}, {}, {{}, plan}, change);
             }, plan);
         if (stage)
@@ -3816,7 +3847,7 @@ private:
     void commitArrangement(const QStringList &args)
     {
         if (busy || storageBlocked || readOnly || fence.composing || !active() ||
-            active()->id != args[1] || active()->revision != args[2])
+            active()->movesLocked || active()->id != args[1] || active()->revision != args[2])
             return;
         run(args);
     }
@@ -4490,11 +4521,17 @@ private:
         const auto eligible = std::count_if(byId.cbegin(), byId.cend(), [](Page *page) {
             return page->button && !page->button->pinned;
         });
+        QHash<QString, int> destinations;
+        if (canEdit && byId.size() > 1)
+            for (const auto *page : std::as_const(byId))
+                if (!page->movesLocked) ++destinations[page->projectId];
         for (auto *page : std::as_const(byId)) {
             if (page->rearrange)
-                page->enableArrangement(canEdit, byId.size() > 1);
-            if (page->button)
+                page->enableArrangement(canEdit, destinations.value(page->projectId) > 1);
+            if (page->button) {
                 page->button->pin->setEnabled(!releasing.contains(page));
+                if (page->button->moveLock) page->button->moveLock->setEnabled(!busy);
+            }
             if (page->parkReview)
                 page->parkReview->setEnabled(canEdit && !page->button->pinned);
             if (page->selectTabs)

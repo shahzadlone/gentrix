@@ -17,6 +17,7 @@ struct GripDrop {
     QString pane, side;
     QRect cell;
     QString tab;
+    bool locked = false;
     bool operator==(const GripDrop &) const = default;
 };
 DropMarker *makeDropMarker(QWidget *page);
@@ -32,6 +33,7 @@ struct GripHost {
 
 QToolButton *makeGrip(const QString &pane);
 void placeGrip(QToolButton *grip, const GripHost *host);
+void lockGrip(QToolButton *grip, bool locked);
 
 inline bool targetFirst(const QString &side)
 {

@@ -62,6 +62,7 @@ QString mapSummary(const QJsonObject &data, int &current)
             else if (page.isEmpty()) text += " · no current view";
             if (page["zoomed"].toBool()) text += " · zoomed";
             if (page["compact"].toBool()) text += " · compact";
+            if (page["paneMovesLocked"].toBool()) text += " · Pane moves locked in this window";
             text += '\n';
             const auto edit = page["lastDividerEdit"].toObject();
             if (!edit.isEmpty()) {
