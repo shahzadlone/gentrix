@@ -12804,6 +12804,86 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void completedTurns()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo draft");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo draft"));
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        modal()->findChild<QPushButton *>("searchActions")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "commandPalette");
+        auto *query = modal()->findChild<QLineEdit *>("paletteQuery");
+        QTest::keyClicks(query, "Completed turns");
+        QTest::keyClick(query, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "completedTurns");
+        auto *reader = modal();
+        auto *rows = reader->findChild<QTreeWidget *>("completedList");
+        auto *detail = reader->findChild<QPlainTextEdit *>("completedDetail");
+        auto *filter = reader->findChild<QCheckBox *>("completedOnlyUnread");
+        auto *open = reader->findChild<QPushButton *>("completedOpen");
+        auto *unread = reader->findChild<QPushButton *>("completedUnread");
+        auto *refresh = reader->findChild<QPushButton *>("completedRefresh");
+        QVERIFY(rows && detail && filter && open && unread && refresh);
+        QTRY_VERIFY(rows->topLevelItemCount() == 2 && open->isEnabled());
+        const auto first = [&] { return rows->topLevelItem(0); };
+        const auto mark = QDir::homePath() + "/state/gentrix-desktop/turn-reads";
+        const auto spoken = [&] {
+            auto *table = QAccessible::queryAccessibleInterface(rows)->tableInterface();
+            auto *cell = table ? table->cellAt(0, 0) : nullptr;
+            return cell ? cell->text(QAccessible::Name) : QString();
+        };
+        QCOMPARE(rows->currentItem(), first());
+        QVERIFY(spoken().contains("Error") && spoken().contains("Unread") && spoken().contains(panes[2]));
+        QVERIFY(detail->toPlainText().contains(panes[2]) && !detail->toPlainText().contains("private-agent"));
+        QVERIFY(!unread->isEnabled());
+        rows->setFocus();
+        QTest::keyClick(rows, Qt::Key_Down);
+        QVERIFY(detail->toPlainText().contains(panes[3]));
+        QTest::keyClick(rows, Qt::Key_Up);
+        if (!filter->isChecked()) QTest::keyClick(filter, Qt::Key_Space);
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && open->isEnabled());
+        QVERIFY(!QFileInfo::exists(mark));
+        rows->setFocus();
+        QTest::keyPress(rows, Qt::Key_Return);
+        QVERIFY(!QFileInfo::exists(mark));
+        QTest::keyRelease(rows, Qt::Key_Return);
+        QTRY_VERIFY(unread->isEnabled() && detail->toPlainText().contains("Needs: auth"));
+        QVERIFY(detail->toPlainText().contains("Progress: 32%") && !detail->toPlainText().contains(panes[3]));
+        QVERIFY(!detail->toPlainText().contains("private-agent"));
+        QVERIFY(QFileInfo::exists(mark));
+        QVERIFY(!open->isEnabled() && rows->selectedItems().isEmpty());
+        QVERIFY(spoken().contains(panes[3]) && !spoken().contains(panes[2]));
+        QTest::keyClick(unread, Qt::Key_Space);
+        QTRY_VERIFY(!unread->isEnabled() && open->isEnabled() && spoken().contains(panes[2]));
+        QVERIFY(spoken().contains("Unread"));
+        QTest::keyClick(filter, Qt::Key_Space);
+        QTest::keyClick(rows, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && open->isEnabled());
+        QVERIFY(detail->toPlainText().contains(panes[2]));
+        QTest::keyClick(open, Qt::Key_Space);
+        QTRY_VERIFY(unread->isEnabled() && detail->toPlainText().contains("Progress: 32%"));
+        QVERIFY(!spoken().contains("Unread") && spoken().contains(panes[2]));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(reader->grab().save(capture + ".completed.png", "PNG"));
+        QTest::keyClick(reader, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "-intact > proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
+
     void availablePrograms()
     {
         auto desk = makeDesk({}, false);
@@ -45097,6 +45177,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedActivity"});
     if (test.panes.size() == 5 && test.panes.first() == "--activity-clear")
         return QTest::qExec(&test, QStringList{app.applicationName(), "clearActivity"});
+    if (test.panes.size() == 4 && test.panes.first() == "--completed")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "completedTurns"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")

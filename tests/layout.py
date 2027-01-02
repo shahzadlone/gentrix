@@ -1819,6 +1819,43 @@ while True: signal.pause()
         self.assertEqual(json.loads(self.cli('emergency-inspect', keeper, job, key)), receipt)
         self.assertEqual((self.root / 'signals').read_text(), 'x')
 
+    def test_completed_turn_follows_park_and_removal_without_marking_its_neighbor(self):
+        script = r'printf "\033]7501;state=working\007\033]7501;state=done\007"'
+        done = self.cli('open', '--', '/bin/sh', '-c', script)
+        self.cli('wait', done, '3')
+        side = self.cli('split', done, 'right', '1', '--', '/bin/sh', '-c', script + '; printf ready; read draft')
+        self.cli('wait-output', side, '3', '--screen', 'ready')
+        before = self.status(side)
+        tab, = self.tabs()
+        owner = before['target']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        def inspect(state, unread):
+            result = json.loads(self.cli('completed', *guard))
+            self.assertEqual((result['scanned'], result['unread']), (2, unread))
+            rows = {r['target']['pane']: r for r in result['runs']}
+            self.assertEqual(set(rows), {done, side})
+            self.assertEqual(rows[done]['state'], state)
+            self.assertFalse(rows[side]['items'][0]['read'])
+            return rows[done]
+        def pin(run):
+            item, = run['items']
+            return json.dumps(dict(task=run['task'], target=run['target'], **{
+                key:item[key] for key in ('turn', 'sequence', 'change', 'revision')})).encode()
+        open_pin = pin(inspect('open', 2))
+        hold = json.loads(self.cli('park', tab['id'], '2', 'unlimited'))['changed']['hold']
+        self.assertEqual(pin(inspect('parked', 2)), open_pin)
+        self.cli('completed', 'open', '--stdin', *guard, data=open_pin)
+        read = pin(inspect('parked', 1))
+        self.cli('recover', tab['id'], '3', hold['operation'])
+        active, = self.tabs()
+        review, proc, _ = self.review(active, done, command='close-pane')
+        os.write(review, f'close {done}\n'.encode())
+        self.assertEqual(json.loads(proc.communicate(timeout=5)[0])['changed']['closed'], done)
+        self.assertEqual(pin(inspect('removed', 1)), read)
+        self.cli('completed', 'unread', '--stdin', *guard, data=read)
+        self.assertNotEqual(pin(inspect('removed', 2)), open_pin)
+        self.assertEqual(self.status(side)['grants'], before['grants'])
+
     def test_close_finished_root_keeps_draft_history_and_receipt_after_retirement(self):
         from events import Events
         done = self.cli('open', '--', '/bin/sh', '-c', 'echo final; exit 19')

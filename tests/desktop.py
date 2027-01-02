@@ -3657,6 +3657,37 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '9')
 
+    def test_completed_turns_preview_is_passive_and_open_marks_only_the_exact_parked_result(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Hidden')
+        def completed(state):
+            script = r'''printf "\033]7501;state=working:app=private-agent:progress=32\007"
+printf "\033]7501;state=blocked:kind=auth:msg=cHJpdmF0ZQ==\007"
+printf "\033]7501;state=$1\007\033]7501;state=$1\007ready"
+read draft'''
+            pane = self.cli('open', '--space', space, '--', '/bin/sh', '-c', script, 'sh', state)
+            self.cli('wait-output', pane, '3', '--screen', 'ready')
+            return json.loads(self.cli('address', pane))
+        error = completed('error')
+        self.cli('park', error['tab'], '1', 'unlimited')
+        success = completed('done')
+        tasks = [error, success]
+        before = [self.status(a['target']['pane']) for a in tasks]
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--completed', origin, error['task'], success['task']],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'draft-intact\n')
+        result = json.loads(self.cli('completed'))
+        self.assertEqual(result['unread'], 1)
+        self.assertEqual({r['task']:r['items'][0]['read'] for r in result['runs']},
+                         {error['task']:True, success['task']:False})
+        self.assertEqual([self.status(a['target']['pane']) for a in tasks], before)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+
     def test_available_programs_checks_client_path_without_launching_or_losing_input(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         original = self.status(pane)

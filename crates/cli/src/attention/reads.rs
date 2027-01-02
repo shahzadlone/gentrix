@@ -9,7 +9,7 @@ const KEEP: usize = 500;
 
 #[derive(Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Reads {
+pub(crate) struct Reads {
     // Independent additions commute. Invalidate outstanding absence tokens
     // on removal, including retention, so a lagging read can't resurrect it.
     forgotten: Option<OperationId>,
@@ -23,7 +23,7 @@ struct Selection {
     request: GentsRequest,
 }
 
-fn digest(value: &impl Serialize) -> io::Result<String> {
+pub(crate) fn digest(value: &impl Serialize) -> io::Result<String> {
     let mut hash = Sha256::new();
     hash.update(b"gentrix.v1.local-update\0");
     serde_json::to_writer(&mut hash, value)?;
@@ -47,8 +47,7 @@ fn identity<'a>(scope: &GentsScope, request: &'a GentsRequest) -> io::Result<(&'
 }
 
 impl Reads {
-    fn open() -> io::Result<(private::Record, Self)> {
-        let file = private::READS.open()?;
+    pub(crate) fn load(file: &private::Record) -> io::Result<Self> {
         let reads = file.read::<Self>()?.unwrap_or_default();
         let mut seen = HashSet::new();
         if reads.v1.len() > KEEP
@@ -60,18 +59,18 @@ impl Reads {
                     || !seen.insert(key)
             })
         {
-            return Err(io::Error::other("Damaged request reads; no changes made"));
+            return Err(io::Error::other("Damaged read marks; no changes made"));
         }
-        Ok((file, reads))
+        Ok(reads)
     }
 
-    fn state(&self, key: &str) -> io::Result<(Option<usize>, String)> {
+    pub(crate) fn state(&self, key: &str) -> io::Result<(Option<usize>, String)> {
         let index = self.v1.iter().position(|(k, _)| k == key);
         let version = index.map(|i| self.v1[i].1).or(self.forgotten);
         Ok((index, digest(&(key, index.is_some(), version))?))
     }
 
-    fn change(&mut self, key: String, expected: &str, read: bool) -> io::Result<bool> {
+    pub(crate) fn change(&mut self, key: String, expected: &str, read: bool) -> io::Result<bool> {
         let (index, version) = self.state(&key)?;
         if version != expected || index.is_some() == read {
             return Ok(false);
@@ -97,8 +96,7 @@ pub(crate) fn project() -> io::Result<()> {
     if page.requests.len() > usize::from(GENTS_REQUEST_LIMIT) {
         return Err(invalid());
     }
-    let (file, reads) = Reads::open()?;
-    drop(file);
+    let reads = Reads::load(&private::READS.open()?)?;
     let mut marks = BTreeMap::new();
     let mut ids = HashSet::new();
     let mut unread = 0;
@@ -133,7 +131,8 @@ pub(crate) fn change(client: &mut Client, revision: &str, read: bool) -> io::Res
         }
         _ => return Err(invalid()),
     }
-    let (file, mut reads) = Reads::open()?;
+    let file = private::READS.open()?;
+    let mut reads = Reads::load(&file)?;
     if !reads.change(key, revision, read)? {
         return print_outcome(Outcome::Refused(Refusal::Stale));
     }

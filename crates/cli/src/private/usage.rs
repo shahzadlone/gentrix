@@ -126,6 +126,7 @@ pub(crate) fn show() -> io::Result<()> {
             GUIDE,
             MAP,
             READS,
+            TURN_READS,
             SNOOZES,
             CLONES,
             PROJECT_INITS,

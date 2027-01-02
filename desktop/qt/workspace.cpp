@@ -33,6 +33,7 @@
 #include "rearrange.h"
 #include "fetch.h"
 #include "cold_layout.h"
+#include "completed.h"
 #include "recovery.h"
 #include "resource_overview.h"
 #include "saved_output.h"
@@ -3278,6 +3279,10 @@ private:
             }});
         };
         add(activity, "activity", "Filter local program exits and open output. No input control is requested.");
+        items.append({"completed", "Completed turns", "Inbox · Inspect reported terminal turn results across spaces. Opening a result marks it read on this device.",
+                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+            if (current()) showCompleted(pages->window(), owner);
+        }});
         add(operations, "operations", "Review pending operations and saved reminders without retrying them.");
         items.append({"resources", "Compare task resources", "Sample process counts, CPU time, estimated memory and retention across this keeper’s tasks.",
                       {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {

@@ -587,6 +587,8 @@ time.sleep(15)
         lost, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
         self.assertIn('ownerLoss', lost['activity']['program'])
         self.cli(*timeline, failure='Offline')
+        completed = json.loads(self.cli('completed'))
+        self.assertEqual((completed['eligible'], completed['scanned'], completed['unavailable'], completed['runs']), (2, 1, 1, []))
         missing = json.loads(self.cli('search-blocked', group))
         self.assertEqual((missing['scanned'], missing['unavailable'], missing['results']), (1, 1, []))
         opened = json.loads(self.cli('search-blocked', '--open', '--project', 'unbound'))

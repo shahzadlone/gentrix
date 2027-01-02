@@ -44,6 +44,10 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
     if (id == "pane.alias")
         return {pane + " · This window", {}, "None. A private alias changes neither the shared purpose nor the address.",
                 "Clear the alias to follow the program title. A fixed tab name still takes precedence."};
+    if (id == "completed")
+        return {"This keeper’s layout tasks, including parked and removed panes", {"tab.inspect", "program.timeline", "task.resolve"},
+                "No shared change. Private OSC 7501 results, not proof of success. Preview leaves receipts alone. Open turn checks the exact result and records a read mark on this device only.",
+                "Use Mark unread on the same result. No message, acknowledgment or approval goes to a program."};
     if (id == "activity")
         return {"All local tabs and programs", {"events.subscribe", "program.reports", "program.timeline", "run.processes", "pane.retention", "task.references", "gents.link", "gents.link_check"},
                 "None. Opening reads jobs and personal lists. Clear drained affects this window; Put away changes the device list only after review. What stays checks retained rows and saved references, not contents. Program reports are private terminal claims. Turn timeline reads root state changes, not verified outcomes. Check foreground reads process names, not proof of authorship. Linked history reads one saved Gents reference. Only Check request asks Gents for its state.", close};

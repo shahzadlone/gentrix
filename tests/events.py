@@ -8,8 +8,9 @@ import socket
 import subprocess as sp
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 
-from runtime import BIN, LocalDesk, OP, stop
+from runtime import BIN, LocalDesk, OP, stop, until
 
 
 class Events(LocalDesk):
@@ -2067,6 +2068,180 @@ os.read(0, 1)
         self.node = self.service('gentrix-node')
         self.assertEqual([s['sequence'] for s in timeline()['steps']], [s['sequence'] for s in report['steps']])
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
+
+    def _turn_reporter(self, *batches):
+        pane = self.cli('open', '--purpose', 'Same private task', '--', '/usr/bin/python3', '-c', r'''
+import os, sys, tty
+tty.setraw(0)
+for i, batch in enumerate(sys.argv[1:]):
+    for state in batch.split():
+        os.write(1, b'\x1b]7501;state=' + state.encode() + b'\x07')
+    os.write(1, f'batch-{i}'.encode())
+    assert os.read(0, 1) == b'+'
+''', *batches)
+        self.cli('wait-output', pane, '3', '--screen', 'batch-0')
+        return pane
+
+    def _completed(self, *args):
+        return json.loads(self.cli('completed', *args))
+
+    def _turn_pin(self, run, index=0):
+        item = run['items'][index]
+        return dict(task=run['task'], target=run['target'], sequence=item['sequence'], turn=item['turn'],
+                    change=item['change'], revision=item['revision'])
+
+    def _turn_edit(self, pin, action='open', failure=None):
+        owner = pin['target']['instance']
+        result = self.cli('completed', action, '--stdin', '--instance', owner['boot'], owner['keeper'],
+                          data=json.dumps(pin).encode(), failure=failure)
+        if failure:
+            self.assertEqual(json.loads(result), {'refused': 'storage_blocked' if failure == 'StorageBlocked' else failure.lower()})
+            return
+        reply = json.loads(result)
+        self.assertEqual({k:reply[k] for k in pin if k != 'revision'}, {k:v for k,v in pin.items() if k != 'revision'})
+        self.assertEqual(reply['instance'], owner)
+        self.assertIs(reply['read'], action == 'open')
+        self.assertRegex(reply['revision'], '^[0-9a-f]{64}$')
+        return reply
+
+    def test_completed_turns_only_open_observed_root_results_without_superseding_older_ones(self):
+        pane = self._turn_reporter(
+            'idle done error working:id=helper done:id=helper working:app=one done:app=two blocked clear done working idle',
+            'working:progress=7 blocked:kind=auth done:msg=U2VjcmV0 done error idle',
+            'blocked error working')
+        address = json.loads(self.cli('address', pane))
+        owner = address['target']['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        self.assertEqual(self._completed(*guard), dict(instance=owner, revision=json.loads(self.cli('tabs'))['layout']['revision'],
+                         eligible=1, scanned=1, unavailable=0, evicted=0, limited=False, unread=0, runs=[]))
+        self.cli('send', pane, data=b'+')
+        self.cli('wait-output', pane, '3', '--screen', 'batch-1')
+        page = self._completed()
+        run, = page['runs']
+        self.assertEqual({k:run[k] for k in ('task', 'target', 'space', 'tab')},
+                         {k:address[k] for k in ('task', 'target', 'space', 'tab')})
+        item, = run['items']
+        self.assertEqual((run['state'], run['evicted'], item['change'], item['read'], page['unread']),
+                         ('open', False, 'done', False, 1))
+        self.assertGreaterEqual(item['ageMs'], 0)
+        first = self._turn_pin(run)
+        self.assertRegex(first['revision'], '^[0-9a-f]{64}$')
+        self.cli('send', pane, data=b'+')
+        self.cli('wait-output', pane, '3', '--screen', 'batch-2')
+        before = self.status(pane), self.events('--personal')
+        timeline = json.loads(self.cli('reports', pane, '--timeline'))['steps']
+        page = self._completed(*guard)
+        run, = page['runs']
+        self.assertEqual([(i['change'], i['read']) for i in run['items']], [('error', False), ('done', False)])
+        self.assertEqual(page['unread'], 2)
+        self.assertEqual(self._turn_pin(run, 1), first)
+        self.assertFalse((self.root / 'state/gentrix-desktop/turn-reads').exists())
+        for pin, changes in [(first, ['done', 'blocked', 'working', 'idle', 'working']),
+                             (self._turn_pin(run), ['error', 'blocked'])]:
+            opened = self._turn_edit(pin)
+            self.assertFalse(opened['evicted'])
+            self.assertNotIn('Secret', json.dumps([page, opened]))
+            self.assertEqual([s['change'] for s in opened['steps']], changes)
+            def evidence(steps):
+                return [{k:v for k,v in s.items() if k != 'ageMs'} for s in steps]
+            self.assertEqual(evidence(opened['steps']), evidence(s for s in timeline if s['turn'] == pin['turn']))
+        self.assertEqual(self._completed()['unread'], 0)
+        self.assertEqual((self.status(pane), self.events('--personal')), before)
+
+    def test_completed_turn_marks_pin_identical_runs_and_reject_stale_windows_after_undo(self):
+        panes = [self._turn_reporter('idle working done') for _ in range(2)]
+        runs = self._completed()['runs']
+        self.assertEqual([r['target']['pane'] for r in runs], panes)
+        x, y = map(self._turn_pin, runs)
+        self.assertEqual((x['sequence'], x['turn']), (y['sequence'], y['turn']))
+        self.assertNotEqual(x['revision'], y['revision'])
+        for change in (dict(task=y['task']), dict(target=y['target']), dict(revision=y['revision']),
+                       dict(sequence='4'), dict(turn='1'), dict(change='error')):
+            self._turn_edit(dict(x, **change), failure='Stale')
+        self._turn_edit(x, 'unread', 'Stale')
+        self._turn_edit(dict(x, read=True), failure='Invalid')
+        data = json.dumps(x).encode()
+        self.cli('completed', 'open', '--stdin', data=data, failure='Gentrix')
+        self.assertEqual(self._completed()['unread'], 2)
+        read = dict(x, revision=self._turn_edit(x)['revision'])
+        self.assertEqual(self._turn_edit(read)['revision'], read['revision'])
+        self._turn_edit(y)  # The other run's original selection remains valid.
+        self.assertEqual(self._completed()['unread'], 0)
+        undo = self._turn_edit(read, 'unread')
+        self.assertNotEqual(undo['revision'], x['revision'])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self._turn_edit(x, failure='Stale')
+        self._turn_edit(read, failure='Stale')
+        page = self._completed()
+        self.assertEqual(page['unread'], 1)
+        self.assertEqual([r['items'][0]['read'] for r in page['runs']], [False, True])
+        self.assertEqual(self._turn_pin(page['runs'][0]), dict(x, revision=undo['revision']))
+        self.assertEqual([self.status(p)['grants']['writer']['generation'] for p in panes], ['0', '0'])
+
+    def test_completed_turn_racing_readers_share_only_private_marks_and_damage_preserves_preview(self):
+        pane = self._turn_reporter('working:app=private-app error:msg=U2VjcmV0')
+        run, = self._completed()['runs']
+        pin = self._turn_pin(run)
+        target = pin['target']
+        owner = target['instance']
+        args = [BIN / 'gentrix', 'completed', 'open', '--stdin', '--instance', owner['boot'], owner['keeper']]
+        before = self.status(pane), self.events('--personal'), self.cli('journal')
+        with ThreadPoolExecutor(2) as workers:
+            replies = list(workers.map(lambda _: sp.run(args, input=json.dumps(pin).encode(), env=self.env,
+                           cwd=self.root, capture_output=True, timeout=10), range(2)))
+        winner, = [json.loads(p.stdout) for p in replies if not p.returncode]
+        loser, = [p for p in replies if p.returncode]
+        self.assertIn(json.loads(loser.stdout), [{'refused':'stale'}, {'refused':'busy'}])
+        self.assertRegex(loser.stderr, b'Stale|Busy')
+        read = dict(pin, revision=winner['revision'])
+        record = self.root / 'state/gentrix-desktop/turn-reads'
+        requests = record.with_name('request-reads')
+        self.assertFalse(requests.exists())
+        self.assertEqual(record.stat().st_mode & 0o777, 0o600)
+        content = record.read_bytes()
+        for private in (pin['task'], pane, target['run'], owner['keeper'], run['tab'], run['space'],
+                        'Same private task', 'private-app', 'Secret', 'U2VjcmV0'):
+            self.assertNotIn(private.encode(), content)
+        requests.write_bytes(b'damaged unrelated requests')
+        self.assertEqual(self._completed()['unread'], 0)
+        self.assertEqual(self._turn_pin(self._completed()['runs'][0]), read)
+        record.write_bytes(content[:-1])
+        page = self._completed()
+        item, = page['runs'][0]['items']
+        self.assertEqual((page['unread'], item['read'], item['revision']), (None, None, None))
+        self.assertEqual(self._turn_pin(page['runs'][0]), dict(pin, revision=None))
+        self._turn_edit(read, 'unread', 'StorageBlocked')
+        self._turn_edit(pin, failure='StorageBlocked')
+        self.assertEqual(record.read_bytes(), content[:-1])
+        self.assertEqual(requests.read_bytes(), b'damaged unrelated requests')
+        self.assertEqual((self.status(pane), self.events('--personal'), self.cli('journal')), before)
+
+    def test_completed_turn_eviction_and_terminal_reset_invalidate_exact_evidence(self):
+        pane = self._turn_reporter('working done', 'working idle ' * 33 + 'clear working done', 'working done')
+        first = self._turn_pin(self._completed()['runs'][0])
+        self.cli('send', pane, data=b'+')
+        self.cli('wait-output', pane, '3', '--screen', 'batch-1')
+        page = self._completed()
+        run, = page['runs']
+        self.assertEqual((page['evicted'], run['evicted'], page['unread']), (1, True, 1))
+        self._turn_edit(first, failure='Stale')
+        second = self._turn_pin(run)
+        opened = self._turn_edit(second)
+        self.assertTrue(opened['evicted'])
+        self.assertEqual([s['change'] for s in opened['steps']], ['done', 'working'])
+        fd, client = self.terminal('terminal', pane, 'reset')
+        until(fd, b'[Cancel]: ')
+        os.write(fd, f'reset {pane}\n'.encode())
+        self.assertEqual(client.wait(timeout=5), 0)
+        empty = self._completed()
+        self.assertEqual((empty['runs'], empty['evicted'], empty['unread']), ([], 1, 0))
+        self.cli('send', pane, data=b'+')
+        self.cli('wait-output', pane, '3', '--screen', 'batch-2')
+        self._turn_edit(dict(second, revision=opened['revision']), 'unread', 'Stale')
+        latest = self._completed()
+        self.assertEqual(latest['unread'], 1)
+        self.assertGreater(int(self._turn_pin(latest['runs'][0])['sequence']), int(second['sequence']))
 
     def test_open_block_scan_limits_reads_before_counting_coverage(self):
         group = self.cli('space-new', 'Private workspace')

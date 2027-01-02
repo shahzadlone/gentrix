@@ -33,6 +33,10 @@ pub(super) const READS: Kind = Kind {
     name: "request-reads",
     limit: 64 << 10,
 };
+pub(super) const TURN_READS: Kind = Kind {
+    name: "turn-reads",
+    limit: 64 << 10,
+};
 pub(super) const CLONES: Kind = Kind {
     name: "project-clones",
     limit: 48 << 10,
