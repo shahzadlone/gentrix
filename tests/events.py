@@ -321,7 +321,7 @@ if select.select([gate], [], [], 20)[0]:
             kind, = props['scope']['required']
             if 'preview' in props:
                 continue  # revision-bound reviews are exercised with split tabs below
-            if 'wait' not in props or props['wait']['properties']['until']['const'] in ('exit', 'drain'):
+            if kind == 'operation' or 'wait' not in props or props['wait']['properties']['until']['const'] in ('exit', 'drain'):
                 advertised.setdefault(kind, set()).update(props['capability']['enum'])
         self.assertEqual(set(advertised), {'host', 'space', 'task', 'tab', 'operation', 'reference'})
         self.assertEqual(advertised['reference'], {'layout.folder', 'gents.link'})
@@ -575,6 +575,8 @@ if select.select([gate], [], [], 20)[0]:
         query = report['examples']['operation.receipt']['request']
         exit_read = report['examples']['program.exit']['request']
         drain_read = report['examples']['program.wait']['request']
+        close_read = report['examples']['events.subscribe']['request']
+        self.assertEqual(close_read, dict(query, capability='events.subscribe', wait=dict(until='pane', seconds=0)))
         self.assertEqual(query, dict(version=1, capability='operation.receipt', scope=dict(operation=dict(instance=owner, id=OP))))
         def read(request, failure=None):
             return json.loads(self.cli('observe', data=json.dumps(request).encode(), failure=failure))
@@ -582,7 +584,8 @@ if select.select([gate], [], [], 20)[0]:
         self.assertEqual(read(query, 'Missing'), {'refused': 'missing'})
         self.assertEqual(read(exit_read, 'Missing'), {'refused': 'missing'})
         self.assertEqual(read(drain_read, 'Missing'), {'refused': 'missing'})
-        for method, until in [('events.subscribe', 'pane'), ('output.wait', 'bytes'), ('output.bells', 'bells')]:
+        self.assertEqual(read(close_read, 'Missing'), {'refused': 'missing'})
+        for method, until in [('events.subscribe', 'tab'), ('output.wait', 'bytes'), ('output.bells', 'bells')]:
             self.assertEqual(read(dict(query, capability=method, wait=dict(until=until, seconds=0)), 'Invalid'), {'refused':'invalid'})
         self.assertEqual(read(dict(query, capability='run.inspect'), 'Unsupported'), {'refused': 'unsupported'})
         self.assertEqual(read(dict(query, scope=dict(host=owner)), 'Unsupported'), {'refused': 'unsupported'})
@@ -597,7 +600,7 @@ if select.select([gate], [], [], 20)[0]:
         self.cli('open', '--operation', OP, '--', '/nonexistent/gentrix-test', failure='LaunchFailed')
         self.assertEqual(read(query), dict(instance=owner, operation=OP, state='published', outcome={'refused': 'launch_failed'}))
         self.assertEqual(self.connect(['operation.receipt'])(receipt=dict(operation=OP)), {'recorded_refusal': 'launch_failed'})
-        for request in (exit_read, drain_read):
+        for request in (exit_read, drain_read, close_read):
             self.assertEqual(read(request, 'LaunchFailed'), {'recorded_refusal': 'launch_failed'})
         self.cli('inspect', OP, failure='LaunchFailed')
         self.assertEqual(json.loads(self.cli('list')), [])
@@ -614,6 +617,12 @@ if select.select([gate], [], [], 20)[0]:
         self.cli('wait', ref, '0', *pin, failure='Gentrix')
         self.cli('wait', '--observe', ref, '0', *pin[:-1], 'e'*32, failure='Stale')
         self.cli('wait', '--observe', ref, '0', '--target', json.dumps(self.status(other)['target']), *pin, failure='Stale')
+        close = ['wait-close', '--observe', '--pane', ref, '0']
+        self.cli(*close, failure='Gentrix')
+        self.cli('wait-close', '--pane', ref, '0', *pin, failure='Gentrix')
+        self.cli('wait-close', '--observe', '--pane', 'operation:' + '0'*32, '0', *pin, failure='invalid OperationId')
+        for guard in [pin[:-1] + ['e'*32], ['--target', json.dumps(dict(target, occupant='4')), *pin]]:
+            self.assertEqual(json.loads(self.cli(*close, *guard, failure='Stale')), {'refused':'stale'})
         before = self.status(pane)
         stop(self.node)
         self.node = self.service('gentrix-node')
@@ -626,6 +635,11 @@ if select.select([gate], [], [], 20)[0]:
             status = json.loads(self.cli(*args))
             self.assertEqual(status, dict(until=until, observed=False, target=target, exit=None, eof=False))
             self.assertEqual(json.loads(self.cli('observe', data=json.dumps(example['request']).encode())), status)
+        preview = examples['events.subscribe']
+        self.assertEqual(shlex.split(preview['command']), ['gentrix', *close, *pin])
+        pending = dict(until='pane', observed=False, target=target, instance=owner,
+                       operation=None, closure=None, tab=json.loads(self.cli('address', pane))['tab'])
+        self.assertEqual(json.loads(self.cli('observe', data=json.dumps(preview['request']).encode())), pending)
         self.assertEqual(self.status(pane), before)
         self.assertEqual(self.cli('journal'), current)
         waiter = sp.Popen([BIN / 'gentrix', 'wait', '--status', ref, '10', '--exit', *pin],
@@ -641,6 +655,9 @@ if select.select([gate], [], [], 20)[0]:
         held = json.loads(self.cli('park', json.loads(self.cli('address', pane))['tab'], '1', 'unlimited'))['changed']
         op = held['hold']['operation']
         self.assertEqual(json.loads(self.cli('wait', '--observe', 'operation:' + op, '0', *pin, failure='Invalid')), {'refused':'invalid'})
+        self.assertEqual(json.loads(self.cli(*close, *pin)), pending)
+        self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', 'operation:' + op, '0', *pin,
+                                            failure='Invalid')), {'refused':'invalid'})
         self.assertEqual(json.loads(self.cli('wait', '--observe', ref, '0', *pin)), original)
         self.assertEqual(json.loads(self.cli('parked'))['layout']['tabs'][0]['hold']['operation'], op)
 
@@ -1476,7 +1493,7 @@ assert os.read(0, 1) == b'q'
         self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
 
     def test_closing_a_bounded_wait_pipe_cancels_only_its_reader(self):
-        pane = self.cli('open', '--', '/bin/cat')
+        pane = self.cli('open', '--operation', OP, '--', '/bin/cat')
         tab = json.loads(self.cli('address', pane))['tab']
         cursor = self.events('--tab', tab)['resume']
         output = json.loads(self.cli('output-cursor', pane))['resume']
@@ -1491,6 +1508,8 @@ assert os.read(0, 1) == b'q'
         waits = [subscribe(*args) for args in (
             ('events', '--after', cursor, '--wait', '5000'),
             ('wait-close', '--observe', '--pane', pane, '30'),
+            ('wait-close', '--observe', '--pane', 'operation:' + OP, '30', '--instance',
+             before['target']['instance']['boot'], before['target']['instance']['keeper']),
             ('wait-close', tab, '30'),
             ('wait', '--observe', pane, '30', '--exit'),
             ('wait', pane, '30'),

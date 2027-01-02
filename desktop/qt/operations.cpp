@@ -296,11 +296,12 @@ public:
             receiptRead = read;
             // Only offer the exact read advertised for this keeper. Never
             // splice new values into a command returned by discovery.
-            for (const QString &until : {QStringLiteral("exit"), QStringLiteral("drain")}) {
+            for (const QString &until : {QStringLiteral("exit"), QStringLiteral("drain"), QStringLiteral("pane")}) {
                 const auto expected = requestFor(until, 0);
                 const auto example = examples[expected["capability"].toString()].toObject();
                 if (example["request"] == expected && example["command"] == commandFor(until, 0))
-                    choice->addItem(until == "exit" ? "Leader exits" : "Leader exits and output drains", until);
+                    choice->addItem(until == "pane" ? "Pane is removed or its tab ends" :
+                                    until == "exit" ? "Leader exits" : "Leader exits and output drains", until);
             }
             choice->setEnabled(choice->count() > 1);
             connect(choice, &QComboBox::currentIndexChanged, this, [this, form] {
@@ -321,6 +322,7 @@ private:
     QString commandFor(const QString &until, int limit) const
     {
         const auto prefix = until.isEmpty() ? "gentrix receipt " + operation :
+            until == "pane" ? "gentrix wait-close --observe --pane operation:" + operation + " " + QString::number(limit) :
             "gentrix wait --observe operation:" + operation + " " + QString::number(limit) + (until == "exit" ? " --exit" : "");
         return prefix + " " + guard.join(' ');
     }
@@ -329,7 +331,7 @@ private:
     {
         auto read = receiptRead;
         if (!until.isEmpty()) {
-            read["capability"] = until == "exit" ? "program.exit" : "program.wait";
+            read["capability"] = until == "pane" ? "events.subscribe" : until == "exit" ? "program.exit" : "program.wait";
             read["wait"] = QJsonObject{{"until", until}, {"seconds", limit}};
         }
         return read;
@@ -340,6 +342,7 @@ private:
         activation.cancel();
         const auto until = choice->currentData().toString();
         const QString effect = until.isEmpty() ? "The journal entry can include private paths and history references." :
+            until == "pane" ? "Follows a published launch across moves. Exit does not close the pane.\nCheck observed. The returned operation identifies removal or End." :
             until == "exit" ? "Requires a published launch. Output can remain open after exit.\nCheck observed, not the CLI exit code." :
             "Requires a published launch. Descendants can keep output open after exit.\nCheck observed, not the CLI exit code.";
         boundary->setText(effect);

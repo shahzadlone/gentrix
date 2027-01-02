@@ -250,6 +250,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix task-state REVISION|none --instance BOOT KEEPER  (JSON task, target, state on stdin; local marks only)\n\
   gentrix wait-close [--observe] TAB SECONDS [--instance BOOT KEEPER]\n\
   gentrix wait-close [--observe] --pane PANE|task:ID SECONDS [--target JSON] [--instance BOOT KEEPER]\n\
+  gentrix wait-close --observe --pane operation:ID SECONDS [--target JSON] --instance BOOT KEEPER\n\
   gentrix output-cursor PANE [--bells] [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS (--after CURSOR|--after-bell CURSOR) [--target JSON] [--instance BOOT KEEPER]\n\
   gentrix wait-output [--observe] PANE SECONDS (--screen TEXT | --recent ROWS TEXT) [--physical] [--line] [--target JSON] [--instance BOOT KEEPER]\n\
@@ -580,16 +581,21 @@ fn pinned(target: Target, args: &[String]) -> io::Result<&[String]> {
     check_pin(target, args, false)
 }
 
+fn require_target(target: Target, expected: Target, report: bool) -> io::Result<()> {
+    if target != expected {
+        if report {
+            report_refusal(Refusal::Stale);
+        }
+        return Err(io::Error::other("Stale terminal target"));
+    }
+    Ok(())
+}
+
 fn check_pin(target: Target, args: &[String], report: bool) -> io::Result<&[String]> {
     if let [rest @ .., flag, json] = args
         && flag == "--target"
     {
-        if serde_json::from_str::<Target>(json)? != target {
-            if report {
-                report_refusal(Refusal::Stale);
-            }
-            return Err(io::Error::other("Stale terminal target"));
-        }
+        require_target(target, serde_json::from_str(json)?, report)?;
         return Ok(rest);
     }
     Ok(args)
@@ -626,6 +632,15 @@ fn bounded_request<T: serde::de::DeserializeOwned>(limit: usize) -> Result<T, Re
 
 fn report_refusal(reason: Refusal) {
     println!("{}", serde_json::json!({"refused":reason}));
+}
+
+fn report_wait_error(error: &io::Error) {
+    if let Some(reason) = error
+        .get_ref()
+        .and_then(|e| e.downcast_ref::<gentrix_client::Refused>())
+    {
+        report_refusal(reason.0);
+    }
 }
 
 fn bounded_wait(client: &mut Client, action: Action) -> io::Result<Outcome> {
@@ -1059,7 +1074,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("task-state", [revision]) if expected.is_some() => {
             events::disposition::change(&mut client, revision)?
         }
-        ("wait-close", args) => events::wait_close(&mut client, args, observe_wait)?,
+        ("wait-close", args) => {
+            events::wait_close(&mut client, args, observe_wait, expected.is_some())?
+        }
         ("tabs", []) => tabs::list(&mut client, tabs::Listing::Tabs, presentation)?,
         ("parked", []) => tabs::list(
             &mut client,
@@ -1465,12 +1482,8 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
                     .map(|location| location.target)
             };
             let report = |error: &io::Error| {
-                if observe_wait
-                    && let Some(reason) = error
-                        .get_ref()
-                        .and_then(|e| e.downcast_ref::<gentrix_client::Refused>())
-                {
-                    report_refusal(reason.0);
+                if observe_wait {
+                    report_wait_error(error);
                 }
             };
             let target = lookup.inspect_err(report)?;

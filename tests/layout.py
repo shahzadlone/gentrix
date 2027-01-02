@@ -1933,7 +1933,8 @@ while True: signal.pause()
 
     def test_close_wait_follows_moves_and_rejects_stale_and_parked_reviews(self):
         live = self.cli('open', '--', '/bin/cat')
-        done = self.cli('split', live, 'below', '1', '--', '/bin/true')
+        opening = '2' * 32
+        done = self.cli('split', live, 'below', '1', '--operation', opening, '--', '/bin/true')
         target = self.cli('open', '--', '/bin/cat')
         self.cli('wait', done, '3')
         tab, dest = self.tabs()
@@ -1945,6 +1946,11 @@ while True: signal.pause()
         wait = sp.Popen([BIN / 'gentrix', 'wait-close', '--observe', '--pane', key, '6', '--target', json.dumps(address['target'])],
                         env=self.env, cwd=self.root, stdout=sp.PIPE)
         self.addCleanup(stop, wait)
+        owner = address['target']['instance']
+        launch = ['wait-close', '--observe', '--pane', 'operation:' + opening]
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        following = sp.Popen([BIN / 'gentrix', *launch, '6', *guard], env=self.env, cwd=self.root, stdout=sp.PIPE)
+        self.addCleanup(stop, following)
         session, proc, _ = self.review(tab, done, command='close-pane')
         request = json.loads(self.cli('move-pane-review', tab['id'], '2', done, 'beside', dest['id'], '1', target, 'left'))['request']
         self.cli(*transfer_args(request))
@@ -1956,15 +1962,17 @@ while True: signal.pause()
         self.assertNotEqual(denied.wait(timeout=4), 0)
         self.cli('recover', dest['id'], '3', held['hold']['operation'])
         self.assertIsNone(wait.poll())
+        self.assertIsNone(following.poll())
         session, proc, _ = self.review(self.tabs()[1], done, command='close-pane', options=['--operation', OP])
         os.write(session, f'close {done}\n'.encode())
         self.assertEqual(proc.wait(timeout=4), 0)
-        owner = address['target']['instance']
         query = dict(version=1, capability='operation.receipt', scope=dict(operation=dict(instance=owner, id=OP)))
         observed = dict(until='pane', observed=True, target=address['target'], tab=dest['id'],
                         instance=owner, operation=OP, closure='removed', receipt=query)
         self.assertEqual(json.loads(wait.communicate(timeout=5)[0]), observed)
+        self.assertEqual(json.loads(following.communicate(timeout=5)[0]), observed)
         pin = ['--target', json.dumps(address['target'])]
+        self.assertEqual(json.loads(self.cli(*launch, '0', *pin, *guard)), observed)
         self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', key, '0', *pin)), observed)
         self.assertEqual(json.loads(self.cli('wait-close', '--pane', key, '0', *pin)),
                          dict(tab=dest['id'], pane=done, closed=OP))
@@ -2128,7 +2136,7 @@ while True: signal.pause()
         self.assertEqual(self.tabs(), [dict(tab, revision='2')])
 
     def test_end_is_reviewed_and_signal_is_not_exit(self):
-        left = self.cli('open', '--', '/bin/cat')
+        left = self.cli('open', '--operation', OP, '--', '/bin/cat')
         right = self.cli('split', left, 'below', '1', '--', '/bin/sh', '-c', 'echo final; exit 23')
         self.cli('wait', right, '3')
         tab, = self.tabs()
@@ -2173,6 +2181,10 @@ while True: signal.pause()
         for pane in (left, right):
             observed = json.loads(self.cli('wait-close', '--observe', '--pane', pane, '0'))
             self.assertEqual((observed['closure'], observed['operation']), ('ended', json.loads(closed)['end']))
+            if pane == left:
+                owner = tab['root']['instance']
+                self.assertEqual(json.loads(self.cli('wait-close', '--observe', '--pane', 'operation:' + OP, '0',
+                                                     '--instance', owner['boot'], owner['keeper'])), observed)
             self.assertEqual(json.loads(self.cli('wait-close', '--pane', pane, '0')),
                              dict(pane=pane, tab=tab['id'], closed=self.tabs()[0]['end']))
         self.assertEqual(proc.returncode, 0)

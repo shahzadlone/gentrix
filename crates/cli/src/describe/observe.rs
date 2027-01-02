@@ -492,7 +492,9 @@ pub(super) fn example(method: &str, info: &Description, context: &Scope) -> Opti
                 id: *operation,
             };
             if method != RECEIPT.0 {
-                return if wait::can_read_receipt(info) {
+                return if wait::can_read_receipt(info)
+                    && (method != EVENTS.0 || wait::can_track_pane(info))
+                {
                     wait::example(method, scope)
                 } else {
                     None

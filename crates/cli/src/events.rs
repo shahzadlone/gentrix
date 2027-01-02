@@ -286,7 +286,12 @@ enum Closure {
     Ended,
 }
 
-pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Result<()> {
+pub fn wait_close(
+    client: &mut Client,
+    args: &[String],
+    report: bool,
+    pinned: bool,
+) -> io::Result<()> {
     let (filter, selection, secs) = match args {
         [tab, secs] => (
             Some(tab.parse::<TabId>().map_err(io::Error::other)?),
@@ -300,18 +305,35 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
                 }
                 return Err(io::Error::other("Unsupported: pane.close"));
             }
-            (None, Some((selector(id, false)?, options)), secs)
+            (None, Some((id, options)), secs)
         }
         _ => return Err(invalid()),
     };
     let timeout = Duration::from_secs(secs.parse::<u32>().map_err(|_| invalid())?.into());
+    let selection = if let Some((id, options)) = selection {
+        if let Some(value) = id.strip_prefix("operation:") {
+            if !report || !pinned {
+                return Err(invalid());
+            }
+            let opened = program_wait::published(client, value.parse().map_err(io::Error::other)?)
+                .inspect_err(report_wait_error)?;
+            Some((Selector::Pane(opened.pane), Some(opened), options))
+        } else {
+            Some((selector(id, false)?, None, options))
+        }
+    } else {
+        None
+    };
     let start = Instant::now();
     // A pane can move out of its original tab while waiting. Follow the global
     // cursor from the same cut; a retired source is not a closed pane.
     let snapshot = snapshot(client, filter, report)?;
     let mut after = snapshot.cursor;
-    let target = if let Some((selection, options)) = selection {
+    let target = if let Some((selection, opened, options)) = selection {
         let target = close_target(&snapshot, selection, report)?;
+        if let Some(opened) = opened {
+            require_target(target, opened, report)?;
+        }
         if !check_pin(target, options, report)?.is_empty() {
             return Err(invalid());
         }

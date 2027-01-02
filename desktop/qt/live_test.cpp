@@ -39593,15 +39593,18 @@ private slots:
             choice->setCurrentIndex(1);
             QTest::mouseRelease(json, Qt::LeftButton);
             QCOMPARE(QApplication::clipboard()->text(), journal);
-            for (const QString &kind : {QStringLiteral("exit"), QStringLiteral("drain")}) {
+            for (const QString &kind : {QStringLiteral("exit"), QStringLiteral("drain"), QStringLiteral("pane")}) {
                 choice->setCurrentIndex(choice->findData(kind));
+                QCOMPARE(choice->currentData().toString(), kind);
                 const auto stem = "operation-" + kind;
                 QVERIFY(status->text().contains("Journal not read"));
                 QVERIFY(!preview->toPlainText().contains(panes[3]));
-                QVERIFY(!holdClient(qApp, "wait") && !holdClient(qApp, "observe") && !holdClient(qApp, "receipt"));
+                QVERIFY(!holdClient(qApp, "wait") && !holdClient(qApp, "wait-close") &&
+                        !holdClient(qApp, "observe") && !holdClient(qApp, "receipt"));
                 QTest::keyClick(command, Qt::Key_Space);
                 const auto script = QApplication::clipboard()->text();
-                QVERIFY(preview->toPlainText().startsWith(script) && script.startsWith("gentrix wait --observe operation:" + panes[2]));
+                const QString prefix = kind == "pane" ? "gentrix wait-close --observe --pane operation:" : "gentrix wait --observe operation:";
+                QVERIFY(preview->toPlainText().startsWith(script) && script.startsWith(prefix + panes[2]));
                 QFile text(stem + "-command");
                 QVERIFY(text.open(QIODevice::WriteOnly));
                 QCOMPARE(text.write(script.toUtf8()), script.toUtf8().size());
@@ -39613,6 +39616,7 @@ private slots:
             limit->setValue(15);
             auto *boundary = review->findChild<QLabel *>("receiptBoundary");
             QTRY_VERIFY(boundary && boundary->height() >= boundary->heightForWidth(boundary->width()));
+            QVERIFY(choice->accessibleDescription().contains("Exit does not close"));
             if (!capture.isEmpty()) QVERIFY(review->grab().save(capture + ".receipt-wait.png", "PNG"));
             choice->setCurrentIndex(0);
             QVERIFY(!limit->isVisible() && preview->toPlainText().startsWith(line));

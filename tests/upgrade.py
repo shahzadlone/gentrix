@@ -130,6 +130,12 @@ class Upgrade(runtime.LocalDesk):
         resumed = json.loads(self.cli('wait', '--observe', 'operation:' + operation, '0', '--exit',
                                       '--instance', original['boot'], original['keeper']))
         self.assertEqual(resumed, dict(until='exit', observed=False, target=initial['target'], exit=None, eof=False))
+        selection = ['operation:' + operation, '--instance', original['boot'], original['keeper']]
+        samples = json.loads(self.cli('describe', '--examples', *selection))['examples']
+        self.assertIn('program.exit', samples)
+        self.assertNotIn('events.subscribe', samples)
+        refused = self.cli('wait-close', '--observe', '--pane', selection[0], '0', *selection[1:], failure='Unsupported')
+        self.assertEqual(json.loads(refused), {'refused': 'unsupported'})
         self.assertIn('storage.footprint', names)
         self.assertIn('storage.capacity', names)
         self.assertFalse(json.loads(self.cli('footprint', '--capacity'))['capacity']['catalog']['readOnly'])

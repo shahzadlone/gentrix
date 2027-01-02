@@ -86,7 +86,7 @@ impl Wait<'_> {
             return Err(Refusal::Invalid);
         }
         let seconds = self.seconds.to_string();
-        let (id, target) = match (self.until, scope) {
+        let selector = match (self.until, scope) {
             (Until::Tab, Pin::Tab { id, .. }) => {
                 return Ok(vec![
                     "wait-close".into(),
@@ -95,25 +95,11 @@ impl Wait<'_> {
                     seconds,
                 ]);
             }
-            (Until::Exit | Until::Drain, Pin::Operation { instance, id }) => {
-                let mut args = vec![
-                    "wait".into(),
-                    "--observe".into(),
-                    format!("operation:{id}"),
-                    seconds,
-                ];
-                if self.until == Until::Exit {
-                    args.push("--exit".into());
-                }
-                args.extend([
-                    "--instance".into(),
-                    instance.boot.to_string(),
-                    instance.keeper.to_string(),
-                ]);
-                return Ok(args);
+            (Until::Exit | Until::Drain | Until::Pane, Pin::Operation { id, .. }) => {
+                format!("operation:{id}")
             }
             (Until::Tab, _) => return Err(Refusal::Invalid),
-            (_, Pin::Task { id, target }) => (id, target),
+            (_, Pin::Task { id, .. }) => format!("task:{id}"),
             _ => return Err(Refusal::Invalid),
         };
         let mut args = match self.until {
@@ -123,7 +109,7 @@ impl Wait<'_> {
             }
             _ => vec!["wait".into(), "--observe".into()],
         };
-        args.extend([format!("task:{id}"), seconds]);
+        args.extend([selector, seconds]);
         if self.until == Until::Exit {
             args.push("--exit".into());
         }
@@ -152,7 +138,17 @@ impl Wait<'_> {
                 args.push("--physical".into());
             }
         }
-        args.extend(["--target".into(), serde_json::to_string(&target).unwrap()]);
+        match scope {
+            Pin::Task { target, .. } => {
+                args.extend(["--target".into(), serde_json::to_string(&target).unwrap()])
+            }
+            Pin::Operation { instance, .. } => args.extend([
+                "--instance".into(),
+                instance.boot.to_string(),
+                instance.keeper.to_string(),
+            ]),
+            _ => unreachable!("only tasks and published launches use pane selectors"),
+        }
         Ok(args)
     }
 }
@@ -161,6 +157,10 @@ pub(super) fn can_read_receipt(info: &Description) -> bool {
     info.methods
         .iter()
         .any(|m| m.capability == RECEIPT.0 && !m.blocked)
+}
+
+pub(super) fn can_track_pane(info: &Description) -> bool {
+    info.methods.iter().any(|m| m.capability == "pane.close")
 }
 
 pub(super) fn example(method: &str, scope: Pin) -> Option<Example> {
@@ -173,9 +173,14 @@ pub(super) fn example(method: &str, scope: Pin) -> Option<Example> {
             Until::Drain,
             "Poll once for exit and drain. Check observed, not the command’s exit code.",
         ),
+        "events.subscribe" if matches!(scope, Pin::Operation { .. }) => (
+            Until::Pane,
+            "Follow a published launch across moves until pane removal or End. Exit is not closure. Check observed; never retry the launch.",
+        ),
         _ => return None,
     };
     let boundary = match scope {
+        Pin::Operation { .. } if until == Until::Pane => boundary,
         Pin::Task { .. } => boundary,
         Pin::Operation { .. } => {
             "Only a published launch identifies a terminal. No reconciliation or retry. Check observed, not the command’s exit code."
@@ -228,7 +233,7 @@ pub(super) fn schemas(
             .methods
             .iter()
             .any(|m| !m.blocked && m.capability == capability)
-            || (until == Until::Pane && !info.methods.iter().any(|m| m.capability == "pane.close"))
+            || (until == Until::Pane && !can_track_pane(info))
         {
             continue;
         }
@@ -258,7 +263,7 @@ pub(super) fn schemas(
             )
         };
         choices.push(variant(scope));
-        if matches!(until, Until::Exit | Until::Drain) && can_read_receipt(info) {
+        if matches!(until, Until::Exit | Until::Drain | Until::Pane) && can_read_receipt(info) {
             choices.push(variant(operation));
         }
     }
