@@ -5,6 +5,7 @@
 #include <QRect>
 #include <QTextBlock>
 #include <QTextCursor>
+#include <utility>
 
 class QJsonValue;
 class QPlainTextEdit;
@@ -15,11 +16,12 @@ struct Paint;
 class CellMap {
 public:
     static void install(QTextBlock row, const GxRow &source);
-    static void install(QTextBlock row, const QJsonValue &spans, bool painted);
+    static CellMap fromJson(const QJsonValue &spans, bool painted);
     static CellMap get(const QTextBlock &row);
     void store(QTextBlock row) const;
     int column(int offset) const;
     int offset(int column, bool trailing = false) const;
+    std::pair<int, int> range(int length, int left, int right) const;
     bool mapped = true;
     bool painted = true;
 

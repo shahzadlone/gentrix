@@ -87,7 +87,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       CHOICE = pane or home or fixed /absolute/directory. Use none for the first revision.\n\
   gentrix recovery-focus [save none|REV task:ID --target JSON [--track-output] [--position JSON] [--dividers JSON] | forget REV]  (device only)\n\
   gentrix recovery-focus position task:ID --target JSON  (offline; exact reading position or null)\n\
-  gentrix archive review|save task:ID --target JSON  (local encrypted screen and recent history)\n\
+  gentrix archive review|save task:ID --target JSON [--cells]  (local encrypted screen and recent history)\n\
   gentrix archive list [task:ID --target JSON] | archive read|discard-review|discard ID  (offline)\n\
   gentrix archive search [task:ID --target JSON]  (offline; literal on stdin, first location per snapshot, no snippets)\n\
   gentrix archive export review|save ID DIRECTORY  (one encrypted copy; save takes review on stdin)\n\

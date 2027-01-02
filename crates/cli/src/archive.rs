@@ -241,14 +241,19 @@ fn execute(args: &[String]) -> Result<serde_json::Value, Refusal> {
         [verb, file] if matches!(verb.as_str(), "check-copy" | "read-copy") => {
             copy::inspect(file, (verb == "read-copy").then(approval).transpose()?)
         }
-        [verb, task, flag, exact]
+        [verb, task, flag, exact, options @ ..]
             if matches!(verb.as_str(), "review" | "save") && flag == "--target" =>
         {
+            let cells = match options {
+                [] => false,
+                [option] if option == "--cells" => true,
+                _ => return Err(Refusal::Invalid),
+            };
             let (task, target) = scope(task, exact)?;
             let approval = (verb == "save").then(approval).transpose()?;
             let mut archive = Archive::load()?;
             let index = archive.free()?;
-            let text = capture::capture(task, target)?;
+            let text = capture::capture(task, target, cells)?;
             let review = archive.review("save", &text)?;
             let Some(approval) = approval else {
                 return Ok(

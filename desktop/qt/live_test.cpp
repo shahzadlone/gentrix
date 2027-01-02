@@ -6724,7 +6724,7 @@ private slots:
         // Legacy rows lack a cell map. An unmapped middle row must not
         // produce a partial rectangle, even with two valid endpoints.
         QPlainTextEdit legacy("abc\ndef\nghi");
-        CellMap::install(legacy.document()->findBlockByNumber(1), QJsonValue::Null, false);
+        CellMap::fromJson(QJsonValue::Null, false).store(legacy.document()->findBlockByNumber(1));
         Rectangle region(&legacy);
         QVERIFY(!region.restore({1, 2}, {0, 0}, 3));
         QVERIFY(!region.active() && legacy.extraSelections().isEmpty());
@@ -38718,7 +38718,7 @@ private slots:
             return;
         }
         const bool observer = mode == "observer" || mode == "card-text";
-        const bool fromTree = observer || mode == "position" || mode == "rectangle" || mode == "run-copy";
+        const bool fromTree = observer || mode == "position" || mode == "rectangle" || mode == "rectangle-grid" || mode == "run-copy";
         auto desk = makeDesk({}, observer);
         desk->resize(1210, 745);
         desk->show();
@@ -39008,6 +39008,67 @@ private slots:
         }
         auto *checkCopy = button(collection, "checkOutputCopy");
         QVERIFY(checkCopy && checkCopy->isVisible() && checkCopy->isEnabled());
+        if (mode == "rectangle-grid") {
+            const QString expected = "界\n界!\ne\u0301x\n\U0001f600Q\n\nRT";
+            auto verify = [&] {
+                auto *snapshot = modal();
+                QVERIFY(snapshot && snapshot->objectName() == "outputSnapshot");
+                auto *screen = snapshot->findChild<QPlainTextEdit *>("snapshotScreen");
+                auto *status = snapshot->findChild<QLabel *>("snapshotStatus");
+                QTRY_VERIFY2(status->text().contains("Saved rectangle"), qPrintable(status->text()));
+                auto *copy = button(snapshot, "copySnapshotRectangle");
+                auto *back = button(snapshot, "snapshotPosition");
+                QVERIFY(screen->isReadOnly() && copy && copy->isEnabled() && back);
+                QVERIFY(screen->toPlainText().contains("a⟨U+00AD⟩RTZ"));
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                QStringList lines;
+                for (const auto &part : screen->extraSelections()) lines << part.cursor.selectedText();
+                QCOMPARE(lines.join('\n'), expected);
+                QTest::keyClick(screen, Qt::Key_C, Qt::ControlModifier);
+                QCOMPARE(QApplication::clipboard()->text(), expected);
+                QApplication::clipboard()->setText("untouched");
+                button(snapshot, "snapshotFind")->click();
+                auto *query = snapshot->findChild<QLineEdit *>("previewQuery");
+                query->setText("private-screen");
+                QCOMPARE(screen->textCursor().selectedText(), "private-screen");
+                QVERIFY(!copy->isEnabled() && screen->extraSelections().isEmpty());
+                QTest::keyClick(query, Qt::Key_Escape);
+                back->click();
+                QVERIFY(copy->isEnabled() && !screen->textCursor().hasSelection());
+                QCOMPARE(screen->extraSelections().size(), 6);
+                QCOMPARE(QApplication::clipboard()->text(), "untouched");
+                QTest::keyClick(copy, Qt::Key_Space);
+                QCOMPARE(QApplication::clipboard()->text(), expected);
+                QApplication::clipboard()->setText("untouched");
+                if (!capture.isEmpty()) QVERIFY(snapshot->grab().save(capture + ".saved-rectangle.png", "PNG"));
+                QTest::keyClick(snapshot, Qt::Key_Escape);
+            };
+            QTRY_VERIFY(read->isEnabled());
+            read->click();
+            verify();
+            QTRY_COMPARE(modal(), collection);
+            checkCopy->click();
+            auto *check = modal();
+            QVERIFY(check && check->objectName() == "verifySnapshotCopy");
+            auto *path = check->findChild<QLineEdit *>("copyFile");
+            auto *show = button(check, "readCopy");
+            for (const auto &folder : QStringList{"later/", ""}) {
+                path->setText(QDir::home().filePath(folder + "gentrix-saved-text.json"));
+                QTest::keyClick(path, Qt::Key_Return);
+                QTRY_VERIFY(show->isEnabled());
+                show->click();
+                if (folder.isEmpty()) verify();
+                else {
+                    auto *other = modal();
+                    auto *screen = other->findChild<QPlainTextEdit *>("snapshotScreen");
+                    QTRY_VERIFY(other->findChild<QLabel *>("snapshotStatus")->text().contains("Different frame"));
+                    QVERIFY(screen->extraSelections().isEmpty() && !button(other, "copySnapshotRectangle"));
+                    QTest::keyClick(other, Qt::Key_Escape);
+                }
+                QTRY_COMPARE(modal(), check);
+            }
+            return;
+        }
         if (mode == "run-copy") {
             QTest::keyClick(checkCopy, Qt::Key_Space);
             auto *check = modal();

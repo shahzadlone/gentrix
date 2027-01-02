@@ -207,7 +207,7 @@ void FindBar::readHistory(const QJsonArray &rows, const QString &coverage)
             Paint paint;
             paint.append(source["paint"], screen->palette(), 0);
             block.setUserState(source["wrapped"].toBool());
-            CellMap::install(block, source["spans"], paint.available);
+            CellMap::fromJson(source["spans"], paint.available).store(block);
             block.layout()->setFormats(paint.ranges);
             block = block.next();
         }

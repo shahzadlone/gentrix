@@ -14,10 +14,10 @@ struct Data final : QTextBlockUserData {
 // after a short row or take only half a wide/combined cluster.
 QTextCursor slice(QTextBlock row, const CellMap &map, QRect area)
 {
-    const int n = row.length() - 1;
+    const auto [begin, end] = map.range(row.length() - 1, area.left(), area.right());
     QTextCursor cursor(row);
-    cursor.setPosition(row.position() + qMin(n, map.offset(area.left())));
-    cursor.setPosition(row.position() + qMin(n, map.offset(area.right() + 1, true)), QTextCursor::KeepAnchor);
+    cursor.setPosition(row.position() + begin);
+    cursor.setPosition(row.position() + end, QTextCursor::KeepAnchor);
     return cursor;
 }
 } // namespace
@@ -31,7 +31,7 @@ void CellMap::install(QTextBlock row, const GxRow &source)
     map.store(row);
 }
 
-void CellMap::install(QTextBlock row, const QJsonValue &spans, bool painted)
+CellMap CellMap::fromJson(const QJsonValue &spans, bool painted)
 {
     CellMap map;
     map.mapped = spans.isArray();
@@ -42,7 +42,7 @@ void CellMap::install(QTextBlock row, const QJsonValue &spans, bool painted)
         const auto span = value.toArray();
         map.spans.append(GxSpan{uint16_t(span.at(0).toInt()), uint8_t(span.at(1).toInt()), uint32_t(span.at(2).toInt())});
     }
-    map.store(row);
+    return map;
 }
 
 CellMap CellMap::get(const QTextBlock &row)
@@ -84,6 +84,11 @@ int CellMap::offset(int column, bool trailing) const
         delta += int(span.units) - span.width;
     }
     return column + delta;
+}
+
+std::pair<int, int> CellMap::range(int length, int left, int right) const
+{
+    return {qMin(length, offset(left)), qMin(length, offset(right + 1, true))};
 }
 
 bool Rectangle::start(const QTextCursor &hit, int cols)

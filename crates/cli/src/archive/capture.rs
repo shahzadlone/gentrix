@@ -26,6 +26,17 @@ pub(super) struct Text {
     // screen join can be proven, and on screens without soft breaks.
     #[serde(default, rename = "screenWraps", skip_serializing_if = "Vec::is_empty")]
     screen_wraps: Vec<u16>,
+    // Only an explicit map distinguishes one unit per column from unknown
+    // widths. History carries the same sparse spans on each HistoryRow.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cells: Option<Cells>,
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Cells {
+    columns: u16,
+    screen: Vec<Vec<CellSpan>>,
 }
 
 impl Text {
@@ -38,7 +49,13 @@ impl Text {
     }
 }
 
-fn screen(client: &mut Client, first: &Retention) -> Result<(String, Vec<u16>), Refusal> {
+struct Screen {
+    text: String,
+    wraps: Vec<u16>,
+    cells: Option<Cells>,
+}
+
+fn screen(client: &mut Client, first: &Retention, cells: bool) -> Result<Screen, Refusal> {
     let grid = client
         .viewport(first.target, None)
         .map_err(|error| {
@@ -65,7 +82,23 @@ fn screen(client: &mut Client, first: &Retention) -> Result<(String, Vec<u16>), 
             return Err(Refusal::Exhausted);
         }
     }
-    Ok((text, wraps))
+    let cells = if cells {
+        let columns = grid.size.cols;
+        let mut screen = Vec::with_capacity(grid.rows.len());
+        for (row, line) in grid.rows.into_iter().zip(text.split('\n')) {
+            let spans = match std::sync::Arc::try_unwrap(row) {
+                Ok(row) => row.spans,
+                Err(row) => row.spans.clone(),
+            }
+            .ok_or(Refusal::Unsupported)?;
+            validate_spans(line, columns, &spans)?;
+            screen.push(spans);
+        }
+        Some(Cells { columns, screen })
+    } else {
+        None
+    };
+    Ok(Screen { text, wraps, cells })
 }
 
 fn sample(client: &mut Client, target: Target) -> Result<Retention, Refusal> {
@@ -79,7 +112,7 @@ fn sample(client: &mut Client, target: Target) -> Result<Retention, Refusal> {
     }
 }
 
-pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
+pub(super) fn capture(task: TaskId, target: Target, cells: bool) -> Result<Text, Refusal> {
     let mut client = Client::text_view().map_err(|_| Refusal::Offline)?;
     if client.instance() != target.instance {
         return Err(Refusal::Stale);
@@ -99,8 +132,8 @@ pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
         return Err(Refusal::Unsupported);
     }
     let frame = first.frame;
-    let (screen, screen_wraps) = screen(&mut client, &first)?;
-    let mut bytes = screen.len();
+    let screen = screen(&mut client, &first, cells)?;
+    let mut bytes = screen.text.len();
     let omitted_rows = first.history_rows.saturating_sub(MAX_ROWS);
     let saved_rows = first.history_rows - omitted_rows;
     let mut history = Vec::with_capacity(saved_rows as usize);
@@ -135,7 +168,12 @@ pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
                     if bytes > MAX_BYTES {
                         return Err(Refusal::Exhausted);
                     }
-                    row.spans = None;
+                    if let Some(cells) = &screen.cells {
+                        let spans = row.spans.as_deref().ok_or(Refusal::Unsupported)?;
+                        validate_spans(&row.text, cells.columns, spans)?;
+                    } else {
+                        row.spans = None;
+                    }
                     row.paint = None;
                     history.push(row);
                 }
@@ -166,17 +204,28 @@ pub(super) fn capture(task: TaskId, target: Target) -> Result<Text, Refusal> {
     };
     let text = Text {
         cut,
-        screen,
-        screen_wraps,
+        screen: screen.text,
+        screen_wraps: screen.wraps,
+        cells: screen.cells,
         history,
     };
-    // Bound encoded JSON too, including quoting, wrapped rows and metadata.
-    if serde_json::to_vec(&text)
-        .map_err(|_| Refusal::Invalid)?
-        .len()
-        > MAX_BYTES
-    {
-        return Err(Refusal::Exhausted);
-    }
+    // Count quoting, rows and maps without allocating another plaintext copy.
+    serde_json::to_writer(EncodedLimit(MAX_BYTES), &text).map_err(|_| Refusal::Exhausted)?;
     Ok(text)
+}
+
+struct EncodedLimit(usize);
+
+impl io::Write for EncodedLimit {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0 = self
+            .0
+            .checked_sub(buf.len())
+            .ok_or(io::ErrorKind::FileTooLarge)?;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }

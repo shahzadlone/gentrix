@@ -401,7 +401,7 @@ public:
         box->addWidget(track);
         position->setObjectName("focusPosition");
         position->setAccessibleName("Remembered reading position");
-        position->setToolTip("Hold output with Review to remember the visible row and selection. Rectangles need the same live frame and terminal cells.");
+        position->setToolTip("Hold output with Review to remember the visible row and selection. Rectangles need the same frame and terminal cell boundaries, live or saved.");
         position->hide();
         box->addWidget(position);
         dividers->setObjectName("focusDividers");

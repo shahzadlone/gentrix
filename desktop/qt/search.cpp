@@ -2186,8 +2186,8 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
         const auto block = view->document()->findBlockByNumber(point.y() - base);
         return block.isValid() && point.x() >= 0 && point.x() < block.length() ? block.position() + point.x() : -1;
     };
-    // Evidence and encrypted snapshots retain text, not terminal cell maps.
-    // Locate the first row without turning cell numbers into text offsets.
+    // Without verified cell boundaries locate the first row only. A mapped
+    // reader converts its rectangle to display offsets before calling here.
     const int begin = offset(anchor.rectangle ? QPoint(0, anchor.firstRow()) : anchor.start);
     const int finish = anchor.rectangle ? begin : offset(anchor.end);
     if (begin < 0)
@@ -2207,7 +2207,7 @@ QString restoreOutputAnchor(QPlainTextEdit *view, const OutputAnchor &anchor, in
         view->setFocus();
     }
     if (anchor.rectangle)
-        return "Saved row only · Text has no terminal cells for a rectangle";
+        return "Saved row only · Rectangle cell boundaries unavailable";
     return finish < begin ? "Saved start only · Selection extends beyond this view" :
            finish == begin ? "Saved position" : "Saved selection";
 }

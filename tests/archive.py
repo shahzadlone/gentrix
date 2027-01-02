@@ -29,9 +29,9 @@ class ArchiveDesk(LocalDesk):
             self.assertEqual(json.loads(result), {'refused': reason})
         return json.loads(result)
 
-    def save(self):
-        plan = self.archive('review', *self.scope)
-        return self.archive('save', *self.scope, review=plan['review'])['id']
+    def save(self, *options):
+        plan = self.archive('review', *self.scope, *options)
+        return self.archive('save', *self.scope, *options, review=plan['review'])['id']
 
 
 class WithoutService(ArchiveDesk):
@@ -54,6 +54,25 @@ class WithoutService(ArchiveDesk):
         self.archive('review', *self.scope, failure='StorageBlocked')
         self.assertEqual((self.area / 'vault.stage').read_bytes(), b'partial')
         self.assertIn('not-stored', self.cli('capture', self.pane))
+
+    def test_cell_maps_count_toward_the_encoded_limit_and_require_their_own_review(self):
+        plain = self.archive('review', *self.scope)
+        mapped = self.archive('review', *self.scope, '--cells')
+        self.assertNotIn('cells', plain['text'])
+        self.assertNotIn('spans', plain['text']['history'][0])
+        self.assertNotEqual(plain['review'], mapped['review'])
+        self.archive('save', *self.scope, review=mapped['review'], failure='Stale')
+        self.archive('save', *self.scope, '--cells', review=plain['review'], failure='Stale')
+        self.archive('review', *self.scope, '--cells', '--cells', failure='Invalid')
+        self.archive('review', *self.scope, '--cell', failure='Invalid')
+        pane = self.cli('open', '--grid', '420x80', '--', '/usr/bin/python3', '-c',
+                        r'''print(('界' * 200 + '\n') * 76 + 'ready')''')
+        self.cli('wait', pane, '3')
+        address = json.loads(self.cli('address', pane))
+        scope = 'task:' + address['task'], '--target', json.dumps(address['target'])
+        self.assertIn('ready', self.archive('review', *scope)['text']['screen'])
+        self.archive('review', *scope, '--cells', failure='Exhausted')
+        self.assertFalse(list(self.area.iterdir()))
 
     def test_alternate_screen_and_oversize_refuse_before_persistence(self):
         for script, failure in [(r'printf "\033[?1049hready"', 'Unsupported'),
@@ -215,7 +234,7 @@ os.write(1, b'\r\nnew-cut')
                 dest = self.cli('open', '--', '/bin/cat')
                 location = json.loads(self.cli('address', pane))
                 self.scope = ('task:' + location['task'], '--target', json.dumps(location['target']))
-                original = self.save()
+                original = self.save('--cells')
                 before = [self.status(p)['grants'] for p in (pane, dest)]
                 proc = sp.Popen([self.bin / 'gentrix-qt-test', '--held-return', mode, pane, dest, location['tab']],
                                 cwd=self.root, env=env)
@@ -232,9 +251,16 @@ os.write(1, b'\r\nnew-cut')
 
     @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
     def test_cold_rectangle_finds_the_row_without_guessing_terminal_cells(self):
-        cut = self.archive('read', self.save())['text']
+        self.check_unmapped_rectangle(self.save(), 7)
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_cold_rectangle_outside_the_saved_grid_does_not_clip_to_the_last_cell(self):
+        self.check_unmapped_rectangle(self.save('--cells'), 80)
+
+    def check_unmapped_rectangle(self, item, column):
+        cut = self.archive('read', item)['text']
         row = cut['screen'].split('\n').index('private-screen')
-        point = dict(frame=cut['cut']['frame'], start=[7, row], end=[0, row], top=0, left=0, rectangle=True)
+        point = dict(frame=cut['cut']['frame'], start=[column, row], end=[0, row], top=0, left=0, rectangle=True)
         self.cli('recovery-focus', 'save', 'none', *self.scope, '--position', json.dumps(point))
         stop(self.node)
         stop(self.keeper)
@@ -245,6 +271,45 @@ os.write(1, b'\r\nnew-cut')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'rectangle', self.pane, self.scope[0][5:]],
+               cwd=self.root, env=env, timeout=20, check=True)
+        self.assertEqual(self.files(), original)
+        self.assertEqual(json.loads(self.cli('list')), [])
+
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_ARCHIVE_QT'), 'requires the Qt workbench')
+    def test_cold_rectangle_uses_exact_cells_across_history_and_screen_in_collection_and_copy(self):
+        # The format mark expands in the reader, before the selected RT.
+        lines = ['ab界Z', 'a界!Z', 'abe\u0301xZ', 'a\U0001f600QZ', 'a', 'a\u00adRTZ', 'private-screen']
+        pane = self.cli('open', '--grid', '16x4', '--', '/bin/sh', '-c', 'printf "%s" "$1"; exec cat', 'sh', '\n'.join(lines))
+        self.cli('wait-output', pane, '3', '--screen', 'private-screen')
+        address = json.loads(self.cli('address', pane))
+        self.scope = 'task:' + address['task'], '--target', json.dumps(address['target'])
+        before = self.status(pane)
+        item = self.save('--cells')
+        text = self.archive('read', item)['text']
+        self.assertEqual(text['cells'], dict(columns=16, screen=[[[1, 2, 2]], [], [], []]))
+        self.assertEqual([row['spans'] for row in text['history']], [[[2, 2, 1]], [[1, 2, 1]], [[2, 1, 2]]])
+        self.assertNotIn('spans', self.cli('archive', 'list'))
+        self.assertNotIn('cells', self.cli('archive', 'list'))
+        point = dict(frame=text['cut']['frame'], start=[3, 2], end=[2, -3], top=-3, left=0, rectangle=True)
+        self.cli('recovery-focus', 'save', 'none', *self.scope, '--position', json.dumps(point))
+        self.assertEqual(self.status(pane), before)
+        path = self.export(item, self.root)
+        self.assertNotIn(b'private-screen', path.read_bytes())
+        self.cli('resize', pane, '17', '4')
+        later = self.save('--cells')
+        directory = self.root / 'later'
+        directory.mkdir(mode=0o700)
+        self.export(later, directory)
+        self.archive('discard', later, review=self.archive('discard-review', later)['review'])
+        stop(self.node)
+        stop(self.keeper)
+        self.keeper = self.service('gentrix-keeper')
+        self.node = self.service('gentrix-node')
+        original = self.files()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--saved-output', 'rectangle-grid', pane, address['task']],
                cwd=self.root, env=env, timeout=20, check=True)
         self.assertEqual(self.files(), original)
         self.assertEqual(json.loads(self.cli('list')), [])
@@ -262,6 +327,9 @@ os.write(1, b'\r\nnew-cut')
         first, = self.archive('list')['entries']
         self.assertEqual(first['cut']['task'], task)
         cut = self.archive('read', first['id'])['text']
+        self.assertEqual(cut['cells']['columns'], 80)
+        self.assertEqual(len(cut['cells']['screen']), 24)
+        self.assertTrue(all(row['spans'] == [] for row in cut['history']))
         row = cut['screen'].split('\n').index('private-screen')
         point = dict(frame=cut['cut']['frame'], start=[0, row], end=[14, row], top=0, left=0)
         self.cli('recovery-focus', 'save', 'none', *self.scope, '--position', json.dumps(point))
