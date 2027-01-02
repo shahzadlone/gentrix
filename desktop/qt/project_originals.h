@@ -2,6 +2,7 @@
 
 #include "projects.h"
 #include "project_groups.h"
+#include "recovery.h"
 #include "palette.h"
 #include "filtered_tree.h"
 #include "announce.h"
@@ -186,6 +187,11 @@ public:
         go->setEnabled(false);
         auto *visitActions = new QVBoxLayout;
         visitActions->addWidget(go);
+        recovery->setObjectName("projectRecovery");
+        recovery->setAutoDefault(false);
+        recovery->hide();
+        visitActions->addWidget(recovery);
+        paneChoice.bind(recovery, guide, [this, layer] { inspectOwnerLoss(layer, current); });
         reviewQuestions->setObjectName("projectLinkedQuestions");
         reviewQuestions->setAutoDefault(false);
         reviewQuestions->setToolTip("Check only the question revisions counted for this pane. No question text opens.");
@@ -196,7 +202,7 @@ public:
         });
         bottom->addLayout(visitActions);
         box->addLayout(bottom);
-        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, detail, questions, needs, reviewMatches, reviewQuestions, links, gather})
+        for (QWidget *control : QList<QWidget *>{search, catalog, panes, all, unbound, choose, go, recovery, detail, questions, needs, reviewMatches, reviewQuestions, links, gather})
             control->installEventFilter(this);
         connect(all, &QPushButton::clicked, this, [this] { group({}); });
         connect(unbound, &QPushButton::clicked, this, [this] { group(None); });
@@ -282,6 +288,7 @@ public:
         panes->clear();
         tabs.clear();
         go->setEnabled(false);
+        recovery->hide();
         detail->clear();
         diagram->clear();
         coverage->setText("Reading original panes…");
@@ -327,6 +334,7 @@ public:
         needs->setEnabled(false);
         branches->setEnabled(false);
         go->setEnabled(false);
+        recovery->setEnabled(false);
         return true;
     }
 
@@ -1065,6 +1073,7 @@ private:
         activation.cancel();
         clearReveal();
         go->setEnabled(false);
+        recovery->hide();
         reviewQuestions->setVisible(sampled);
         reviewQuestions->setEnabled(false);
         diagram->clear();
@@ -1093,9 +1102,11 @@ private:
         const auto branch = names.value(r["project"].toString());
         if (!branch.isEmpty()) text += "\nBranch at check: " + branch;
         if (!panes->isColumnHidden(7)) text += "\nForeground at check: " + row->text(7);
-        if (r["ownerUnavailable"].toBool())
-            text.prepend("Terminal owner unavailable. Check Activity → Recovery details for the original run.\n");
-        else if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
+        if (r["ownerUnavailable"].toBool()) {
+            recovery->setEnabled(!stale);
+            recovery->show();
+            text.prepend("Terminal owner unavailable. Recovery details checks this run without leaving Projects.\n");
+        } else if (r["parked"].toBool()) text.prepend("Recover this tab from Parked first.\n");
         else if (r["ended"].toBool()) text.prepend("Ended tab. No program will be restarted.\n");
         else go->setEnabled(!stale);
         detail->setPlainText(text);
@@ -1143,6 +1154,7 @@ private:
     QLineEdit *search = new LocalField;
     FilteredTree *panes = new FilteredTree;
     QPushButton *all = new QPushButton, *unbound = new QPushButton, *go = new QPushButton("Go to original");
+    QPushButton *recovery = new QPushButton("Recovery details…");
     ListActivation activation;
     VisibleChoice paneChoice{panes, activation};
     std::optional<TreePlace> revealedFrom;

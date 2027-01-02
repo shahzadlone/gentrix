@@ -83,16 +83,35 @@ static QString lossFacts(const QJsonObject &record)
         "\nLast owner update · " + time("lastContactMs") + "\nLoss observed · " + time("observedMs");
 }
 
+static bool sameLossPlacement(const QJsonObject &layout, const Ticket &ticket)
+{
+    if (layout["instance"] != ticket.target["instance"]) return false;
+    const auto current = locate(layout, ticket.pane());
+    if (!current.task.isEmpty()) return current == ticket;
+    // Resource comparison also lists removed panes at the removal revision.
+    for (const auto &entry : layout["closed"].toArray()) {
+        const auto closed = entry.toObject();
+        if (closed["target"] != ticket.target || closed["tab"] != ticket.tab || closed["space"] != ticket.space ||
+            closed["revision"] != ticket.revision) continue;
+        for (const auto &value : layout["tasks"].toArray()) {
+            const auto binding = value.toObject();
+            if (binding["run"] == ticket.target["run"]) return binding["task"] == ticket.task;
+        }
+    }
+    return false;
+}
+
 void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program)
 {
-    if (ticket.task.isEmpty() || ticket.target != program["target"] || !program["ownerLoss"].isObject()) return;
+    if (ticket.task.isEmpty() || (!program.isEmpty() && (ticket.target != program["target"] || !program["ownerLoss"].isObject()))) return;
     auto *dialog = new QDialog(parent);
     dialog->setObjectName("ownerRecovery");
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->setWindowTitle("Terminal owner unavailable · Local · Read only");
     dialog->resize(690, 415);
     auto *box = new QVBoxLayout(dialog);
-    auto *summary = new QLabel("The terminal connection was lost. Nothing was restarted or resent.");
+    auto *summary = new QLabel("Checking the original task, tab and terminal owner…");
+    summary->setObjectName("ownerStatus");
     summary->setWordWrap(true);
     box->addWidget(summary);
     auto *details = new QPlainTextEdit;
@@ -100,16 +119,7 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
     details->setTabChangesFocus(true);
     details->setObjectName("ownerEvidence");
     details->setAccessibleName("Last verified terminal evidence");
-    const auto code = program["exit"].toInteger();
-    const auto leader = program["exit"].isNull() ? QString("Unknown · No exit observed") :
-                        code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
     const auto instance = ticket.target["instance"].toObject();
-    details->setPlainText("Leader · " + leader + "\nOutput · " + (program["eof"].toBool() ? "Drained" : "Unknown") +
-        lossFacts(program) +
-        "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
-        "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
-        "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
-        "\n\nFiles and conversation history have not been checked. Verify pending operations and external effects before repeating work.");
     box->addWidget(details);
     auto *buttons = new QHBoxLayout;
     auto *output = new QPushButton("Saved text…");
@@ -146,6 +156,39 @@ void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &
         QApplication::clipboard()->setText("task:" + task);
     });
     QObject::connect(close, &QPushButton::clicked, dialog, &QDialog::reject);
+    const auto display = [summary, details, ticket, instance, output, history, folder, copy](const QJsonObject &record) {
+        const auto code = record["exit"].toInteger();
+        const auto leader = record["exit"].isNull() ? QString("Unknown · No exit observed") :
+                            code < 0 ? QString("Signal %1").arg(-code) : QString("Exited (%1)").arg(code);
+        summary->setText("The terminal connection was lost. Nothing was restarted or resent.");
+        details->setPlainText("Leader · " + leader + "\nOutput · " + (record["eof"].toBool() ? "Drained" : "Unknown") +
+            lossFacts(record) +
+            "\n\nTask · task:" + ticket.task + "\nSpace · " + ticket.space + "\nTab · " + ticket.tab + " · Revision " + ticket.revision +
+            "\nPane · " + ticket.pane() + "\nRun · " + ticket.target["run"].toString() + "\nAttempt · " + ticket.target["attempt"].toString() +
+            "\nKeeper · " + instance["keeper"].toString() + "\nBoot · " + instance["boot"].toString() +
+            "\n\nFiles and conversation history have not been checked. Verify pending operations and external effects before repeating work.");
+        for (auto *button : {output, history, folder, copy}) button->setEnabled(true);
+    };
+    if (!program.isEmpty()) display(program);
+    else {
+        for (auto *button : {output, history, folder, copy}) button->setEnabled(false);
+        fetch(dialog, {"tabs", "--instance", instance["boot"].toString(), instance["keeper"].toString()},
+              [dialog, ticket, summary, display](const QJsonObject &data) {
+            if (!dialog->isVisible()) return;
+            if (sameLossPlacement(data["layout"].toObject(), ticket)) {
+                for (const auto &value : data["unavailable"].toArray()) {
+                    const auto record = value.toObject();
+                    if (record["target"] == ticket.target && record["ownerLoss"].isObject()) {
+                        display(record);
+                        announce(summary, summary->text());
+                        return;
+                    }
+                }
+            }
+            summary->setText("Could not verify the original placement and owner loss. Close and refresh the list. No other task selected.");
+            announce(summary, summary->text());
+        });
+    }
     dialog->open();
 }
 

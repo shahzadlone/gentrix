@@ -1,4 +1,5 @@
 #include "resource_overview.h"
+#include "recovery.h"
 #include "filtered_tree.h"
 #include "boot_clock.h"
 #include "fetch.h"
@@ -184,8 +185,10 @@ public:
         auto *footer = new QHBoxLayout;
         refresh->setObjectName("overviewRefresh");
         details->setObjectName("overviewDetails");
+        recovery->setObjectName("overviewRecovery");
+        recovery->hide();
         auto *close = new QPushButton("Close");
-        for (auto *button : {refresh, details, close}) {
+        for (auto *button : {refresh, details, recovery, close}) {
             button->setAutoDefault(false);
             footer->addWidget(button);
         }
@@ -211,6 +214,9 @@ public:
         choice.bind(details, hint, [this] {
             if (const auto *row = selected())
                 showTaskResources(this, row->ticket);
+        });
+        choice.bind(recovery, hint, [this] {
+            if (const auto *row = selected()) inspectOwnerLoss(this, row->ticket);
         });
         installListKeys(filter, rows, {}, ListEntry::FirstIfEmpty);
         filter->installEventFilter(this);
@@ -264,7 +270,10 @@ private:
     void describe()
     {
         const auto *row = selected();
-        details->setEnabled(!sampling && row && row->text(Observation) != "Owner unavailable");
+        const bool lost = row && row->text(Observation) == "Owner unavailable";
+        details->setEnabled(!sampling && row && !lost);
+        recovery->setVisible(lost);
+        recovery->setEnabled(!sampling && lost);
         if (!row) {
             selection->setText(pin.task.isEmpty() ? "Select a task for details." : "Original task not shown. Select a task for details.");
             return;
@@ -355,6 +364,7 @@ private:
         sampling = true;
         refresh->setEnabled(false);
         details->setEnabled(false);
+        recovery->hide();
         memory->setEnabled(false);
         if (loaded) summarize();
         else status->setText("Sampling local task resources…");
@@ -396,6 +406,7 @@ private:
     QLabel *selection = new QLabel;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *details = new QPushButton("Details…");
+    QPushButton *recovery = new QPushButton("Recovery details…");
     ListActivation activation{this, rows, details};
     VisibleChoice choice{rows, activation};
     QLabel *hint = choiceHint(rows);

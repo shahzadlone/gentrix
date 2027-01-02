@@ -23,6 +23,7 @@ struct Ticket {
     bool operator==(const Ticket &) const = default;
 };
 
+Ticket locate(const QJsonObject &layout, const QString &pane);
 bool destinationId(const QString &query);
 
 // A bare full ID is exact. A typed prefix never falls back to display text.

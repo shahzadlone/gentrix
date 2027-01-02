@@ -1001,6 +1001,11 @@ public:
         resources->setEnabled(false);
         choice.bind(resources, guide, [this] { showTaskResources(this, current); });
         actions->addWidget(resources);
+        recovery->setObjectName("searchRecovery");
+        recovery->setAutoDefault(false);
+        recovery->hide();
+        actions->addWidget(recovery);
+        choice.bind(recovery, guide, [this] { inspectOwnerLoss(this, current); });
         copy->setObjectName("searchCopy");
         copy->setAutoDefault(false);
         copy->setEnabled(false);
@@ -1834,11 +1839,12 @@ private:
         saved = {};
         removed = {};
         historyAddress.clear();
-        if (history->hasFocus() || hold->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
+        if (history->hasFocus() || hold->hasFocus() || recovery->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
             observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
             query->setFocus();
         viewers->offer({});
         history->hide();
+        recovery->hide();
         hold->hide();
         go->setEnabled(false);
         copy->setEnabled(false);
@@ -1941,7 +1947,10 @@ private:
             text += "\nProject: " + r["root"].toString("Root unavailable") + " · " + r["project"].toString();
         if (r["ownerUnavailable"].toBool()) {
             resources->setEnabled(false);
-            guide->setText("Owner unavailable · Copy the address or check Activity → Recovery details.");
+            resources->hide();
+            observer->hide();
+            recovery->show();
+            guide->setText("Owner unavailable · Recovery details checks this run without leaving Search.");
             text.prepend("Terminal owner unavailable. Live output and control cannot be verified.\n");
         } else if (r["ended"].toBool())
             text += "\nThis tab ended. No job will be restarted.";
@@ -2004,6 +2013,7 @@ private:
     QPushButton *go = new QPushButton("Jump");
     QPushButton *copy = new QPushButton("Copy address");
     QPushButton *resources = new QPushButton("Resources");
+    QPushButton *recovery = new QPushButton("Recovery details…");
     QAction *taskAddress, *paneId, *exactTarget, *tabId;
     bool addressOffered = false;
     ListActivation activation{this, rows, go};
@@ -2022,6 +2032,23 @@ private:
     bool loaded = false;
 };
 } // namespace
+
+Ticket locate(const QJsonObject &layout, const QString &pane)
+{
+    for (const auto &value : layout["tabs"].toArray()) {
+        const auto tab = value.toObject();
+        const auto target = tabTarget(tab, QLatin1StringView("pane"), pane);
+        if (target.isEmpty())
+            continue;
+        for (const auto &v : layout["tasks"].toArray()) {
+            const auto binding = v.toObject();
+            if (binding["run"] == target["run"])
+                return {tab["space"].toString(layout["space"].toString()), tab["id"].toString(),
+                        binding["task"].toString(), target, tab["revision"].toString()};
+        }
+    }
+    return {};
+}
 
 bool destinationId(const QString &query)
 {

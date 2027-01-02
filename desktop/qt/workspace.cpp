@@ -1873,23 +1873,6 @@ struct LocalLaunch {
     }
 };
 
-Ticket locate(const QJsonObject &layout, const QString &pane)
-{
-    for (const auto &value : layout["tabs"].toArray()) {
-        const auto tab = value.toObject();
-        const auto target = tabTarget(tab, QLatin1StringView("pane"), pane);
-        if (target.isEmpty())
-            continue;
-        for (const auto &v : layout["tasks"].toArray()) {
-            const auto binding = v.toObject();
-            if (binding["run"] == target["run"])
-                return {tab["space"].toString(layout["space"].toString()), tab["id"].toString(),
-                        binding["task"].toString(), target, tab["revision"].toString()};
-        }
-    }
-    return {};
-}
-
 // Walk shared tab order, root then splits, independently of local pins,
 // labels and the last pane focused in each tab. Keep only the neighbors
 // and the requested first positions. The current pane still counts.

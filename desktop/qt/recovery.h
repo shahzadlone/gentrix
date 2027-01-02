@@ -7,7 +7,9 @@
 QString savedThrough(const QJsonObject &checkpoint);
 QString bootComparison(const QJsonObject &original, const QJsonObject &current);
 QString scopeEvidence(const QJsonObject &record);
-void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program);
+// Listings with only an availability flag must verify the placement and
+// owner evidence on the original keeper before enabling any private reads.
+void inspectOwnerLoss(QWidget *parent, const Ticket &ticket, const QJsonObject &program = {});
 struct DockedProportions {
     QJsonObject intent;
     QJsonArray branches; // Review only; never saved with focus.
