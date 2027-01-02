@@ -2395,7 +2395,10 @@ public:
             if (auto *page = active())
                 reviewMove({page->id}, {});
         });
-        list->setAccessibleDescription(list->accessibleDescription() + " Space opens actions for the focused space.");
+        list->setAccessibleDescription(list->accessibleDescription() + " Space opens actions. Ctrl+C copies the focused space ID.");
+        list->copy = [](QListWidgetItem *row) {
+            QApplication::clipboard()->setText(row->data(Qt::UserRole).toString());
+        };
         list->actions = [this](QListWidgetItem *row, QPoint point) {
             if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !list->window()->isActiveWindow()) return;
             const auto layout = snapshot["layout"].toObject();
@@ -2408,6 +2411,9 @@ public:
             menu->addAction(menu->fontMetrics().elidedText(name, Qt::ElideMiddle, 245).replace('&', "&&"))->setEnabled(false);
             menu->addSeparator();
             branchActions(menu, layout, id, RailList::previewTab(row));
+            auto *copy = menu->addAction("Copy space ID", this, [this, id] { list->copy(rows.value(id)); });
+            copy->setObjectName("copySpaceId");
+            copy->setToolTip("Copy this space’s full ID without opening it · Ctrl+C on a space row");
             if (!this->readOnly) {
                 auto *rename = menu->addAction("Rename space…", this, [this, layout, id] { reviewRename(layout, id); });
                 rename->setObjectName("renameSpace");

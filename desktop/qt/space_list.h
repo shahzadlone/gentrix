@@ -52,6 +52,7 @@ public:
     std::function<void()> changedDuringVisit;
     std::function<void()> leave;
     std::function<void(QListWidgetItem *, QPoint)> actions;
+    std::function<void(QListWidgetItem *)> copy;
 
     void reflect(QListWidgetItem *item)
     {
@@ -173,6 +174,13 @@ private:
     {
         const bool plain = !composing && !(event->modifiers() & ~Qt::KeypadModifier) && !layoutCommit(*event);
         if (!event->isAutoRepeat()) revoke();
+        if (copy && event->matches(QKeySequence::Copy)) {
+            auto *row = currentItem();
+            if (row && !row->isHidden() && hasFocus() && window()->isActiveWindow() && !event->isAutoRepeat() &&
+                !composing && !layoutCommit(*event) && !QApplication::activeModalWidget() && !QApplication::activePopupWidget() &&
+                !revealFocusedRow(this)) copy(row);
+            return;
+        }
         switch (event->key()) {
         case Qt::Key_Space:
             if (!actions) return QListWidget::keyPressEvent(event);

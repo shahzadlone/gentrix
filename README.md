@@ -270,6 +270,8 @@ If scrolling hides the focused destination in **More tabs**, the tab strip or **
 
 Right-click a tab and choose **Copy tab ID**, or highlight it in **More tabs** and press **Ctrl+C**. This copies the full tab ID without opening the tab, even if it’s pinned. **Copy task reference** on the tab menu instead copies the task address of that tab’s selected pane.
 
+Right-click a space → **Copy space ID**, or press **Ctrl+C** on the focused row in **Spaces**. This copies the full ID without visiting, including for an empty space or in a read-only window. If you scrolled the row out of sight, the first press reveals it. For a space-scoped inspection, use `gentrix describe --examples space:ID`.
+
 **New tab** or **Alt+T** (`tab.picker`) opens a chooser. Its shortcut also works on workspace controls outside text fields, even in an empty space. The empty-space footer shows your current binding. **Terminal** offers a plain shell at Home, a reviewed folder or a project. **Task views** opens Files, Changes, Activity or Gents sessions without creating a tab. **`tab.new` starts a terminal immediately at Home** and its shortcut works only in a focused terminal. Both launch shortcuts are unavailable in read-only windows.
 
 Search by name or description across all tools or inside one group. Down moves from search into the results; Up from the first choice returns to search. Release Enter to choose. Escape clears the current search first. In a group, Escape with an empty search or **All tools** returns to your previous filter, group, reading position and keyboard focus. Outside a group, Escape with an empty search closes the chooser. In a narrow window the choices get focus first.
