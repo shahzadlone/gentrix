@@ -4240,8 +4240,8 @@ os.read(0, 1)
         origin = self.cli('open', '--', '/bin/sh', '-i')
         group = self.cli('space-new', 'Group')
         def terminal(label):
-            pane = self.cli('open', '--grid', '12x3', '--space', group, '--purpose', label,
-                            '--', '/bin/sh', '-c', 'printf "0123456789ABcd-quiet\\nhard\\nbreak"; exec cat')
+            pane = self.cli('open', '--grid', '12x4', '--space', group, '--purpose', label,
+                            '--', '/bin/sh', '-c', 'printf "0123456789ABcd-quiet    next\\nhard\\nbreak"; exec cat')
             self.cli('wait-output', pane, '3', '--screen', 'break')
             return pane
         parked, target = terminal('Old build'), terminal('Active build')

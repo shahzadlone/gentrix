@@ -147,6 +147,18 @@ impl Pattern<'_> {
     }
 }
 
+// Positions read back through capture/evidence use physical lines. Omit
+// cursor padding and painted blanks only at the end of a logical line.
+pub(super) fn screen_rows(grid: &Grid) -> impl Iterator<Item = (&str, bool)> {
+    grid.rows.iter().enumerate().map(|(i, row)| {
+        if row.wrapped && i + 1 < grid.rows.len() {
+            (row.text.as_str(), true)
+        } else {
+            (row.text.trim_end_matches(' '), false)
+        }
+    })
+}
+
 // The history API numbers rows from the oldest. Pin the count and every
 // subsequent page to this viewport, even across the history/screen seam.
 pub(super) fn recent(

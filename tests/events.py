@@ -1246,6 +1246,29 @@ os.read(0, 1)
         self.cli('search-output', '--state', 'emptied', data=b'x', failure='Gentrix')
         self.cli('search-output', '--space', group, '--space', group, data=b'x', failure='Gentrix')
 
+    def test_search_and_evidence_agree_on_spaces_inside_a_wrapped_line(self):
+        pane = self.cli('open', '--grid', '12x4', '--', '/bin/sh', '-c',
+                        r'''printf '01234567890 end   \nlast\033[41m   \033[m\nready'; exec cat''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        before = self.status(pane)
+        task = 'task:' + json.loads(self.cli('address', pane))['task']
+        screen = '01234567890 \nend\nlast\nready'
+        self.assertEqual(self.cli('capture', pane), screen)
+        self.assertEqual(json.loads(self.cli('evidence', task))['text'], screen)
+        def search(text):
+            return json.loads(self.cli('search-output', data=text.encode()))['results']
+        for missing in ('90end', '90  end', 'endlast', 'last ', 'end '):
+            self.assertEqual(search(missing), [], missing)
+        hit, = search('90 end')
+        self.assertEqual(hit['frame'], before['frame'])
+        self.assertEqual(hit['start'], dict(row=0, column=9))
+        self.assertEqual(hit['end'], dict(row=1, column=3))
+        self.assertEqual(search('90 ')[0]['end'], dict(row=0, column=12))
+        self.assertEqual(search('end')[0]['start'], dict(row=1, column=0))
+        self.cli('wait-output', pane, '0', '--screen', '01234567890 end', '--line')
+        self.cli('wait-output', pane, '0', '--screen', '90end', failure='timed out')
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
     def test_output_scope_wraps_recent_rows_and_alternate_screen(self):
         pane = self.cli('open', '--grid', '12x3', '--', '/usr/bin/python3', '-c', r'''
 import os, tty

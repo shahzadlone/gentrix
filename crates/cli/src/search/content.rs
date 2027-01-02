@@ -396,23 +396,20 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                     };
                     *history_gaps += usize::from(gap == Some(true));
                     *alternate_screens += usize::from(grid.modes.alternate);
-                    // Screen evidence trims cursor padding and painted trailing spaces.
-                    let screen = grid
-                        .rows
-                        .iter()
-                        .map(|r| (r.text.trim_end_matches(' '), r.wrapped));
-                    first_literal(&history, screen, query).map(|(start, end)| {
-                        (
-                            grid.frame,
-                            Position::Output {
-                                alternate: grid.modes.alternate,
-                                history_rows: history.len(),
-                                history_gap: gap,
-                                start,
-                                end,
-                            },
-                        )
-                    })
+                    first_literal(&history, output::screen_rows(&grid), query).map(
+                        |(start, end)| {
+                            (
+                                grid.frame,
+                                Position::Output {
+                                    alternate: grid.modes.alternate,
+                                    history_rows: history.len(),
+                                    history_gap: gap,
+                                    start,
+                                    end,
+                                },
+                            )
+                        },
+                    )
                 }
             };
             report.scanned += 1;

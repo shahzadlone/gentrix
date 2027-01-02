@@ -926,6 +926,21 @@ fn styled_rows_use_utf16_clusters_and_resolve_live_colors() -> io::Result<()> {
 }
 
 #[test]
+fn capture_keeps_spaces_at_soft_breaks_even_on_the_cursor_row() -> io::Result<()> {
+    let mut vt = Terminal::new(8, 3)?;
+    vt.feed(b"abcd    Q   \r\nend")?;
+    let expected = "abcd    \nQ\nend";
+    assert_eq!(vt.capture()?, expected);
+    vt.feed(b"\x1b[1;7H")?;
+    let (text, _, column) = vt.projection()?;
+    assert_eq!(text, expected);
+    assert_eq!(column, Some(6));
+    vt.feed(b"\x1b[?25l")?;
+    assert_eq!(vt.capture()?, expected);
+    Ok(())
+}
+
+#[test]
 fn styled_blanks_and_cursor_gaps_survive_trimming_but_not_capture() -> io::Result<()> {
     let mut vt = Terminal::new(10, 3)?;
     vt.feed(b"A\x1b[6G\x1b[4m  \x1b[m  \r\nB\x1b[7G")?;

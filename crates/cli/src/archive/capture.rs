@@ -53,18 +53,14 @@ fn screen(client: &mut Client, first: &Retention) -> Result<(String, Vec<u16>), 
     }
     let mut text = String::new();
     let mut wraps = Vec::new();
-    for (i, row) in grid.rows.iter().enumerate() {
+    for (i, (row, wrapped)) in output::screen_rows(&grid).enumerate() {
         if i != 0 {
             text.push('\n');
         }
-        // A space at a soft break is interior to a logical line. At hard
-        // breaks omit trailing cursor padding and painted blanks as in capture.
-        if row.wrapped && i + 1 < grid.rows.len() {
+        if wrapped {
             wraps.push(i as u16);
-            text.push_str(&row.text);
-        } else {
-            text.push_str(row.text.trim_end_matches(' '));
         }
+        text.push_str(row);
         if text.len() > MAX_BYTES {
             return Err(Refusal::Exhausted);
         }

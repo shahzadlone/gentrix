@@ -604,8 +604,8 @@ impl Terminal {
         })
     }
 
-    /// All visible physical rows separated by LF. Trim only trailing ASCII
-    /// spaces on each row, preserving empty rows and interior column gaps.
+    /// All visible physical rows separated by LF. Trim trailing ASCII spaces
+    /// at hard breaks, preserving empty rows and gaps inside wrapped lines.
     pub fn capture(&mut self) -> io::Result<String> {
         self.projection().map(|(text, _, _)| text)
     }
@@ -621,10 +621,10 @@ impl Terminal {
             if y != 0 {
                 text.push('\n');
             }
-            if cursor.visible && y == cursor.y {
+            let wrapped = if cursor.visible && y == cursor.y {
                 let start = text.len();
                 let (mut end, mut blanks) = (start, cursor.x);
-                self.append_row(Line::Active(y), cols, &mut text, |cell| {
+                let wrapped = self.append_row(Line::Active(y), cols, &mut text, |cell| {
                     if cell.column <= cursor.x {
                         if cursor.x < cell.column + u16::from(cell.width) {
                             end = cell.bytes.start;
@@ -636,10 +636,13 @@ impl Terminal {
                     }
                 })?;
                 utf16 = Some(text[start..end].encode_utf16().count() as u32 + u32::from(blanks));
+                wrapped
             } else {
-                self.append_row(Line::Active(y), cols, &mut text, |_| {})?;
+                self.append_row(Line::Active(y), cols, &mut text, |_| {})?
+            };
+            if !wrapped || y + 1 == rows {
+                text.truncate(text.trim_end_matches(' ').len());
             }
-            text.truncate(text.trim_end_matches(' ').len());
         }
         Ok((text, cursor, utf16))
     }
