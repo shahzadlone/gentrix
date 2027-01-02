@@ -90,6 +90,14 @@ Type `echo mid` **without Enter**, then press `Ctrl+]` to detach. If supervising
 - This build uses one local domain. It retains up to 128 terminal records per keeper and 1,024 operation intents in the private catalog. No automatic job relaunch. See the [build sequence](design/build.md) for the remaining gates.
 - `gentrix journal` reports how many new operations each class can still admit. The counts overlap; do not add them. With 256 slots left only Recover and reviewed End can reserve; the last 128 are for Recover alone. These checks require the exact parked tab, revision and hold. `Exhausted` refuses new work without evicting any receipts. Even with no slots left you can inspect existing operations and keep using live terminals. A storage fault is different: durable decisions stay blocked until storage is repaired.
 
+### Complete commands in your shell
+
+Use the installed `gentrix` to print a completion script for **Bash**, **Zsh** or **Fish**. Inspect it first. For this session only, run `source <(gentrix completions bash)` in Bash, `source <(gentrix completions zsh)` in Zsh with `compinit` already loaded, or `gentrix completions fish | source` in Fish. Try `gentrix search-` and press Tab. The script suggests commands and subcommands from that build. It never queries a running desk, lists task IDs or reads a profile.
+
+To keep completions, pick an **existing** completion directory you own. Examples: Bash with bash-completion uses `~/.local/share/bash-completion/completions`; Zsh uses a directory on `fpath` before `compinit`; Fish uses `~/.config/fish/completions`. Check your shell’s actual search path. Run `gentrix completions bash review DIRECTORY`, check the resolved path, then use `gentrix completions bash install DIRECTORY REVIEW` with the returned review token. Substitute `zsh` or `fish` for both commands as appropriate.
+
+Only the reviewed file (`gentrix`, `_gentrix` or `gentrix.fish`) is created. No startup file is edited or sourced. A changed directory, different script, existing file or group/other-writable directory prevents installation. Open a new shell to use the file. To uninstall, remove only your installed completion file. After upgrading, review the new script before replacing the old one.
+
 ### Recover from broken shortcuts
 
 Start `gentrix-qt --safe-mode` by itself. **Back up file…** and **Open Settings…** work offline, outside your custom shortcuts. Close the window to leave without starting a desk. Nothing automatically resets the file or saves a copy.

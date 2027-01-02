@@ -3,6 +3,7 @@ mod arrange;
 mod attention;
 mod build;
 mod checkout;
+mod completions;
 mod config;
 mod create_file;
 mod describe;
@@ -43,6 +44,9 @@ use std::{
 };
 
 const USAGE: &str = "Gentrix · local runtime\n\
+  gentrix help\n\
+  gentrix completions bash|zsh|fish  (temporary script on stdout; no profile changes)\n\
+  gentrix completions bash|zsh|fish review DIRECTORY | completions bash|zsh|fish install DIRECTORY REVIEW\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
   gentrix config [--file PATH] backup review DIRECTORY | backup save DIRECTORY REVIEW  (exact disk bytes, even if rejected)\n\
   gentrix config export draft  (TOML on stdin) | export bindings  (JSON: source draft, incoming profile to update)\n\
@@ -93,11 +97,14 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix recovery-folder save REVIEW --instance BOOT KEEPER  (reviewed request on stdin)\n\
   gentrix recovery-review task:ID SERIAL [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
   gentrix recovery-shell task:ID SERIAL OPERATION REVIEW [--managed HIGH_MIB MAX_MIB SWAP_MIB] --target JSON --instance BOOT KEEPER\n\
-  gentrix spaces | space-new [--operation ID] NAME  (both accept --instance BOOT KEEPER)\n\
+  gentrix spaces [--instance BOOT KEEPER]\n\
+  gentrix space-new [--operation ID] NAME [--instance BOOT KEEPER]\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix space-plan | space-new --review TOKEN [--remember] NAME  (both accept --instance BOOT KEEPER)\n\
+  gentrix space-plan [--instance BOOT KEEPER]\n\
+  gentrix space-new --review TOKEN [--remember] NAME [--instance BOOT KEEPER]\n\
   gentrix space-new --announce --review TOKEN --remember NAME [--instance BOOT KEEPER]\n\
-  gentrix projects [--branches|--personal] [--instance BOOT KEEPER] | project-review PATH [--instance BOOT KEEPER]\n\
+  gentrix projects [--branches|--personal] [--instance BOOT KEEPER]\n\
+  gentrix project-review PATH [--instance BOOT KEEPER]\n\
   gentrix project-organize PROJECT REVISION|none [--instance BOOT KEEPER]   (JSON: root and details on stdin)\n\
   gentrix project-visibility|project-group REVISION|none [--instance BOOT KEEPER]   (JSON: changes on stdin)\n\
   gentrix project-order REVISION|none [--instance BOOT KEEPER]   (JSON: ordered roots and reset on stdin)\n\
@@ -124,7 +131,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix staged-diff PROJECT_ID CHECKOUT_PIN [--ignore-space-change] [--instance BOOT KEEPER]  (index, path, comparison on stdin; private hunks)\n\
   gentrix worktrees PROJECT_ID [--instance BOOT KEEPER]  (Git registrations, no creation or pruning)\n\
   gentrix worktree-review PROJECT_ID PIN [--instance BOOT KEEPER]  (review one directory for adoption)\n\
-  gentrix route [report | details | review ID PROJECT | bind ID PROJECT REVIEW] [--instance BOOT KEEPER]\n\
+  gentrix route [report|details] [--instance BOOT KEEPER]\n\
+  gentrix route review ID PROJECT | route bind ID PROJECT REVIEW [--instance BOOT KEEPER]\n\
   gentrix route saved | route forget ID REV  (private workspace matches, no launch)\n\
   gentrix map list | map preview FILE | map import FILE REVIEW | map inspect ENTRY REV | map forget ENTRY REV\n\
   gentrix map review ENTRY REV terminal TASK TARGET_JSON | map review ENTRY REV gents SPACE SCOPE_JSON\n\
@@ -147,7 +155,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix memory [PANE [--target JSON]] [--instance BOOT KEEPER]  (host and keeper or task leader pressure)\n\
   gentrix pressure [PANE [--target JSON]] [--instance BOOT KEEPER]  (shared sustained memory warnings)\n\
   gentrix pressure --alerts [--after REV] --instance BOOT KEEPER  (wait only for warning changes)\n\
-  gentrix retention PANE [--actions] [--target JSON] | cache [--instance BOOT KEEPER]\n\
+  gentrix retention PANE [--actions] [--target JSON]\n\
+  gentrix cache [--instance BOOT KEEPER]\n\
   gentrix task-references task:ID --target JSON  (saved reference status only)\n\
   gentrix release-cache PANE CACHED_FRAME EVICTIONS --target JSON  (encoded viewport only)\n\
   gentrix search [QUERY] [--instance BOOT KEEPER]\n\
@@ -160,8 +169,11 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix search-output [--space ID] [--state open|parked|ended] [--recent 1..64|--command] [--layout REV] [--instance BOOT KEEPER]\n\
   gentrix command-at PANE FRAME --target JSON --instance BOOT KEEPER  (one private marked command)\n\
       literal case-sensitive text on stdin, no newline; returns positions without text\n\
-  gentrix tabs [--instance BOOT KEEPER] | parked [--instance BOOT KEEPER] | saved [--instance BOOT KEEPER]\n\
-  gentrix storage [--explain] [--instance BOOT KEEPER] | journal [--instance BOOT KEEPER]\n\
+  gentrix tabs [--instance BOOT KEEPER]\n\
+  gentrix parked [--instance BOOT KEEPER]\n\
+  gentrix saved [--instance BOOT KEEPER]\n\
+  gentrix storage [--explain] [--instance BOOT KEEPER]\n\
+  gentrix journal [--instance BOOT KEEPER]\n\
   gentrix describe [--examples [task:ID --target JSON | space:ID | --caller]] [--instance BOOT KEEPER]\n\
   gentrix describe --examples operation:ID --instance BOOT KEEPER\n\
   gentrix describe --schema observe [--instance BOOT KEEPER]  (live JSON Schema for local reads)\n\
@@ -247,11 +259,14 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix emergency-stop TAB REV PANE | emergency-stop temporary:PANE  (interactive; volatile only)\n\
   gentrix emergency-inspect KEEPER PANE REVIEW\n\
   gentrix close-pane TAB REV PANE     (interactive; finished splits only)\n\
-  gentrix list | cancel OPERATION\n\
-  gentrix pending [--instance BOOT KEEPER] | inspect OPERATION [--instance BOOT KEEPER]\n\
+  gentrix list\n\
+  gentrix cancel OPERATION\n\
+  gentrix pending [--instance BOOT KEEPER]\n\
+  gentrix inspect OPERATION [--instance BOOT KEEPER]\n\
   gentrix receipt OPERATION --instance BOOT KEEPER  (published result only; never reconcile)\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
-  gentrix finish-review OPERATION [--cwd PATH] | finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
+  gentrix finish-review OPERATION [--cwd PATH]\n\
+  gentrix finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
   gentrix directory-review SPACE [BUDGET] [PANE SIDE TAB_REV] FOLDER [--instance BOOT KEEPER]\n\
   gentrix allocate [--announce] BOOT KEEPER SPACE LAYOUT_REV [--project ID [ROOT] | PANE SIDE TAB_REV | [BUDGET] [PANE SIDE TAB_REV] FOLDER --review TOKEN]\n\
       BUDGET = --managed HIGH_MIB MAX_MIB SWAP_MIB (managed workload; no uncapped fallback)\n\
@@ -262,12 +277,14 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix controls PANE [--target JSON]  (read-only input, size and paste observations)\n\
   gentrix send PANE                 (exact stdin, no added newline)\n\
   gentrix paste PANE [--bracketed]  (UTF-8 stdin, explicit expected mode)\n\
-  gentrix paste-status PANE [--target JSON] | ack-paste PANE WRITER_GENERATION [--target JSON]\n\
+  gentrix paste-status PANE [--target JSON]\n\
+  gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
-  gentrix capture PANE [--command|--output] | resize PANE COLS ROWS\n\
+  gentrix capture PANE [--command|--output]\n\
+  gentrix resize PANE COLS ROWS\n\
   gentrix wait [--observe] PANE|task:ID SECONDS [--exit] [--target JSON] [--instance BOOT KEEPER]\n\
 Use a full pane ID or task:ID for PANE and ANCHOR. Open starts missing services. Closing never ends a job.";
 fn invalid() -> io::Error {
@@ -534,6 +551,9 @@ fn run() -> io::Result<()> {
     if matches!(command.as_str(), "--help" | "help" | "-h") {
         println!("{USAGE}");
         return Ok(());
+    }
+    if command == "completions" {
+        return completions::run(rest);
     }
     if command == "window-share" {
         return window_share::run(rest);

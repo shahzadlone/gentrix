@@ -4,11 +4,14 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import pty
+import shutil
+import signal
 import subprocess as sp
 import tempfile
 import unittest
 
-from runtime import BIN, LocalDesk
+from runtime import BIN, LocalDesk, until
 
 EXAMPLE = Path(__file__).resolve().parents[1] / 'examples/gentrix.toml'
 FIRST = b'# first\r\nschema = 1\r\n[navigation]\r\npark_seconds = 77 # retained\r\n'
@@ -40,6 +43,122 @@ class Config(unittest.TestCase):
     def apply(self, data):
         review = self.config('plan', '-', data=data)
         return self.config('apply', '-', review['plan'], data=data)
+
+    def completions(self, *args, refused=None):
+        result = sp.run([BIN / 'gentrix', 'completions', *args], env=self.env, cwd=self.home,
+                        capture_output=True, timeout=4)
+        if refused:
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(json.loads(result.stdout), {'refused': refused})
+            return
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        return result.stdout
+
+    def test_completion_install_pins_script_and_directory_without_touching_a_profile(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_bytes(b'broken private profile')
+        dot = self.home / '.bashrc'
+        dot.write_bytes(b'private shell initialization')
+        folder = self.home / 'completion files'
+        folder.mkdir(mode=0o700)
+        script = self.completions('bash')
+        self.assertNotIn(b'private', script)
+        plan = json.loads(self.completions('bash', 'review', folder))
+        self.assertFalse(list(folder.iterdir()))
+        self.completions('zsh', 'install', folder, plan['review'], refused='stale')
+        folder.rename(self.home / 'before')
+        folder.mkdir(mode=0o700)
+        self.completions('bash', 'install', folder, plan['review'], refused='stale')
+        self.assertFalse(list(folder.iterdir()))
+        folder.chmod(0o777)
+        self.completions('bash', 'review', folder, refused='denied')
+        folder.chmod(0o700)
+        plan = json.loads(self.completions('bash', 'review', folder))
+        target = folder / 'gentrix'
+        target.symlink_to(dot)
+        self.completions('bash', 'install', folder, plan['review'], refused='conflict')
+        self.assertTrue(target.is_symlink())
+        for args in (['sh'], ['bash', 'install', folder], ['bash', 'review', folder, 'extra']):
+            result = sp.run([BIN / 'gentrix', 'completions', *args], cwd=self.home, env=self.env,
+                            capture_output=True, timeout=4)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+        self.assertEqual(dot.read_bytes(), b'private shell initialization')
+        self.assertEqual(self.path.read_bytes(), b'broken private profile')
+        self.assertFalse((self.home / 'gentrix').exists())
+
+    def installed_completion(self, shell, name):
+        folder = self.home / 'completion files'
+        folder.mkdir(mode=0o700)
+        path = folder / name
+        script = self.completions(shell)
+        plan = json.loads(self.completions(shell, 'review', folder))
+        self.assertEqual((plan['path'], plan['shell'], plan['bytes']), (str(path), shell, len(script)))
+        self.assertFalse(path.exists())
+        result = json.loads(self.completions(shell, 'install', folder, plan['review']))
+        self.assertTrue(result['saved'])
+        self.completions(shell, 'install', folder, plan['review'], refused='conflict')
+        self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(path.read_bytes(), script)
+        return path
+
+    @unittest.skipUnless(shutil.which('fish'), 'requires Fish')
+    def test_fish_completes_installed_commands_without_querying_the_desk_or_guest(self):
+        script = self.installed_completion('fish', 'gentrix.fish')
+        def candidates(line):
+            run = sp.run(['fish', '--no-config', '-c', 'source "$argv[1]"; complete -C "$argv[2]"', script, line],
+                         env=self.env, cwd=self.home, check=True, capture_output=True, timeout=5)
+            self.assertFalse(run.stderr, run.stderr)
+            return run.stdout.decode().splitlines()
+        self.assertEqual(set(candidates('gentrix project-g')), {'project-group'})
+        self.assertEqual(set(candidates('gentrix gents queue')), {'queue', 'queue-review', 'queue-move'})
+        self.assertEqual(candidates('gentrix completions z'), ['zsh'])
+        self.assertNotIn('project-open', candidates('gentrix open -- /bin/echo project-o'))
+        self.assertFalse((self.home / 'gentrix').exists())
+
+    def interactive_completion(self, shell):
+        target = self.installed_completion(shell, '_gentrix' if shell == 'zsh' else 'gentrix')
+        program = shutil.which(shell)
+        env = dict(self.env, TERM='xterm', PATH=f'{BIN}:/usr/bin:/bin', SCRIPT=str(target))
+        for installed in (False, True):
+            with self.subTest(shell=shell, installed=installed):
+                pid, fd = pty.fork()
+                if not pid:
+                    os.chdir(self.home)
+                    options = ['-f'] if shell == 'zsh' else ['--noprofile', '--norc']
+                    os.execve(program, [program, *options, '-i'], env)
+                try:
+                    init = ''
+                    if shell == 'zsh':
+                        if installed:
+                            init = 'fpath=("$SCRIPT:h" $fpath); '
+                        init += 'autoload -Uz compinit; compinit -D -u; '
+                    if not installed:
+                        init += f'source <(gentrix completions {shell}); '
+                    elif shell == 'bash':
+                        init += 'source "$SCRIPT"; '
+                    os.write(fd, (init + "printf '%s%s\\n' completion ready\n").encode())
+                    until(fd, b'completionready')
+                    # Let the shell's real line editor expand both words. Only
+                    # the fully completed command prints a Fish definition.
+                    os.write(fd, b'gentrix comple\tfi\t\n')
+                    until(fd, b'complete -c gentrix -f')
+                finally:
+                    os.close(fd)
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                    os.waitpid(pid, 0)
+        self.assertFalse((self.home / 'gentrix').exists())
+
+    @unittest.skipUnless(shutil.which('bash'), 'requires Bash')
+    def test_bash_completes_in_temporary_and_installed_sessions(self):
+        self.interactive_completion('bash')
+
+    @unittest.skipUnless(shutil.which('zsh'), 'requires Zsh')
+    def test_zsh_completes_in_temporary_and_autoloaded_sessions(self):
+        self.interactive_completion('zsh')
 
     def test_practice_routes_and_bays_do_not_open_a_profile_library_or_position(self):
         state = self.home / '.local/state/gentrix-desktop'
