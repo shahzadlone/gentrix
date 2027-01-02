@@ -496,6 +496,13 @@ public:
         dialog->open();
     }
 
+    QString visitName(const Ticket &ticket) const
+    {
+        const auto *link = links.value(ticket.pane());
+        if (!link || link->target != ticket.target) return {};
+        return link->alias.isEmpty() ? fixedName : link->alias;
+    }
+
     void collectNames(WindowNames &names, bool includeReported) const
     {
         if (!fixedName.isEmpty())
@@ -2179,7 +2186,8 @@ public:
         safeKeys = start == DeskStart::SafeMode || qEnvironmentVariable("GENTRIX_SAFE_KEYS") == "1";
         auto *layout = static_cast<QVBoxLayout *>(pages->parentWidget()->layout());
         auto *hint = pages->window()->findChild<QLabel *>("keyboardHelp");
-        fence.keys = new KeyTable(this, hint, [this](const QString &command) { return dispatch(command); }, this->strip.legends);
+        fence.keys = new KeyTable(this, hint, [this](const QString &command) { return dispatch(command); },
+                                  this->strip.legends, [this] { return recentTasks(); });
         // Reuse the footer instead of resizing the PTYs twice per launch.
         const int position = layout->indexOf(hint);
         layout->removeWidget(hint);
@@ -2787,6 +2795,40 @@ private:
                               data["keyboard"].toObject(), data["intent"].toObject()["appearance"].toObject(), navigation);
             reloadProfile();
         }, setting, action, std::move(window), *guide);
+    }
+
+    KeyTable::TaskDeck recentTasks()
+    {
+        if (busy || interacting() || !active() || recent.size() < 2) return {};
+        const auto layout = snapshot["layout"].toObject();
+        QHash<QString, QJsonObject> open;
+        for (const auto &value : layout["tabs"].toArray()) {
+            const auto tab = value.toObject();
+            if (!tab.contains("end") && !tab["hold"].isObject()) open.insert(tab["id"].toString(), tab);
+        }
+        KeyTable::TaskDeck deck;
+        QList<int> indices;
+        for (int i = 0; i < recent.size(); ++i) {
+            const auto &ticket = recent.at(i).ticket;
+            if (ticket.pane() == active()->current) continue;
+            const auto tab = open.value(ticket.tab);
+            if (tab["revision"] != ticket.revision || tab["space"].toString(layout["space"].toString()) != ticket.space ||
+                tabTarget(tab, QLatin1StringView("pane"), ticket.pane()) != ticket.target) continue;
+            const auto place = rows.value(ticket.space)->data(RailList::DisplayName).toString();
+            const auto *page = byId.value(ticket.tab, cached.value(ticket.tab));
+            const auto label = page ? page->visitName(ticket) : QString();
+            deck.labels.append("Pane " + ticket.pane().left(8) + " · " + place + " · " +
+                               (label.isEmpty() ? "Tab " + ticket.tab.left(8) : label));
+            indices.append(i);
+        }
+        // Indices refer to this window's bounded visit list, not a strip
+        // position. Only a committed trip may consume a return point.
+        deck.visit = [this, indices = std::move(indices), offered = historyRevision, from = active()->current](int selection) {
+            if (offered != historyRevision || busy || interacting() || !active() || active()->current != from) return false;
+            travel(recent.at(indices.at(selection)), Direction::Cycle);
+            return true;
+        };
+        return deck;
     }
 
     void switchTask()

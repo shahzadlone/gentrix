@@ -4639,7 +4639,8 @@ with open('typed', 'wb', buffering=0) as out:
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[bindings]\n"alt+j"="task.next"\n"leader k"="task.previous"\n'
-                           '"alt+1"="task.1"\n"leader 3"="task.3"\n"alt+9"="task.9"\n"alt+u"="tab.recent"\n')
+                           '"alt+1"="task.1"\n"leader 3"="task.3"\n"alt+9"="task.9"\n"alt+u"="tab.recent"\n'
+                           '"ctrl+tab"="task.hold"\n')
         origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
         space = self.cli('space-new', 'Other')
         parked = self.cli('open', '--space', space, '--purpose', 'Twin', '--', '/bin/cat')

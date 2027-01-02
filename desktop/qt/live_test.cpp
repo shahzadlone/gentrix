@@ -25203,6 +25203,10 @@ private slots:
             QTest::keyClick(pane, Qt::Key_Space, Qt::ControlModifier);
             QTest::keyClick(pane, Qt::Key_K);
         };
+        auto *hint = desk->findChild<QLabel *>("keyboardHelp");
+        auto *deck = desk->findChild<QLabel *>("leaderGuide");
+        QTest::keyClick(origin, Qt::Key_Tab, Qt::ControlModifier);
+        QVERIFY(hint->text().contains("No other recent") && !back->isEnabled() && origin->hasFocus());
         // A newer guest keystroke wins before the pinned read returns.
         next(origin);
         QVERIFY(!refresh->isEnabled());
@@ -25251,6 +25255,53 @@ private slots:
         forward->click();
         QTRY_VERIFY(left->hasFocus());
         previous(left);
+        QTRY_VERIFY(origin->hasFocus());
+        const auto stroke = [origin](int key, bool repeat = false) {
+            for (auto type : {QEvent::KeyPress, QEvent::KeyRelease}) {
+                QKeyEvent event(type, key, Qt::ControlModifier, {}, repeat);
+                QApplication::sendEvent(origin, &event);
+            }
+        };
+        const auto hold = [&] {
+            QTest::keyPress(origin, Qt::Key_Control);
+            stroke(Qt::Key_Tab);
+            QTRY_VERIFY(deck->isVisible() && hint->accessibleDescription().contains("1 of 3"));
+            QVERIFY(hint->accessibleDescription().contains(panes[2].left(8)));
+            QVERIFY(origin->hasFocus() && refresh->isEnabled());
+        };
+        hold();
+        stroke(Qt::Key_Tab, true);
+        QVERIFY(hint->accessibleDescription().contains("1 of 3"));
+        stroke(Qt::Key_Up);
+        QVERIFY(hint->accessibleDescription().contains("3 of 3") && hint->accessibleDescription().contains(panes[4].left(8)));
+        stroke(Qt::Key_Down);
+        stroke(Qt::Key_Tab);
+        QVERIFY(hint->accessibleDescription().contains("2 of 3") && hint->accessibleDescription().contains(panes[3].left(8)));
+        const auto ringCapture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!ringCapture.isEmpty()) QVERIFY(desk->grab().save(ringCapture + ".task-hold.png", "PNG"));
+        stroke(Qt::Key_Escape);
+        QTest::keyRelease(origin, Qt::Key_Control);
+        QVERIFY(!deck->isVisible() && origin->hasFocus() && refresh->isEnabled());
+        hold();
+        QInputMethodEvent preedit("候", {}), clear;
+        QApplication::sendEvent(origin, &preedit);
+        QApplication::sendEvent(origin, &clear);
+        QTest::keyRelease(origin, Qt::Key_Control);
+        QVERIFY(!deck->isVisible() && origin->hasFocus() && refresh->isEnabled());
+        hold();
+        QKeyEvent otherControl(QEvent::KeyRelease, Qt::Key_Control, {}, 92, 0, 0);
+        QApplication::sendEvent(origin, &otherControl);
+        QTest::keyRelease(origin, Qt::Key_Control);
+        QVERIFY(!deck->isVisible() && origin->hasFocus() && refresh->isEnabled());
+        hold();
+        stroke(Qt::Key_Tab);
+        QTest::keyRelease(origin, Qt::Key_Control);
+        QTRY_VERIFY(right->hasFocus() && !deck->isVisible());
+        QTest::keyClick(right, Qt::Key_Tab, Qt::ControlModifier);
+        QTRY_VERIFY(origin->hasFocus());
+        back->click();
+        QTRY_VERIFY(right->hasFocus());
+        forward->click();
         QTRY_VERIFY(origin->hasFocus());
         const auto modal = [] { return QApplication::activeModalWidget(); };
         desk->findChild<QPushButton *>("searchTasks")->click();
@@ -25305,6 +25356,18 @@ private slots:
         QVERIFY(!modal() && origin->hasFocus());
         QTest::keyClicks(origin, "-safe");
         QTRY_VERIFY(refresh->isEnabled() && origin->toPlainText().contains("draft-kept-safe"));
+        QTest::keyPress(origin, Qt::Key_Control);
+        stroke(Qt::Key_Tab);
+        QTRY_VERIFY(deck->isVisible() && hint->accessibleDescription().contains("1 of 1"));
+        QVERIFY(hint->accessibleDescription().contains(panes[4].left(8)));
+        // An unseen change between the offer and release must not promote
+        // a different task, even if the old target still exists.
+        QProcess peer;
+        peer.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "During hold"});
+        QVERIFY(peer.waitForFinished(4000) && !peer.exitCode());
+        QTest::keyRelease(origin, Qt::Key_Control);
+        QTRY_VERIFY(refresh->isEnabled() && notice->text().contains("Task order changed"));
+        QVERIFY(origin->hasFocus() && !deck->isVisible());
         next(origin);
         QTRY_VERIFY(terminal(4)->hasFocus());
         back->click();

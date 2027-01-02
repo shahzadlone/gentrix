@@ -107,6 +107,7 @@ fn implemented(action: &str) -> bool {
             | "review.open"
             | "task.last"
             | "task.switch"
+            | "task.hold"
             | "tab.picker"
             | "tab.all"
             | "tab.list"
@@ -178,6 +179,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push("Sends one key to the focused writer instead of running a shortcut. No clipboard access. Escape cancels.");
     } else if action == "attention.next" {
         notes.push("Checks local Gents question metadata and selects the oldest active question. No text is read.");
+    } else if action == "task.hold" {
+        notes.push("Hold the modifier to preview recent open tasks. Release it to switch. Escape cancels without switching.");
     } else if matches!(action, "task.next" | "task.previous") {
         notes.push(TASK_CYCLE);
     } else if task_position(action) {

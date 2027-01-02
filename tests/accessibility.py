@@ -20,7 +20,8 @@ class Accessibility(LocalDesk):
     def test_split_focus_value_and_return_reach_the_reader_and_original_terminal(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
-        path.write_text('schema=1\nnavigation.tab_labels="smart"\nnavigation.status_order=["view","position"]\n')
+        path.write_text('schema=1\nnavigation.tab_labels="smart"\nnavigation.status_order=["view","position"]\n'
+                        '[bindings]\n"ctrl+tab"="task.hold"\n"alt+right"="pane.right"\n')
         source = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
 import os, tty
 tty.setraw(0)
@@ -1990,6 +1991,23 @@ def reader(binary, journey, source, tab=None, other=None):
             type_keys(screen, ['Escape'])
             key('F6', button)
             key('Escape', original)
+            key('Alt_L+Right', sibling)
+            from Xlib import XK
+            from Xlib.ext import xtest
+            ctrl = screen.conn.keysym_to_keycode(XK.string_to_keysym('Control_L'))
+            xtest.fake_input(screen.conn, X.KeyPress, ctrl)
+            try:
+                type_keys(screen, ['Tab'])
+                def recent():
+                    events.drain()
+                    return next((message for _, message in events.announcements if message.startswith('Recent tasks')), None)
+                prompt = wait_for(recent, 'held recent task preview')
+                assert '1 of 1' in prompt and 'Esc cancels' in prompt and source[:8] not in prompt and tab[:8] not in prompt
+                assert read_node(bus, sibling).focused and not read_node(bus, original).focused
+            finally:
+                xtest.fake_input(screen.conn, X.KeyRelease, ctrl)
+                screen.conn.sync()
+            wait_for(lambda: read_node(bus, original).focused, 'modifier release returned to original terminal')
 
 
 if __name__ == '__main__':

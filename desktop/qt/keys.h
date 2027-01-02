@@ -49,7 +49,12 @@ class KeyTable final : public QObject {
 public:
     enum Result { Pass, Handled, Leader, Literal, Quoted, Find };
     enum class Scope { Terminal, Inspector, Desk };
-    KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends);
+    struct TaskDeck {
+        QStringList labels;
+        std::function<bool(int)> visit;
+    };
+    KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends,
+             std::function<TaskDeck()> recent);
     void install(const QJsonObject &keyboard);
     enum class OrderChange { Strip = 1, Layout = 2, Agents = 4, Panes = 8 };
     void orderChanged(OrderChange change);
@@ -70,6 +75,7 @@ public:
 
 private:
     void showGuide(const QStringList &entries);
+    void showTasks();
     void showPanel(const QString &html);
     void resizeKey(const QKeyEvent &event, int code);
     bool chromeBinding(int code, Scope scope) const;
@@ -105,4 +111,8 @@ private:
     int timeout = 0, repeatCode = 0, primary = 0, prefixCode = 0;
     bool released = false, quoting = false, resizing = false;
     std::function<bool(const QString &)> invoke;
+    std::function<TaskDeck()> recent;
+    std::optional<TaskDeck> deck;
+    quint64 modifierStroke = 0;
+    int trigger = 0, selection = 0;
 };

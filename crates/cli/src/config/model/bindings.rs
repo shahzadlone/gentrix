@@ -149,7 +149,7 @@ pub(in crate::config) const ACTIONS: &[&str] = &[
     "pane.next", "pane.previous", "pane.last", "pane.alias",
     "tab.picker", "tab.all", "tab.list", "tab.panes", "tab.close", "tab.rename", "tab.new", "tab.next", "tab.previous",
     "tab.1", "tab.2", "tab.3", "tab.4", "tab.5", "tab.6", "tab.7", "tab.8", "tab.9", "tab.last", "tab.recent",
-    "task.new", "task.last", "task.switch", "task.next", "task.previous",
+    "task.new", "task.last", "task.switch", "task.hold", "task.next", "task.previous",
     "task.1", "task.2", "task.3", "task.4", "task.5", "task.6", "task.7", "task.8", "task.9",
     "agent.next", "agent.previous",
     "agent.1", "agent.2", "agent.3", "agent.4", "agent.5", "agent.6", "agent.7", "agent.8", "agent.9",
@@ -251,6 +251,14 @@ pub(super) fn resolve(node: Option<&Node<'_>>, origins: &mut Origins) -> Result<
             }
             if command == "leader.alternate" && leaf {
                 return Err(at(key, "use a direct chord for an alternate leader"));
+            }
+            if command == "task.hold"
+                && (leaf || !matches!(chord.as_ref().map(|c| c.modifiers), Some(CTRL | ALT | META)))
+            {
+                return Err(at(
+                    key,
+                    "task.hold needs a direct chord with exactly one of Ctrl, Alt or Meta",
+                ));
             }
             literal |= repeated;
             rules.push((key, leaf, chord, command));

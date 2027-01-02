@@ -221,8 +221,9 @@ void installListKeys(QLineEdit *query, QTreeWidget *rows, const QJsonObject &key
     new ListKeys(query, rows, keys, entry);
 }
 
-KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends)
-    : QObject(parent), legends(std::move(legends)), hint(hint), normal(hint->text()), invoke(std::move(invoke))
+KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QString &)> invoke, TabLegends legends,
+                   std::function<TaskDeck()> recent)
+    : QObject(parent), legends(std::move(legends)), hint(hint), normal(hint->text()), invoke(std::move(invoke)), recent(std::move(recent))
 {
     hint->setTextFormat(Qt::PlainText);
     // A child overlay leaves splitter geometry and input focus untouched.
@@ -234,7 +235,10 @@ KeyTable::KeyTable(QObject *parent, QLabel *hint, std::function<bool(const QStri
     panel->hide();
     timer.setSingleShot(true);
     timer.setTimerType(Qt::PreciseTimer);
-    connect(&timer, &QTimer::timeout, this, &KeyTable::reset);
+    connect(&timer, &QTimer::timeout, this, [this] {
+        if (deck && owner) showTasks();
+        else reset();
+    });
 }
 
 QString shortcutLegend(const QString &chord)
@@ -361,6 +365,30 @@ void KeyTable::showGuide(const QStringList &entries)
     hint->setToolTip(description);
 }
 
+void KeyTable::showTasks()
+{
+    timer.stop();
+    const auto &items = deck->labels;
+    const int count = items.size();
+    const auto status = QString("Recent tasks · %1 of %2").arg(selection + 1).arg(count);
+    const auto guide = legend(trigger) + " or ↑ ↓ to choose · Release modifier to switch · Esc cancels";
+    const auto bounds = hint->window()->size();
+    const auto metrics = panel->fontMetrics();
+    const int rows = qBound(1, (bounds.height() / 2 - 68) / (metrics.height() + 6), qMin(7, count));
+    const int first = qBound(0, selection - rows / 2, count - rows);
+    auto html = "<b>" + status + "</b><br>" + guide.toHtmlEscaped() + "<table cellspacing='3'>";
+    for (int i = first; i < first + rows; ++i) {
+        const auto name = metrics.elidedText(items.at(i), Qt::ElideRight, qMax(1, bounds.width() - 110)).toHtmlEscaped();
+        html += i == selection ? "<tr><td>▶</td><td><b>" + name + "</b></td></tr>" :
+                                 "<tr><td></td><td>" + name + "</td></tr>";
+    }
+    showPanel(html + "</table>");
+    message(status + " · " + items.at(selection));
+    hint->setToolTip(guide);
+    // A screen reader can inspect the exact choice. Don't broadcast names or IDs.
+    announce(hint, status + ". " + guide);
+}
+
 void KeyTable::showPanel(const QString &html)
 {
     panel->setText(html);
@@ -375,7 +403,7 @@ void KeyTable::message(const QString &text)
 {
     hint->setText(hint->fontMetrics().elidedText(text, Qt::ElideRight, hint->width()));
     hint->setAccessibleDescription(text);
-    if (!resizing) timer.start(timeout);
+    if (!resizing && !deck) timer.start(timeout);
 }
 
 void KeyTable::setLauncher(bool empty, bool canCreate, bool hostAllowed)
@@ -404,6 +432,7 @@ void KeyTable::reset()
     timer.stop();
     if (quoting || !panel->isHidden()) hint->setToolTip(terminalGuide);
     quoting = resizing = interrupted = false;
+    deck.reset();
     leaderChange = {};
     panel->hide();
     owner.clear();
@@ -416,6 +445,10 @@ void KeyTable::orderChanged(OrderChange change)
 {
     // Keep listening for the final key; cancelling would leak it to the
     // guest. Agent order, tab strip and shared layout change independently.
+    if (change == OrderChange::Layout && deck) {
+        reset();
+        message("Layout changed · Task switch cancelled");
+    }
     if (change == OrderChange::Panes && resizing) {
         reset();
         message("Pane layout changed · Resize ended");
@@ -565,7 +598,7 @@ void KeyTable::cancel(QWidget *widget)
 {
     // A splitter can detach and reseat the focused screen synchronously.
     // Keep only the fence on the pending key, never literal or repeat authority.
-    if (widget && widget == moving && !resizing) {
+    if (widget && widget == moving && !resizing && !deck) {
         if (widget == owner && pending()) interrupted = true;
         if (repeat.isEmpty()) return;
     }
@@ -585,8 +618,18 @@ bool KeyTable::claims(const QKeyEvent &event) const
 
 void KeyTable::release(QWidget *widget, const QKeyEvent &event)
 {
-    if (const auto mod = modifier(event.key()); mod && !event.isAutoRepeat() && widget == capOwner)
+    if (const auto mod = modifier(event.key()); mod && !event.isAutoRepeat() && widget == capOwner) {
         showModifiers(widget, int(event.modifiers()) & ~mod);
+        if (deck && widget == owner) {
+            const bool matched = (trigger & mod) && strokeId(event) == modifierStroke && widget->hasFocus() &&
+                                 widget->isVisible() && widget->window()->isActiveWindow();
+            auto visit = std::move(deck->visit);
+            reset();
+            if (matched && !visit(selection)) message("Task choice changed · Nothing opened");
+            return;
+        }
+    }
+    if (deck) return;
     if (owner != widget || event.isAutoRepeat() || strokeId(event) != heldKey)
         return;
     if (resizing) {
@@ -683,17 +726,28 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
 {
     const auto key = event.key();
     if (const int mod = modifier(key)) {
+        if (deck) reset();
+        modifierStroke = strokeId(event);
         terminalModifiers = scope == Scope::Terminal;
         showModifiers(widget, int(event.modifiers()) | mod);
         return Pass;
     }
-    if (owner && (owner != widget || (!resizing && repeat.isEmpty() && deadline.hasExpired())))
+    if (owner && (owner != widget || (!deck && !resizing && repeat.isEmpty() && deadline.hasExpired())))
         reset();
     if (composing(event) || (!quoting && protectedInput(event))) {
         cancel();
         return Pass;
     }
     const auto code = physical(event);
+    if (deck) {
+        if (code == trigger || key == Qt::Key_Up || key == Qt::Key_Down) {
+            const int count = deck->labels.size();
+            const int delta = code != trigger && key == Qt::Key_Up ? -1 : 1;
+            selection = (selection + count + delta) % count;
+            showTasks();
+        } else reset();
+        return Handled;
+    }
     if (resizing) {
         resizeKey(event, code);
         return Handled;
@@ -746,9 +800,29 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
     if (((command.startsWith("tab.") && (layout || change.testFlag(OrderChange::Strip))) ||
          (command.startsWith("task.") && layout)) &&
         (command.back().isDigit() || command.endsWith(".next") || command.endsWith(".previous") ||
-         command == "tab.last" || command == "tab.recent")) {
+         command == "tab.last" || command == "tab.recent" || command == "task.hold")) {
         message(layout ? "Layout changed · Release and repeat the shortcut · Nothing sent" :
                          "Tab order changed · Release and repeat the shortcut · Nothing sent");
+        return Handled;
+    }
+    if (command == "task.hold") {
+        // Never arm on modifiers carried in from another window. Keep the
+        // original terminal focused and commit only on its matching release.
+        if (capOwner != widget) {
+            message("Press the modifier again in this terminal · Nothing sent");
+            return Handled;
+        }
+        auto offered = recent();
+        if (offered.labels.isEmpty()) {
+            message("No other recent open task here · Nothing sent");
+            return Handled;
+        }
+        owner = widget;
+        deck.emplace(std::move(offered));
+        selection = 0;
+        trigger = code;
+        showModifiers(widget, int(event.modifiers()));
+        timer.start(160); // A tap goes straight to the previous visit.
         return Handled;
     }
     if (command == "leader" || command == "leader.alternate" || command == "terminal.quote") {

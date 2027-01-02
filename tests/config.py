@@ -536,6 +536,18 @@ class Config(unittest.TestCase):
         self.assertEqual(removed['keyboard']['leader'], 'ctrl+y')
         self.assertFalse(self.path.exists())
 
+    def test_held_task_switch_requires_one_unambiguous_release(self):
+        for chord in ('leader t', 'leader ctrl+tab', 'f12', 'ctrl+alt+t', 'shift+ctrl+tab', 'primary+tab'):
+            source = f'schema=1\n[bindings]\n"{chord}"="task.hold"\n'.encode()
+            self.config('check', '-', data=source, failure='exactly one')
+        for chord in ('ctrl+tab', 'alt+t', 'meta+f12'):
+            source = f'schema=1\n[bindings]\n"{chord}"="task.hold"\n'.encode()
+            keyboard = self.config('plan', '-', data=source)['keyboard']
+            row, = [r for r in keyboard['rules'] if r['action'] == 'task.hold']
+            self.assertEqual((row['chord'], row['contexts'], row['available']), (chord, ['terminal'], True))
+            self.assertIn('Escape cancels', ' '.join(row['warnings']))
+        self.assertFalse(self.path.exists())
+
     def test_terminal_winners_are_not_portable_defaults(self):
         source = b'''schema=1
 [bindings]
