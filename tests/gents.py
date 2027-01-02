@@ -1487,7 +1487,10 @@ class Gents(runtime.LocalDesk):
                    documentId=turn['update']['documentId'])
         def shell():
             return self.cli('open', '--purpose', 'Same', '--', '/bin/sh', '-i')
-        origin, parked = shell(), shell()
+        origin = self.cli('open', '--purpose', 'Same', '--', '/bin/sh', '-c',
+                          r"printf '\033]7501;state=blocked\007waiting'; exec /bin/sh -i")
+        self.cli('wait-output', origin, '3', '--screen', 'waiting')
+        parked = shell()
         folder = self.root / 'checked folder'
         folder.mkdir()
         project = self.cli('project-add', folder, json.loads(self.cli('project-review', folder))['review'])

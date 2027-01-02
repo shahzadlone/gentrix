@@ -79,10 +79,6 @@ using ParkedPreview = std::function<bool(QDialog *, const Ticket &, const QJsonO
 // The quick switcher has a fixed open-task scope and never publishes its
 // query as the visit's regular Search filter.
 enum class TaskSearch { Browse, Switch };
-void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-                 TaskSearch mode, const QList<Ticket> &recent,
-                 WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
-                 PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
 // A full Inbox visit holds only the filter and issuer metadata. Counted
 // subsets and single-session lists are never interchangeable with it.
 struct InboxReading {
@@ -96,6 +92,10 @@ struct LinkedPreview {
     std::optional<InboxReading> returning;
     explicit operator bool() const { return bool(open); }
 };
+void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
+                 TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks,
+                 WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
+                 PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump);
 void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonObject &link, WindowNames names,
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump);
 void showTaskResources(QWidget *parent, const Ticket &ticket);

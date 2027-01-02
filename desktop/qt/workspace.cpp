@@ -2970,8 +2970,14 @@ private:
         QList<Ticket> tickets;
         tickets.reserve(recent.size());
         for (const auto &point : std::as_const(recent)) tickets.append(point.ticket);
-        searchTasks(search->window(), snapshot["layout"].toObject()["instance"].toObject(), currentSpace, scope, mode, tickets,
-                    windowNames(true), fence.keys->listKeys("search"),
+        const auto layout = snapshot["layout"].toObject();
+        LinkedPreview questionLinks;
+        if (mode == TaskSearch::Switch) {
+            const auto origin = active() ? locate(layout, active()->current) : Ticket{};
+            questionLinks = linkedPreview([this, space = currentSpace, origin] { return currentTarget(space, origin); });
+        }
+        searchTasks(search->window(), layout["instance"].toObject(), currentSpace, scope, mode, tickets,
+                    questionLinks, windowNames(true), fence.keys->listKeys("search"),
                     [this](QDialog *dialog) { commands(dialog); }, previewMap(), savedPreview(),
                     [this](QDialog *dialog, const Ticket &target, const QJsonObject &tab, SearchFilter selection) {
             return reviewOriginalHold(dialog, target, tab, std::move(selection));

@@ -9189,6 +9189,92 @@ private slots:
         terminal->setFocus();
         QTest::keyClicks(terminal, "echo kept");
         QTRY_VERIFY(terminal->toPlainText().contains("echo kept"));
+        QTest::keyClick(terminal, Qt::Key_Space, Qt::ControlModifier);
+        QTest::keyClick(terminal, Qt::Key_T, Qt::ShiftModifier);
+        QPointer<QWidget> picker = modal();
+        QVERIFY(picker && picker->windowTitle().startsWith("Switch task"));
+        auto *ask = picker->findChild<QPushButton *>("switchQuestions");
+        auto *counted = picker->findChild<QPushButton *>("switchLinkedQuestions");
+        auto *counts = picker->findChild<QLabel *>("switchQuestionState");
+        auto *programs = picker->findChild<QPushButton *>("searchSample");
+        auto *tasks = picker->findChild<QTreeWidget *>("searchResults");
+        auto *query = picker->findChild<QLineEdit *>("searchQuery");
+        auto *selection = picker->findChild<QPlainTextEdit *>("searchPreview");
+        QTRY_VERIFY(ask && ask->isEnabled() && query->hasFocus());
+        QVERIFY(tasks->isColumnHidden(8) && counts->isHidden() && counted->isHidden());
+        QCOMPARE(tasks->topLevelItemCount(), earlier ? 1 : 2);
+        if (!earlier) {
+            programs->click();
+            QTRY_VERIFY(programs->isEnabled() && tasks->topLevelItem(0)->text(7) == "Reported block");
+        }
+        ask->click();
+        QVERIFY(!ask->isEnabled());
+        query->setText("pane:" + panes[1]);
+        QTest::keyPress(query, Qt::Key_Return);
+        QTRY_VERIFY_WITH_TIMEOUT(ask->isEnabled() && counts->text().contains("1 active"), 9000);
+        QTest::keyRelease(query, Qt::Key_Return);
+        QVERIFY(picker && !tasks->isColumnHidden(8));
+        QVERIFY(selection->toPlainText().contains(panes[1]) && !counted->isEnabled());
+        QVERIFY(!counts->text().contains(panes[6]) && !counts->text().contains("Which file?"));
+        QCOMPARE(tasks->currentItem()->text(8), "0");
+        query->clear();
+        if (earlier) {
+            QVERIFY(counts->text().contains("1 without a current pane") && !counted->isEnabled());
+        } else {
+            auto *active = tasks->topLevelItem(0);
+            QCOMPARE(active->text(3), panes[3].left(10));
+            QCOMPARE(active->text(8), "1");
+            QCOMPARE(tasks->topLevelItem(1)->text(7), "Reported block");
+            QVERIFY(active->data(0, Qt::AccessibleDescriptionRole).toString().contains("Active Gents questions at check: 1"));
+            QVERIFY(counted->isEnabled() && selection->toPlainText().contains(panes[3]));
+            QVERIFY(!selection->toPlainText().contains(panes[6]) && !selection->toPlainText().contains("Which file?"));
+            if (!capture.isEmpty()) QVERIFY(picker->grab().save(capture + ".switch-questions.png", "PNG"));
+            QTest::mousePress(counted, Qt::LeftButton);
+            query->setText("pane:" + panes[1]);
+            query->clear();
+            QTest::mouseRelease(counted, Qt::LeftButton);
+            QCOMPARE(modal(), picker.data());
+            auto *project = picker->findChild<QComboBox *>("switchProject");
+            project->setCurrentText("No project");
+            QVERIFY(tasks->isColumnHidden(7) && !tasks->isColumnHidden(8) && !counted->isEnabled());
+            project->setCurrentIndex(0);
+            QVERIFY(counted->isEnabled() && active->text(8) == "1");
+            QTest::keyClick(counted, Qt::Key_Space);
+            auto *inbox = modal();
+            QVERIFY(inbox && inbox->objectName() == "gentsInbox");
+            auto *items = inbox->findChild<QTreeWidget *>("gentsQuestionRows");
+            QTRY_COMPARE_WITH_TIMEOUT(items->topLevelItemCount(), 1, 9000);
+            QCOMPARE(items->topLevelItem(0)->text(3), panes[6]);
+            QVERIFY(!items->currentItem() && !inbox->findChild<QPlainTextEdit *>("gentsQuestionBody"));
+            QTest::keyClick(items, Qt::Key_Home);
+            inbox->findChild<QPushButton *>("gentsOriginTasks")->click();
+            QTRY_VERIFY_WITH_TIMEOUT(modal() && modal()->objectName() == "gentsOrigin", 9000);
+            auto *origins = modal()->findChild<QTreeWidget *>("originTasks");
+            for (int i = 0; i < origins->topLevelItemCount(); ++i)
+                if (origins->topLevelItem(i)->text(1) == panes[3]) origins->setCurrentItem(origins->topLevelItem(i));
+            QVERIFY(origins->currentItem() && modal()->findChild<QPushButton *>("originPreview")->isEnabled());
+            QTest::keyClick(origins, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch" && modal() != picker);
+            QTRY_VERIFY(modal()->findChild<QPlainTextEdit *>("searchPreview")->toPlainText().contains(panes[3]));
+            for (const auto *layer : {"gentsOrigin", "gentsInbox", "taskSearch"}) {
+                QTest::keyClick(modal(), Qt::Key_Escape);
+                QTRY_VERIFY(modal() && modal()->objectName() == layer);
+            }
+            QCOMPARE(modal(), picker.data());
+            picker->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(picker));
+            QCOMPARE(tasks->currentItem(), active);
+        }
+        ask->click();
+        QVERIFY(!counted->isEnabled());
+        QTest::keyClick(query, Qt::Key_F5);
+        QTRY_VERIFY(ask->isEnabled());
+        QVERIFY(counted->isHidden() && counts->isHidden() && tasks->isColumnHidden(8));
+        QTest::keyClick(query, Qt::Key_Escape);
+        QTRY_VERIFY(!picker);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
         auto *projects = desk->findChild<QPushButton *>("projects");
         projects->click();
         auto *explorer = modal();
@@ -25051,6 +25137,10 @@ private slots:
         auto *coverage = picker->findChild<QLabel *>("sampleCoverage");
         sample->click();
         QTRY_VERIFY(sample->isEnabled() && coverage->text().contains("1/1 checked"));
+        auto *questions = picker->findChild<QPushButton *>("switchQuestions");
+        questions->click();
+        QTRY_VERIFY(questions->isEnabled() && picker->findChild<QLabel *>("switchQuestionState")->text().contains("unknown"));
+        QVERIFY(rows->isColumnHidden(8) && !rows->isColumnHidden(7));
         QVERIFY(preview->toPlainText().contains(panes[2]));
         project->setCurrentText("No project");
         QCOMPARE(visible(), 1);

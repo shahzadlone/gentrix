@@ -49,6 +49,7 @@
 #include <QVBoxLayout>
 #include <optional>
 #include <tuple>
+#include <utility>
 
 std::optional<DestinationAddress> DestinationAddress::parse(const QString &trimmed)
 {
@@ -248,6 +249,7 @@ public:
             info += " · Tab " + record["tab"].toString();
             if (members.isEmpty()) {
                 info += " · " + address();
+                if (activeQuestions >= 0) info += QString(" · Active Gents questions at check: %1").arg(activeQuestions);
                 if (!alias.isEmpty()) info += " · Pane alias: " + alias;
                 if (!treeWidget()->isColumnHidden(6) && !text(6).isEmpty())
                     info += " · Process at check: " + text(6);
@@ -264,6 +266,7 @@ public:
     }
 
     int number = 0, total = 0;
+    int activeQuestions = -1;
 
     QString paneLabel() const
     {
@@ -311,7 +314,7 @@ public:
             setText(5, windowName());
         }
         grouping = scope.kind == SearchFilter::Tabs;
-        reportRank = scope.kind == SearchFilter::Tasks && inclusion.isObject() ? 0 : 1;
+        attentionRank = activeQuestions > 0 ? 0 : scope.kind == SearchFilter::Tasks && inclusion.isObject() ? 1 : 2;
         const bool outside = scope.kind == SearchFilter::SpaceOrBlocked;
         if ((outside ? inclusion.isUndefined() : !scope.space.isEmpty() && record["space"] != scope.space) ||
             !inProject(scope.switchProject) ||
@@ -391,7 +394,7 @@ public:
         if (grouping)
             return std::tie(score, fields[1], fields[2], recency, ordinal) <
                    std::tie(other.score, other.fields[1], other.fields[2], other.recency, other.ordinal);
-        return std::tie(score, reportRank, recency, ordinal) < std::tie(other.score, other.reportRank, other.recency, other.ordinal);
+        return std::tie(score, attentionRank, recency, ordinal) < std::tie(other.score, other.attentionRank, other.recency, other.ordinal);
     }
 
     bool inPlacement(const QString &space, const QString &state, const QString &tab) const
@@ -443,7 +446,7 @@ private:
 
     QStringList ids, fields;
     QString placement;
-    int ordinal, recency = 0, score = 0, reportRank = 1;
+    int ordinal, recency = 0, score = 0, attentionRank = 2;
     bool grouping = false, visited = false;
 };
 
@@ -857,7 +860,7 @@ private:
 class Search final : public QDialog {
 public:
     Search(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-           TaskSearch mode, const QList<Ticket> &recent, WindowNames names,
+           TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks, WindowNames names,
            const QJsonObject &keys, std::function<void(QDialog *)> commands, PreviewMap map, PreviewMap savedMap,
            ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump, const QJsonObject &linked = {})
         : QDialog(parent), switching(mode == TaskSearch::Switch), owner(instance), map(std::move(map)), savedMap(std::move(savedMap)), linked(linked)
@@ -1015,6 +1018,7 @@ public:
         sampleCoverage->setWordWrap(true);
         sampleCoverage->hide();
         box->addWidget(sampleCoverage);
+        if (switching) offerQuestions(box, filters, questionLinks);
         hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
         rows->setColumnHidden(5, !hasNames);
         box->addWidget(rows, 1);
@@ -1168,6 +1172,63 @@ public:
     }
 
 private:
+    void offerQuestions(QVBoxLayout *box, QHBoxLayout *filters, const LinkedPreview &links)
+    {
+        rows->setColumnCount(9);
+        rows->headerItem()->setText(8, "Questions");
+        rows->setColumnHidden(8, true);
+        questions = new QPushButton("Check all Gents");
+        questions->setObjectName("switchQuestions");
+        questions->setToolTip("Check active questions across all local Gents sessions, before filters. No question text or read marks.");
+        questions->setAccessibleDescription(questions->toolTip());
+        questions->setAutoDefault(false);
+        filters->addWidget(questions);
+        auto *details = new QHBoxLayout;
+        questionState = new QLabel;
+        questionState->setObjectName("switchQuestionState");
+        questionState->setTextFormat(Qt::PlainText);
+        questionState->setWordWrap(true);
+        details->addWidget(questionState, 1);
+        inspectQuestions = new QPushButton("Linked questions…");
+        inspectQuestions->setObjectName("switchLinkedQuestions");
+        inspectQuestions->setAutoDefault(false);
+        inspectQuestions->setToolTip("Recheck just the question revisions counted for the selected task");
+        details->addWidget(inspectQuestions);
+        box->addLayout(details);
+        activation.bind(questions, [this] { checkQuestions(); });
+        choice.bind(inspectQuestions, guide, [this, links] {
+            showCountedQuestions(this, owner, links, "task:" + current.task, questionKeys.value(current.task));
+        });
+    }
+
+    void checkQuestions()
+    {
+        questions->setEnabled(false);
+        inspectQuestions->setEnabled(false);
+        questionState->setText(questionKeys.isEmpty() ? "Checking all local Gents sessions and saved links…" :
+                                                      "Checking all local Gents sessions · Previous counts still shown…");
+        questionState->show();
+        questionRead = new QObject(this);
+        checkTaskQuestions(questionRead, owner, revision, [this](QuestionCounts report) {
+            std::exchange(questionRead, nullptr)->deleteLater();
+            questions->setEnabled(true);
+            questionState->setText(report.status);
+            // No list index survives a change of rank. Preserve the exact
+            // selection made during the read, including an empty selection.
+            returning = position();
+            questionKeys = std::move(report.byTask);
+            for (auto it = tasks.cbegin(); it != tasks.cend(); ++it) {
+                auto *entry = it.value();
+                entry->activeQuestions = report.verified ? int(questionKeys.value(it.key()).size()) : -1;
+                entry->setText(8, report.verified ? QString::number(entry->activeQuestions) : QString());
+            }
+            rows->setColumnHidden(8, !report.verified);
+            inspectQuestions->setVisible(report.verified);
+            projectRows();
+            if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(questionState, report.status);
+        });
+    }
+
     void allowOutput()
     {
         // Output search accepts a space or tab, not an arbitrary set of tasks.
@@ -1187,7 +1248,16 @@ private:
         if (refresh->hasFocus() || sample->hasFocus() || output->hasFocus() ||
             kind->hasFocus() || space->hasFocus() || state->hasFocus() || sampleTab->hasFocus() ||
             (project && project->hasFocus())) query->setFocus();
-        if (project) project->setEnabled(false);
+        if (switching) {
+            if (questions->hasFocus() || inspectQuestions->hasFocus()) query->setFocus();
+            project->setEnabled(false);
+            delete std::exchange(questionRead, nullptr);
+            questionKeys.clear();
+            questions->setEnabled(false);
+            questionState->hide();
+            inspectQuestions->hide();
+            rows->setColumnHidden(8, true);
+        }
         sampleTab->setEnabled(false);
         sampleTab->reset();
         refresh->setEnabled(false);
@@ -1278,6 +1348,7 @@ private:
                     project->setCurrentIndex(project->findData(selectedProject));
                 }
                 project->setEnabled(true);
+                questions->setEnabled(true);
             }
             if (!switching && this->linked.isEmpty()) {
                 for (const auto &v : data["emptySpaces"].toArray())
@@ -1977,6 +2048,10 @@ private:
         if (history->hasFocus() || hold->hasFocus() || recovery->hasFocus() || go->hasFocus() || copy->hasFocus() || resources->hasFocus() ||
             observer->hasFocus() || viewers->isAncestorOf(QApplication::focusWidget()))
             query->setFocus();
+        if (switching) {
+            if (inspectQuestions->hasFocus()) query->setFocus();
+            inspectQuestions->setEnabled(false);
+        }
         viewers->offer({});
         history->hide();
         recovery->hide();
@@ -2037,6 +2112,7 @@ private:
         if (pane->count()) entry = tasks.value(pane->currentData().toString());
         const auto &r = entry->record;
         current = {r["space"].toString(), r["tab"].toString(), r["task"].toString(), r["target"].toObject(), {}};
+        if (switching) inspectQuestions->setEnabled(!questionRead && entry->activeQuestions > 0);
         taskAddress->setEnabled(!current.task.isEmpty());
         resources->setEnabled(!current.task.isEmpty() && !current.pane().isEmpty());
         paneId->setEnabled(!current.pane().isEmpty());
@@ -2063,6 +2139,8 @@ private:
         text += "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)
             text += entry->processPreview;
+        if (entry->activeQuestions > 0)
+            text += QString("\nActive Gents questions at check: %1 · Saved links, not proof of a running agent.").arg(entry->activeQuestions);
         if (checkingBranches())
             text += "\nProject HEAD at check: " + entry->text(7) + " · Jump focuses the task, not a checkout.";
         if (checkingBlocks() || (switching && entry->inclusion.isObject())) {
@@ -2119,6 +2197,10 @@ private:
 
     QComboBox *kind = new QComboBox, *space = new QComboBox, *state = new QComboBox;
     QComboBox *project = nullptr;
+    QPushButton *questions = nullptr, *inspectQuestions = nullptr;
+    QLabel *questionState = nullptr;
+    QObject *questionRead = nullptr;
+    QHash<QString, QSet<QString>> questionKeys;
     QComboBox *pane = new QComboBox;
     QPushButton *refresh = new QPushButton("Refresh");
     QPushButton *output = new QPushButton("Find in output…");
@@ -2222,11 +2304,11 @@ QWidget *practiceSearch(const QString &query, const QJsonArray &records, const T
 }
 
 void searchTasks(QWidget *parent, const QJsonObject &instance, const QString &activeSpace, const SearchFilter &filter,
-                 TaskSearch mode, const QList<Ticket> &recent,
+                 TaskSearch mode, const QList<Ticket> &recent, const LinkedPreview &questionLinks,
                  WindowNames names, const QJsonObject &keys, std::function<void(QDialog *)> commands,
                  PreviewMap map, PreviewMap savedMap, ParkedPreview parked, std::function<void(Ticket, SearchFilter)> jump)
 {
-    new Search(parent, instance, activeSpace, filter, mode, recent, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
+    new Search(parent, instance, activeSpace, filter, mode, recent, questionLinks, std::move(names), keys, std::move(commands), std::move(map), std::move(savedMap),
                std::move(parked), std::move(jump));
 }
 
@@ -2234,7 +2316,7 @@ void searchLinkedTask(QWidget *parent, const QJsonObject &instance, const QJsonO
                       const QJsonObject &keys, PreviewMap map, PreviewMap savedMap, std::function<void(Ticket)> jump)
 {
     const SearchFilter filter{"task:" + link["task"].toString(), {}, {}, SearchFilter::Tasks};
-    new Search(parent, instance, {}, filter, TaskSearch::Browse, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
+    new Search(parent, instance, {}, filter, TaskSearch::Browse, {}, {}, std::move(names), keys, {}, std::move(map), std::move(savedMap), {},
                [jump = std::move(jump)](Ticket ticket, const SearchFilter &) { jump(std::move(ticket)); }, link);
 }
 
