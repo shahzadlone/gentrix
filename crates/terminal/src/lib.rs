@@ -373,6 +373,11 @@ impl Terminal {
         self.vt.end_reports();
     }
 
+    /// Detect a parsed prompt within one feed, even with no OSC status.
+    pub fn report_prompts(&self) -> u64 {
+        self.vt.report_prompts()
+    }
+
     /// Whether any retained root or helper claims idle, working or blocked.
     pub fn has_transient_reports(&self) -> bool {
         self.vt.has_transient_reports()

@@ -562,6 +562,8 @@ fn method(action: &Action) -> &'static str {
         Action::History { .. } => "pane.history",
         Action::Reports { .. } => "program.reports",
         Action::ReportTimeline { .. } => "program.timeline",
+        Action::Reporter { .. } => "program.reporter",
+        Action::Report { .. } => "program.report",
         Action::BlockedReports { .. } => "program.blocked",
         Action::Link(_) => "pane.link",
         Action::Marked { .. } => "pane.marked",
@@ -1319,6 +1321,8 @@ impl Peer {
                         | "pane.marked"
                         | "program.reports"
                         | "program.timeline"
+                        | "program.reporter"
+                        | "program.report"
                         | "program.blocked"
                         | "pane.link"
                         | "pane.styled"

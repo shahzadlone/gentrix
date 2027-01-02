@@ -340,6 +340,12 @@ const TASK: &[Route] = &[
         "Private root transitions. Not verified turns, approvals or notifications.",
     ),
     Route(
+        "program.reporter",
+        "reports",
+        "--reporter",
+        "Private reporter claims and session identifiers. Not verified identities, launch instructions or acknowledgments.",
+    ),
+    Route(
         "pane.retention",
         "retention",
         "",

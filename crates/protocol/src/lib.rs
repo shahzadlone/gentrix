@@ -931,6 +931,13 @@ pub enum Action {
     ReportTimeline {
         target: Target,
     },
+    Reporter {
+        target: Target,
+    },
+    Report {
+        pid: u32,
+        update: Box<ReporterUpdate>,
+    },
     BlockedReports {
         target: Target,
     },
@@ -1161,6 +1168,12 @@ pub enum Outcome {
     },
     Reports(Box<ProgramReports>),
     ReportTimeline(Box<ReportTimeline>),
+    Reporter(Box<ReporterHistory>),
+    Reported {
+        target: Target,
+        sequence: Revision,
+        source: Revision,
+    },
     BlockedReports(BlockedReports),
     Viewport(Box<Viewport>),
     Snapshot {

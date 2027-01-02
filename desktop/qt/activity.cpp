@@ -10,6 +10,7 @@
 #include "task_retention.h"
 #include "tree_place.h"
 #include "visible_choice.h"
+#include "visible_message.h"
 
 #include "viewer_picker.h"
 #include "fetch.h"
@@ -368,6 +369,191 @@ private:
     QPushButton *refresh = new QPushButton("Refresh");
 };
 
+// This source is scoped to the original run. Neither the OSC records nor
+// the last retained event tells us whether a reporter is still active.
+class ReporterHistory final : public QDialog {
+public:
+    ReporterHistory(QWidget *parent, const Ticket &source) : QDialog(parent), ticket(source)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("reporterHistory");
+        setWindowTitle("Reporter history · Local");
+        resize(860, 560);
+        auto *layout = new QVBoxLayout(this);
+        auto *origin = new QLabel("task:" + ticket.task + " · Run: " + ticket.target["run"].toString());
+        origin->setTextFormat(Qt::PlainText);
+        origin->setWordWrap(true);
+        layout->addWidget(origin);
+        auto *note = new QLabel("Programs in this task’s foreground group can submit private claims. "
+            "Source is the first sequence in a series, not a verified identity. "
+            "These are not OSC reports, Gents links, approval requests or completed turns.\n"
+            "A session change clears the reported status. A release ends the source, not necessarily the program.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        summary->setObjectName("reporterStatus");
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        layout->addWidget(summary);
+        rows->setObjectName("reporterEvents");
+        rows->setAccessibleName("Reporter changes and boundaries, newest first");
+        rows->setAccessibleDescription(note->text());
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHeaderLabels({"Change", "Needs", "Progress", "Source", "Group", "Sequence", "Age at read"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        layout->addWidget(rows, 1);
+        detail->setObjectName("reporterDetail");
+        detail->setReadOnly(true);
+        detail->setTabChangesFocus(true);
+        detail->setAccessibleName("Selected reporter change · Unverified claims");
+        detail->setPlaceholderText("Select a retained change to inspect it.");
+        layout->addWidget(detail, 1);
+        auto *bar = new QHBoxLayout;
+        bar->addWidget(new QLabel("Newest first · Snapshot only · F5 to refresh"));
+        bar->addStretch();
+        refresh->setObjectName("reporterRefresh");
+        refresh->setAutoDefault(false);
+        bar->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        close->setAutoDefault(false);
+        bar->addWidget(close);
+        layout->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &ReporterHistory::read);
+        connect(rows, &QTreeWidget::itemSelectionChanged, this, &ReporterHistory::describe);
+        connect(rows, &QTreeWidget::currentItemChanged, this, &ReporterHistory::describe);
+        open();
+        rows->setFocus();
+        read();
+    }
+
+private:
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (key->key() == Qt::Key_F5 && !key->modifiers() && !layoutCommit(*key)) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return;
+        }
+        QDialog::keyPressEvent(key);
+    }
+
+    static QString label(const QJsonObject &event)
+    {
+        const auto change = event["change"].toObject();
+        if (change["status"].isObject()) return "Reported · " + change["status"].toObject()["state"].toString();
+        if (change["session"].isObject()) return "Session claim";
+        if (event["reason"] == "explicit") return "Release · Explicit";
+        if (event["reason"] == "prompt") return "Release · Prompt";
+        if (event["reason"] == "foreground") return "Release · Foreground changed";
+        if (event["reason"] == "ended") return "Release · Leader exit or output drain";
+        return "Unknown change";
+    }
+
+    void describe()
+    {
+        const auto *row = rows->currentItem();
+        if (!row || !row->isSelected()) return detail->clear();
+        const auto event = row->data(0, Qt::UserRole + 1).toJsonObject();
+        const auto change = event["change"].toObject();
+        const bool latest = event["sequence"] == sequence;
+        QString text = latest ? "Latest change" : "Earlier change";
+        text += " · Sequence " + row->text(5) + " · Source " + row->text(3) + " · Group " + row->text(4) + "\n" + row->text(0);
+        if (change["status"].isObject()) {
+            const auto status = change["status"].toObject();
+            if (!row->text(1).isEmpty()) text += " · Needs: " + row->text(1);
+            if (!row->text(2).isEmpty()) text += " · Progress: " + row->text(2);
+            text += "\nApp: " + visibleMessage(status["app"].toString()) +
+                "\nTitle: " + visibleMessage(status["title"].toString()) +
+                "\nMessage: " + visibleMessage(status["message"].toString());
+        }
+        // Only the latest change can be read alongside the active session.
+        // Its original session event may already have been evicted.
+        const auto session = latest ? activeSession : change["session"].toObject();
+        if (!session.isEmpty()) {
+            text += latest ? "\nCurrent adapter: " : "\nAdapter: ";
+            text += visibleMessage(session["adapter"].toString()) + "\nSession ID: " + visibleMessage(session["sessionId"].toString());
+        }
+        detail->setPlainText(text);
+    }
+
+    void publish(const QJsonObject &sample)
+    {
+        // Keep the selection and reading position reached while the fetch was in flight.
+        const auto place = TreePlace::capture(rows);
+        const auto *current = rows->currentItem();
+        const auto selected = current && current->isSelected() ? current->data(0, Qt::UserRole).toString() : QString();
+        const auto events = sample["events"].toArray();
+        sequence = sample["sequence"].toString();
+        const auto active = sample["active"].toObject();
+        activeSession = active["session"].toObject();
+        const QSignalBlocker guard(rows);
+        rows->clear();
+        QTreeWidgetItem *match = nullptr;
+        for (const auto &value : events) {
+            const auto event = value.toObject();
+            const auto id = event["sequence"].toString();
+            const auto status = event["change"].toObject()["status"].toObject();
+            auto *row = new QTreeWidgetItem(rows, {label(event), status["kind"].toString(), reportProgress(status),
+                event["source"].toString(), QString::number(event["group"].toInt()), id, reportAge(event)});
+            row->setData(0, Qt::UserRole, id);
+            row->setData(0, Qt::UserRole + 1, event);
+            row->setData(0, Qt::AccessibleDescriptionRole, row->text(0) + " · Source " + row->text(3) +
+                " · Group " + row->text(4) + " · Sequence " + id + " · " + row->text(6) + " ago at read");
+            if (id == selected || (snapshot.isEmpty() && !match)) match = row;
+        }
+        rows->publishOrder();
+        rows->setCurrentItem(match);
+        describe();
+        place.restore(rows);
+        snapshot = "Sequence " + sequence + " · Foreground group " +
+            (sample["foreground"].isNull() ? QString("unknown") : QString::number(sample["foreground"].toInt()));
+        if (active.isEmpty()) {
+            snapshot += "\nNo active reporter · Status unknown.";
+        } else {
+            const auto status = active["status"].toObject();
+            snapshot += "\nActive source " + active["source"].toString() + " · Group " + QString::number(active["group"].toInt());
+            snapshot += status.isEmpty() ? " · Status unknown" : " · Reported: " + status["state"].toString();
+            if (status["kind"].isString()) snapshot += " · Needs: " + status["kind"].toString();
+            if (status["progress"].isDouble()) snapshot += " · " + reportProgress(status);
+            snapshot += activeSession.isEmpty() ? " · No session claim" : " · Session claimed";
+        }
+        if (events.isEmpty()) snapshot += "\nNo reporter history retained.";
+        if (sample["evicted"].toBool()) snapshot += "\nOlder changes were evicted. Source starts and session claims may be missing.";
+        if (!selected.isEmpty() && !match) snapshot += "\nThe selected change is no longer retained.";
+        summary->setText(snapshot);
+    }
+
+    void read()
+    {
+        refresh->setEnabled(false);
+        summary->setText(snapshot.isEmpty() ? "Reading this run…" : "Refreshing · Previous snapshot only\n" + snapshot);
+        fetch(this, {"reports", "task:" + ticket.task, "--reporter", "--target",
+                     QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))},
+              [this](const QJsonObject &sample) {
+            refresh->setEnabled(true);
+            if (sample["target"] != ticket.target || !sample["sequence"].isString() || !sample["events"].isArray() ||
+                !sample["evicted"].isBool() || !(sample["active"].isNull() || sample["active"].isObject())) {
+                QString reason = sample["refused"] == "unsupported" ? "This host does not support reporter history."
+                    : "Could not verify the original run. Refresh Activity before choosing another run.";
+                if (!snapshot.isEmpty()) reason += " Previous snapshot only.\n" + snapshot;
+                summary->setText(reason);
+            } else publish(sample);
+            announce(summary, summary->text());
+        });
+    }
+
+    const Ticket ticket;
+    QString snapshot, sequence;
+    QJsonObject activeSession;
+    QLabel *summary = new QLabel;
+    FilteredTree *rows = new FilteredTree;
+    QPlainTextEdit *detail = new QPlainTextEdit;
+    QPushButton *refresh = new QPushButton("Refresh");
+};
 // Keep guest messages out of the desk-wide activity snapshot and away
 // from its stop controls. Read only for the explicitly selected run.
 class Reports final : public QDialog {
@@ -414,6 +600,12 @@ public:
         timeline->setToolTip("Read this run’s recent root reports and boundaries separately, without messages or child records.");
         actions->addWidget(timeline);
         connect(timeline, &QPushButton::clicked, this, [this] { new ReportTimeline(this, ticket); });
+        auto *reporter = new QPushButton("Reporter history…");
+        reporter->setObjectName("reportReporter");
+        reporter->setAutoDefault(false);
+        reporter->setToolTip("Read private status and session claims submitted by foreground programs, separately from OSC reports.");
+        actions->addWidget(reporter);
+        connect(reporter, &QPushButton::clicked, this, [this] { new ReporterHistory(this, ticket); });
         auto *jobs = new QPushButton("Check foreground…");
         jobs->setObjectName("reportForeground");
         jobs->setAutoDefault(false);

@@ -146,6 +146,7 @@ pub(super) struct Reports {
     evicted: bool,
     ended: bool,
     root: Root,
+    pub(super) prompts: u64,
 }
 
 impl Reports {
@@ -300,9 +301,9 @@ fn display(text: &str) -> String {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn gentrix_vt_prompt(context: *mut c_void) {
     // SAFETY: exclusive synchronous borrow, as for gentrix_vt_marker.
-    unsafe { &mut *context.cast::<Replies>() }
-        .reports
-        .release(ReportChange::Prompt);
+    let reports = &mut unsafe { &mut *context.cast::<Replies>() }.reports;
+    reports.prompts = reports.prompts.wrapping_add(1);
+    reports.release(ReportChange::Prompt);
 }
 
 #[unsafe(no_mangle)]

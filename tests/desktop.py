@@ -4222,6 +4222,56 @@ with open('gate') as f:
         book = json.loads(self.cli('events', '--personal'))['disposition']
         self.assertEqual(book['v1'], {ids[1]: dict(state='settled', target=self.status(panes[1])['target'])})
 
+    def test_reporter_history_keeps_private_claims_out_of_turns_and_preserves_input(self):
+        origin = self.cli('open', '--', '/bin/sh', '-i')
+        space = self.cli('space-new', 'Other')
+        os.mkfifo(self.root / 'report-stage')
+        self.addCleanup(os.close, os.open(self.root / 'report-stage', os.O_RDWR | os.O_NONBLOCK))
+        watched = self.cli('open', '--space', space, '--', '/usr/bin/python3', '-c', '''
+import json, os, subprocess, sys
+cli = [sys.argv[1], 'report']
+initial = json.loads(subprocess.check_output([*cli, '--caller']))
+after, source = initial['sequence'], None
+def submit(**change):
+    global after, source
+    body = dict(target=initial['target'], after=after, source=source, change=change)
+    receipt = json.loads(subprocess.check_output([*cli, '--stdin'], input=json.dumps(body).encode()))
+    after = receipt['sequence']
+    source = None if 'release' in change else receipt['source']
+
+gate = os.open('report-stage', os.O_RDONLY)
+submit(status=dict(app='private-builder', state='working'))
+submit(status=dict(app='private-builder', state='done'))
+submit(release={})
+submit(session=dict(adapter='private-adapter', sessionId='private-session'))
+submit(status=dict(app='private-builder', state='blocked', kind='permission', progress=38,
+                   title='Review build', message='<b>private-review</b>'))
+print('report-ready', flush=True)
+os.read(gate, 1)
+submit(session=dict(adapter='private-adapter', sessionId='new-session'))
+print('session-changed', flush=True)
+os.read(gate, 1)
+for progress in range(16):
+    submit(status=dict(app='private-builder', state='working', progress=progress))
+submit(release={})
+print('source-released', flush=True)
+os.read(0, 1)
+''', self.bin / 'gentrix')
+        self.cli('wait-output', watched, '5', '--screen', 'report-ready')
+        address = self.cli('address', watched)
+        before = self.status(watched)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--reporter', origin, address],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertEqual((self.root / 'proof').read_text(), 'draft-intact\n')
+        self.assertEqual(json.loads(self.cli('completed'))['runs'], [])
+        self.assertEqual(json.loads(self.cli('reports', watched))['osc7501'], [])
+        self.assertNotIn('private-', self.cli('capture', watched))
+        after = self.status(watched)
+        for key in ('target', 'pid', 'grants', 'exit', 'eof'):
+            self.assertEqual(after[key], before[key])
     def test_activity_uses_program_evidence_and_refresh_fences_the_selection(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

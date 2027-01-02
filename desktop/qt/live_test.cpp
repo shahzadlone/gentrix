@@ -28877,6 +28877,124 @@ private slots:
         QTRY_VERIFY(!modal());
     }
 
+    void reporterHistory()
+    {
+        const auto address = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        const auto task = address["task"].toString();
+        const auto pane = address["target"].toObject()["pane"].toString();
+        auto desk = makeDesk({}, false);
+        desk->resize(1320, 730);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *activity = desk->findChild<QPushButton *>("openActivity");
+        QTRY_VERIFY(activity->isEnabled() && desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "echo draft");
+        QTRY_VERIFY(origin->toPlainText().contains("echo draft"));
+        chooseActivity(desk.get(), activity);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "taskActivity");
+        auto *field = dialog->findChild<QLineEdit *>("activityQuery");
+        auto *programs = dialog->findChild<QTreeWidget *>("activityRows");
+        auto *reports = dialog->findChild<QPushButton *>("activityReports");
+        QTRY_VERIFY(field->hasFocus() && programs->topLevelItemCount() == 2);
+        field->setText(task);
+        QTRY_VERIFY(reports->isEnabled() && programs->currentItem() && programs->currentItem()->data(0, Qt::UserRole) == task);
+        auto *preview = dialog->findChild<QPlainTextEdit *>("activityPreview");
+        QVERIFY(!preview->toPlainText().contains("private-"));
+        QTest::keyClick(reports, Qt::Key_Space);
+        auto *claims = modal();
+        QVERIFY(claims && claims->objectName() == "programReports");
+        auto *records = claims->findChild<QTreeWidget *>("reportRecords");
+        auto *text = claims->findChild<QPlainTextEdit *>("reportText");
+        auto *turns = claims->findChild<QPushButton *>("reportTurns");
+        auto *reporter = claims->findChild<QPushButton *>("reportReporter");
+        auto *coverage = claims->findChild<QLabel *>("reportSummary");
+        QTRY_VERIFY(records->hasFocus() && coverage->text().contains("No current reports"));
+        QVERIFY(records->topLevelItemCount() == 0 && text->toPlainText().isEmpty());
+        QVERIFY(reporter && !claims->findChild<QDialog *>("reporterHistory"));
+        QTest::keyClick(records, Qt::Key_Tab);
+        QTRY_VERIFY(text->hasFocus());
+        QTest::keyClick(text, Qt::Key_Tab);
+        QTRY_VERIFY(turns->hasFocus());
+        QTest::keyClick(turns, Qt::Key_Tab);
+        QTRY_VERIFY(reporter->hasFocus());
+        QTest::keyClick(reporter, Qt::Key_Space);
+        auto *history = modal();
+        QVERIFY(history && history->objectName() == "reporterHistory");
+        auto *rows = history->findChild<QTreeWidget *>("reporterEvents");
+        auto *summary = history->findChild<QLabel *>("reporterStatus");
+        auto *detail = history->findChild<QPlainTextEdit *>("reporterDetail");
+        auto *refresh = history->findChild<QPushButton *>("reporterRefresh");
+        QTRY_VERIFY(rows->hasFocus() && refresh->isEnabled());
+        QCOMPARE(rows->topLevelItemCount(), 5);
+        const auto event = [rows](int i) { return rows->topLevelItem(i); };
+        QCOMPARE(rows->currentItem(), event(0));
+        QVERIFY(summary->text().contains("Active source 4") && summary->text().contains("Reported: blocked"));
+        QVERIFY(spokenRow(rows, 0, 5).contains("Source 4"));
+        QCOMPARE(event(0)->text(1), "permission");
+        QCOMPARE(event(0)->text(2), "38%");
+        QCOMPARE(event(2)->text(0), "Release · Explicit");
+        QCOMPARE(event(3)->text(0), "Reported · done");
+        QCOMPARE(event(3)->text(3), "1");
+        QVERIFY(detail->isReadOnly() && detail->toPlainText().contains("private-builder"));
+        QVERIFY(detail->toPlainText().contains("<b>private-review</b>") && detail->toPlainText().contains("private-session"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(history->grab().save(capture + ".reporter.png", "PNG"));
+        const auto advance = [&](const QString &marker) {
+            QFile stage("report-stage");
+            QVERIFY(stage.open(QIODevice::WriteOnly));
+            QCOMPARE(stage.write("x"), 1);
+            stage.close();
+            QProcess arrived;
+            arrived.start(QCoreApplication::applicationDirPath() + "/gentrix", {"wait-output", pane, "3", "--screen", marker});
+            QVERIFY(arrived.waitForFinished(5000) && !arrived.exitCode());
+        };
+        advance("session-changed");
+        QVERIFY(summary->text().contains("Reported: blocked"));
+        QTest::keyClick(rows, Qt::Key_F5);
+        QVERIFY(!refresh->isEnabled());
+        QTest::keyClick(rows, Qt::Key_Down);
+        QTRY_VERIFY(refresh->isEnabled());
+        QCOMPARE(rows->currentItem(), event(2));
+        QVERIFY(summary->text().contains("Status unknown") && !summary->text().contains("blocked"));
+        QVERIFY(detail->toPlainText().contains("Earlier change") && detail->toPlainText().contains("private-session"));
+        QVERIFY(!detail->toPlainText().contains("new-session") && !detail->toPlainText().contains("private-review"));
+        QTest::keyClick(rows, Qt::Key_Home);
+        QVERIFY(detail->toPlainText().contains("new-session") && !detail->toPlainText().contains("private-review"));
+        QTest::keyClick(rows, Qt::Key_Tab);
+        QTRY_VERIFY(detail->hasFocus());
+        advance("source-released");
+        QTest::keyClick(detail, Qt::Key_F5);
+        QTRY_VERIFY(refresh->isEnabled() && summary->text().contains("No active reporter"));
+        QVERIFY(summary->text().contains("evicted") && summary->text().contains("no longer retained"));
+        QVERIFY(!rows->currentItem() && detail->toPlainText().isEmpty());
+        QCOMPARE(event(0)->text(0), "Release · Explicit");
+        QTest::keyClick(detail, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), claims);
+        QVERIFY(text->toPlainText().isEmpty() && !preview->toPlainText().contains("private-"));
+        QTest::keyClick(turns, Qt::Key_Space);
+        auto *timeline = modal();
+        QVERIFY(timeline && timeline->objectName() == "reportTimeline");
+        QTRY_VERIFY(timeline->findChild<QLabel *>("timelineStatus")->text().contains("Turn status unknown"));
+        QCOMPARE(timeline->findChild<QTreeWidget *>("timelineSteps")->topLevelItemCount(), 0);
+        QTest::keyClick(timeline, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), claims);
+        QTest::keyClick(claims, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(field->text(), task);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "-intact > proof");
+        QTest::keyClick(origin, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
     void programActivity()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -45179,6 +45297,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "clearActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--completed")
         return QTest::qExec(&test, QStringList{app.applicationName(), "completedTurns"});
+    if (test.panes.size() == 3 && test.panes.first() == "--reporter")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "reporterHistory"});
     if (test.panes.size() == 6 && test.panes.first() == "--activity")
         return QTest::qExec(&test, QStringList{app.applicationName(), "programActivity"});
     if (test.panes.size() == 4 && test.panes.first() == "--observer")

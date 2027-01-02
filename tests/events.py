@@ -243,10 +243,10 @@ if select.select([gate], [], [], 20)[0]:
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
-                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','program.timeline','task.references',
+                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','program.timeline','program.reporter','task.references',
                          'terminal.controls', 'output.bells'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
-                         'viewport.release'}.isdisjoint(examples))
+                         'viewport.release','program.report'}.isdisjoint(examples))
         for name, example in examples.items():
             program, *command = shlex.split(example['command'])
             self.assertEqual(program, 'gentrix')
@@ -1914,6 +1914,24 @@ assert os.read(0, 1) == b'q'
             self.connect(['gents.queue'])(gents_reorder=move)
         self.assertEqual(self.connect(['gents.reorder'])(gents_reorder=move), {'refused': 'denied'})
         self.cli('inspect', OP, failure='Missing')
+
+    def test_reporter_negotiation_never_allows_a_peer_to_supply_a_foreground_pid(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        original = self.status(pane)
+        target = original['target']
+        update = dict(target=target, source=None, after='0', change=dict(status=dict(app='claimed', state='working')))
+        submit = dict(pid=original['pid'], update=update)
+        with self.assertRaises(EOFError):
+            self.connect(['program.reports', 'program.timeline', 'program.reporter'])(report=submit)
+        with self.assertRaises(EOFError):
+            self.connect(['program.report'])(reporter=dict(target=target))
+        self.assertEqual(self.connect(['program.report'])(report=submit), {'refused':'denied'})
+        peer = self.connect(['program.reporter'])
+        self.assertEqual(peer(reporter=dict(target=dict(target, occupant='9'))), {'refused':'stale'})
+        sample = peer(reporter=dict(target=target))['reporter']
+        self.assertEqual((sample['active'], sample['events'], sample['sequence']), (None, [], '0'))
+        self.assertEqual(json.loads(self.cli('reports', pane, '--reporter')), sample)
+        self.assertEqual(self.status(pane), original)
 
     def test_program_reports_are_private_claims_not_requests_or_process_identity(self):
         fake = self.cli('open', '--', '/bin/bash', '-c',

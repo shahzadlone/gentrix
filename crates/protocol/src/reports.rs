@@ -3,6 +3,89 @@ use super::*;
 
 pub const REPORT_LIMIT: usize = 64;
 
+/// Volatile, caller-submitted evidence. Neither the display label nor the
+/// opaque session claim can carry launch instructions or delivery rights.
+pub const REPORTER_LIMIT: usize = 16;
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReporterStatus {
+    pub app: String,
+    pub state: ReportedState,
+    pub kind: Option<ReportedNeed>,
+    pub progress: Option<u8>,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub message: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReportedSession {
+    pub adapter: String,
+    pub session_id: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "snake_case")]
+pub enum ReporterChange {
+    Status(ReporterStatus),
+    Session(ReportedSession),
+    Release {},
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReporterUpdate {
+    pub target: Target,
+    /// Compare with the last owner sequence, including implicit releases.
+    pub after: Revision,
+    /// Absent only to begin a new source on a vacant run.
+    pub source: Option<Revision>,
+    pub change: ReporterChange,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum ReporterRelease {
+    Explicit,
+    Prompt,
+    Foreground,
+    Ended,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReporterEvent {
+    pub source: Revision,
+    pub sequence: Revision,
+    pub group: i32,
+    pub age_ms: u64,
+    pub change: ReporterChange,
+    pub reason: Option<ReporterRelease>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ActiveReporter {
+    pub source: Revision,
+    pub group: i32,
+    pub status: Option<ReporterStatus>,
+    pub session: Option<ReportedSession>,
+}
+
+#[derive(Debug, Serialize, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+pub struct ReporterHistory {
+    pub target: Target,
+    pub sequence: Revision,
+    pub foreground: Option<i32>,
+    pub active: Option<ActiveReporter>,
+    pub evicted: bool,
+    pub events: Vec<ReporterEvent>,
+}
+
 /// Observed root transitions, not a native session ledger. A boundary
 /// releases the previous claim without manufacturing a final outcome.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

@@ -800,6 +800,302 @@ input()
         self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
 
 
+    def _start_reporter(self):
+        # Keep instructions off the PTY: reports must not need a writer grant
+        # or accidentally appear in terminal output.
+        self.instructions = self.fifo('instructions')
+        self.replies = self.fifo('replies')
+        self.pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import json, os, signal, subprocess, sys
+from concurrent.futures import ThreadPoolExecutor
+
+def report(data):
+    env = os.environ.copy()
+    if 'task' in request:
+        env['GENTRIX_TASK'] = request['task']
+    args = request.get('args', ['--caller'] if data is None else ['--stdin'])
+    result = subprocess.run([sys.argv[1], 'report', *args], env=env,
+                            input=b'' if data is None else data.encode(), capture_output=True,
+                            start_new_session=request.get('detached', False),
+                            preexec_fn=os.setpgrp if request.get('background') else None, timeout=4)
+    return result.returncode, result.stdout.decode(), result.stderr.decode()
+
+with open('instructions') as commands, open('replies', 'w') as replies:
+    for line in commands:
+        request = json.loads(line)
+        if request == 'prompt':
+            os.write(1, b'\x1b]133;A\x07at-prompt')
+        elif request == 'leave leader':
+            signal.signal(signal.SIGHUP, signal.SIG_IGN)
+            if os.fork():
+                os._exit(17)
+        elif request == 'finish':
+            break
+        else:
+            if request.get('handoff'):
+                child = os.fork()
+                if child:
+                    os.waitpid(child, 0)
+                    os._exit(0)
+                os.setpgrp()
+                signal.signal(signal.SIGTTOU, signal.SIG_IGN)
+                os.tcsetpgrp(0, os.getpgrp())
+            if 'race' in request:
+                with ThreadPoolExecutor(max_workers=2) as pool:
+                    result = list(pool.map(report, [request['data'], request['race']]))
+            else:
+                result = [report(request['data'])]
+            print(json.dumps(result), file=replies, flush=True)
+            continue
+        print('null', file=replies, flush=True)
+''', self.bin / 'gentrix')
+        status = self.status(self.pane)
+        self.target, self.leader = status['target'], status['pid']
+
+    def _report_command(self, command):
+        line = json.dumps(command, ensure_ascii=False).encode() + b'\n'
+        self.assertEqual(os.write(self.instructions, line), len(line))
+        if command != 'finish':
+            return json.loads(until(self.replies, b'\n'))
+
+    def _report(self, body=None, *, failure=None, race=None, **options):
+        if race is not None:
+            options['race'] = json.dumps(race)
+        data = json.dumps(body, ensure_ascii=False) if isinstance(body, dict) else body
+        results = self._report_command(dict(options, data=data))
+        if race is not None:
+            winner, = [i for i, (code, _, _) in enumerate(results) if code == 0]
+            self.assertEqual(json.loads(results[1 - winner][1]), {'refused': 'stale'})
+            return winner, json.loads(results[winner][1])
+        (code, out, err), = results
+        if failure:
+            self.assertGreater(code, 0, (body, out, err))
+            if failure is True:
+                self.assertTrue(not out or set(json.loads(out)) == {'refused'}, out)
+            else:
+                self.assertEqual(json.loads(out), {'refused': failure}, err)
+        else:
+            self.assertEqual(code, 0, err)
+            return json.loads(out)
+
+    def _report_snapshot(self, caller=True):
+        def without_ages(snapshot):
+            ages = [event.pop('ageMs') for event in snapshot['events']]
+            self.assertTrue(all(age >= 0 for age in ages))
+            self.assertEqual(ages, sorted(ages))
+            return snapshot
+        view = without_ages(json.loads(self.cli('reports', self.pane, '--reporter',
+                                                '--target', json.dumps(self.target))))
+        if caller:
+            self.assertEqual(without_ages(self._report()), view)
+        return view
+
+    def test_reporter_session_status_and_release_are_private_and_source_bound(self):
+        self._start_reporter()
+        pane, group = self.pane, self.leader
+        initial = dict(target=self.target, sequence='0', foreground=group, active=None, evicted=False, events=[])
+        self.assertEqual(self._report_snapshot(), initial)
+        before = self.status(pane)
+        cursor = json.loads(self.cli('events'))['resume']
+        first = dict(adapter='gents', sessionId='private-session')
+        claim = dict(target=self.target, after='0', source=None, change=dict(session=first))
+        self.assertEqual(self._report(claim), dict(target=self.target, sequence='1', source='1'))
+        active = dict(source='1', group=group, status=None, session=first)
+        event = dict(source='1', sequence='1', group=group, change=claim['change'], reason=None)
+        self.assertEqual(self._report_snapshot(), dict(initial, sequence='1', active=active, events=[event]))
+
+        blocked = dict(app='private-app', state='blocked', kind='permission', progress=0,
+                       title='private-title', message='private-message')
+        update = dict(claim, source='1', after='1', change=dict(status=blocked))
+        for wrong in [claim, dict(update, source=None), dict(update, source='2'), dict(update, after='0')]:
+            self._report(wrong, failure='stale')
+        self.assertEqual(self._report(update), dict(target=self.target, sequence='2', source='1'))
+        self.assertEqual(self._report_snapshot()['active'], dict(active, status=blocked))
+        self._report(dict(update, after='2', change=dict(status=dict(app='private-app', state='working'))))
+        self._report(dict(update, after='3', change=dict(status=dict(app='private-app', state='done'))))
+        done = dict(app='private-app', state='done', progress=None, kind=None, title='', message='')
+        self.assertEqual(self._report_snapshot()['active'], dict(active, status=done))
+        second = dict(adapter='other', sessionId='private-replacement')
+        self._report(dict(update, after='4', change=dict(session=second)))
+        state = self._report_snapshot()
+        self.assertEqual(state['active'], dict(active, session=second))
+        self.assertEqual([e['change'] for e in state['events']], [
+            dict(session=second), dict(status=done), dict(status=dict(done, state='working')),
+            dict(status=blocked), dict(session=first)])
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(json.loads(self.cli('events', '--after', cursor))['events'], [])
+        for args in [('list',), ('events',), ('reports', pane), ('reports', pane, '--timeline'), ('completed',)]:
+            self.assertNotIn('private-', self.cli(*args))
+        self.assertEqual(json.loads(self.cli('reports', pane))['osc7501'], [])
+        self.assertEqual(json.loads(self.cli('reports', pane, '--timeline'))['steps'], [])
+        self.assertEqual(json.loads(self.cli('completed'))['runs'], [])
+
+        release = dict(update, after='5', change=dict(release={}))
+        self.assertEqual(self._report(release), dict(target=self.target, sequence='6', source='1'))
+        released = self._report_snapshot()
+        self.assertIsNone(released['active'])
+        self.assertEqual(released['events'][0], dict(event, sequence='6', reason='explicit', change=release['change']))
+        self._report(release, failure='stale')
+        self._report(dict(release, after='6', source=None), failure=True)
+        self.assertEqual(self._report(dict(claim, after='6')), dict(target=self.target, sequence='7', source='7'))
+        self._report(dict(update, after='7'), failure='stale')
+        self.assertEqual(self._report_snapshot()['active'], dict(active, source='7'))
+        self.assertEqual(self.status(pane)['grants'], before['grants'])
+
+    def test_reporter_competing_updates_commit_only_one_change(self):
+        self._start_reporter()
+        claim = dict(target=self.target, after='0', source=None, change=dict(status=dict(app='app', state='working')))
+        self._report(claim)
+        choices = [dict(app='app', state='blocked', kind=kind, title='', message='', progress=None)
+                   for kind in ('auth', 'question')]
+        left, right = [dict(claim, source='1', after='1', change=dict(status=s)) for s in choices]
+        winner, receipt = self._report(left, race=right)
+        self.assertEqual(receipt, dict(target=self.target, sequence='2', source='1'))
+        snapshot = self._report_snapshot()
+        self.assertEqual(snapshot['active']['status'], choices[winner])
+        self.assertEqual([e['sequence'] for e in snapshot['events']], ['2', '1'])
+        self.assertEqual(snapshot['events'][0]['change'], dict(status=choices[winner]))
+
+    def test_reporter_rejects_malformed_changes_without_consuming_a_sequence(self):
+        self._start_reporter()
+        status = dict(app='app', state='working')
+        session = dict(adapter='tool', sessionId='session')
+        valid = dict(target=self.target, after='0', source=None, change=dict(status=status))
+        for args in [[], ['--caller', '--stdin'], ['--stdin', '--stdin'], ['--stdin', self.pane]]:
+            self._report(valid, args=args, failure=True)
+        for bad in ['{', json.dumps(valid) + '{}', dict(valid, extra=True), dict(valid, after=0),
+                    dict(valid, after='00'), dict(valid, change=dict(status=status, session=session)),
+                    dict(valid, change=dict(launch={})), dict(valid, change={})]:
+            self._report(bad, failure=True)
+        for invalid in [dict(state='working'), dict(app='tool'), dict(status, extra=True),
+                        dict(status, app='é' * 48 + 'a'), dict(status, title='é' * 64 + 'a'),
+                        dict(status, message='é' * 256 + 'a'), dict(status, app='a\x1b'),
+                        dict(status, title='a\u202e'), dict(status, message='a\nb'),
+                        dict(status, state='finished'), dict(status, kind='permission'),
+                        dict(status, state='blocked', kind='approve'),
+                        *(dict(status, progress=p) for p in (-1, 101, 2.5, '1', True))]:
+            with self.subTest(status=invalid):
+                self._report(dict(valid, change=dict(status=invalid)), failure=True)
+        for invalid in [dict(adapter='tool'), dict(sessionId='id'), dict(session, extra=True),
+                        dict(session, adapter='é' * 32 + 'a'), dict(session, sessionId='é' * 256 + 'a'),
+                        dict(session, adapter='a\x7f'), dict(session, sessionId='id\u2066')]:
+            with self.subTest(session=invalid):
+                self._report(dict(valid, change=dict(session=invalid)), failure=True)
+        self.assertEqual(self._report_snapshot()['events'], [])
+        self.assertEqual(self._report(valid), dict(target=self.target, sequence='1', source='1'))
+        self._report(dict(valid, after='1', source='1', change=dict(release=dict(extra=True))), failure=True)
+        self.assertEqual(self._report_snapshot()['active']['source'], '1')
+
+    def test_reporter_byte_limits_eviction_and_reset_do_not_reuse_sequences(self):
+        self._start_reporter()
+        session = dict(adapter='é' * 32, sessionId='é' * 256)
+        claim = dict(target=self.target, after='0', source=None, change=dict(session=session))
+        self._report(claim)
+        status = dict(app='é' * 48, state='idle', kind=None, progress=100, title='é' * 64, message='é' * 256)
+        update = dict(claim, after='1', source='1', change=dict(status=status))
+        self._report(update)
+        self.assertEqual(self._report_snapshot()['active'],
+                         dict(source='1', group=self.leader, session=session, status=status))
+        for after in range(2, 16):
+            self._report(dict(update, after=str(after), change=dict(status=dict(app='a', state='working', progress=after))))
+        full = self._report_snapshot()
+        self.assertIsNone(full['active']['session'])  # a different reported app cannot inherit it
+        self.assertFalse(full['evicted'])
+        self.assertEqual(full['events'][-1]['change'], claim['change'])
+        self._report(dict(update, after='16'))
+        clipped = self._report_snapshot()
+        self.assertTrue(clipped['evicted'])
+        self.assertEqual([e['sequence'] for e in clipped['events']], [str(i) for i in range(17, 1, -1)])
+        self.assertEqual(clipped['active'], full['active'] | dict(status=status))
+        self.assertEqual({e['source'] for e in clipped['events']}, {'1'})
+
+        fd, client = self.terminal('terminal', self.pane, 'reset')
+        until(fd, b'[Cancel]: ')
+        os.write(fd, f'reset {self.pane}\n'.encode())
+        self.assertEqual(client.wait(timeout=5), 0)
+        reset = self._report_snapshot()
+        self.assertIsNone(reset['active'])
+        self.assertEqual(reset['events'], [])
+        self.assertTrue(reset['evicted'])
+        self.assertGreater(int(reset['sequence']), 17)
+        self._report(claim, failure='stale')
+        self._report(dict(update, after='17'), failure='stale')
+        next_sequence = str(int(reset['sequence']) + 1)
+        self.assertEqual(self._report(dict(claim, after=reset['sequence'])),
+                         dict(target=self.target, source=next_sequence, sequence=next_sequence))
+
+    def test_reporter_requires_own_task_session_and_foreground_group(self):
+        import subprocess
+        self._start_reporter()
+        other = self.cli('open', '--', '/bin/cat')
+        foreign = json.loads(self.cli('address', other))
+        task = json.loads(self.cli('address', self.pane))['task']
+        claim = dict(target=self.target, after='0', source=None,
+                     change=dict(session=dict(adapter='gents', sessionId='private-session')))
+        wrong = dict(claim, target=foreign['target'])
+        self._report(wrong, failure=True)
+        self._report(dict(claim, target=dict(self.target, occupant='2')), failure='stale')
+        self.cli('reports', self.pane, '--reporter', '--target', json.dumps(foreign['target']), failure='Stale')
+        self._report(claim, background=True, failure='denied')
+        self._report(claim)
+        update = dict(claim, after='1', source='1', change=dict(release={}))
+        self._report(update, background=True, failure='denied')
+        for options, write in [(dict(task='task:' + foreign['task']), wrong), (dict(detached=True), update)]:
+            self._report(failure=True, **options)
+            self._report(write, failure=True, **options)
+        for env in [self.env, dict(self.env, GENTRIX_TASK='task:' + task)]:
+            for flag in ['--caller', '--stdin']:
+                result = subprocess.run([self.bin / 'gentrix', 'report', flag], cwd=self.root, env=env,
+                                        input=json.dumps(update).encode() if flag == '--stdin' else b'',
+                                        capture_output=True, timeout=5)
+                self.assertGreater(result.returncode, 0)
+                self.assertNotIn(b'private-session', result.stdout + result.stderr)
+        self.assertEqual(self._report_snapshot()['sequence'], '1')
+        self.assertEqual(json.loads(self.cli('reports', other, '--reporter'))['events'], [])
+
+    def test_reporter_handoff_releases_before_the_next_foreground_update(self):
+        self._start_reporter()
+        claim = dict(target=self.target, after='0', source=None,
+                     change=dict(session=dict(adapter='tool', sessionId='first')))
+        self._report(claim)
+        old = dict(claim, after='1', source='1', change=dict(status=dict(app='a', state='working')))
+        # The new process group submits first, without an intervening observation.
+        self._report(old, handoff=True, failure='stale')
+        group = self.status(self.pane)['foreground']
+        self.assertNotEqual(group, self.leader)
+        released = self._report_snapshot()
+        self.assertEqual(released['foreground'], group)
+        self.assertIsNone(released['active'])
+        self.assertEqual(released['events'][0], dict(sequence='2', source='1', group=self.leader,
+                                                       change=dict(release={}), reason='foreground'))
+        second = dict(adapter='tool', sessionId='second')
+        self._report(dict(claim, after='2', change=dict(session=second)))
+        self._report(dict(claim, after='3', source='1'), failure='stale')
+        self.assertEqual(self._report_snapshot()['active'], dict(group=group, source='3', session=second, status=None))
+
+    def test_reporter_prompt_and_leader_exit_each_release_once(self):
+        self._start_reporter()
+        claim = dict(target=self.target, after='0', source=None, change=dict(status=dict(app='a', state='error')))
+        self._report(claim)
+        self._report_command('prompt')
+        self.cli('wait-output', self.pane, '3', '--screen', 'at-prompt')
+        prompt = self._report_snapshot()
+        self.assertIsNone(prompt['active'])
+        self.assertEqual(prompt['events'][0], dict(sequence='2', source='1', group=self.leader,
+                                                   change=dict(release={}), reason='prompt'))
+        self._report(dict(claim, after='2'))
+        self._report_command('leave leader')
+        leader = json.loads(self.cli('wait', self.pane, '3', '--exit'))
+        self.assertEqual((leader['exit'], leader['eof']), (17, False))
+        ended = self._report_snapshot(caller=False)
+        self.assertIsNone(ended['active'])
+        self.assertEqual(ended['events'][0], dict(sequence='4', source='3', group=self.leader,
+                                                  change=dict(release={}), reason='ended'))
+        self._report_command('finish')
+        self.cli('wait', self.pane, '3')
+        self.assertEqual(self._report_snapshot(caller=False)['events'], ended['events'])
+        self.assertEqual(json.loads(self.cli('completed'))['runs'], [])
+
     def test_foreground_pipeline_releases_the_old_claim_without_inventing_a_result(self):
         os.mkfifo(self.root / 'handoff')
         gate = open(self.root / 'handoff', 'r+b', buffering=0)

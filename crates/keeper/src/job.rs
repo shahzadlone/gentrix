@@ -3,6 +3,7 @@
 pub(super) mod managed;
 mod mouse;
 mod reading;
+mod reporter;
 
 use crate::pty::Pty;
 use gentrix_core::Control;
@@ -435,6 +436,7 @@ struct Owner {
     pty: Pty,
     terminal: Terminal,
     report_group: Option<i32>,
+    reporter: reporter::Ledger,
     projection: crate::viewport::Projection,
     pointer: mouse::Pointer,
     paste: crate::paste::Paste,
@@ -482,6 +484,7 @@ impl Owner {
             pty,
             terminal,
             report_group: None,
+            reporter: reporter::Ledger::default(),
             projection: crate::viewport::Projection::default(),
             pointer: mouse::Pointer::default(),
             paste: crate::paste::Paste::default(),
@@ -592,6 +595,7 @@ impl Owner {
                 );
                 self.pidfd = None;
                 self.terminal.end_reports();
+                self.reporter.release(ReporterRelease::Ended);
                 self.lifecycle();
             }
             if fds[1].revents != 0 {
@@ -628,6 +632,8 @@ impl Owner {
                                         | Action::Link(_)
                                         | Action::Reports { .. }
                                         | Action::ReportTimeline { .. }
+                                        | Action::Reporter { .. }
+                                        | Action::Report { .. }
                                         | Action::BlockedReports { .. }
                                 )
                         )
@@ -757,6 +763,7 @@ impl Owner {
     // A positive TIOCGPGRP change is a boundary, not attribution. A
     // missing observation cannot release a report or replace its baseline.
     fn observe_report_group(&mut self, foreground: Option<i32>) {
+        self.reporter.observe(foreground);
         if !self.terminal.has_transient_reports() {
             self.report_group = None;
         } else if let Some(group) = foreground {
@@ -770,7 +777,7 @@ impl Owner {
     }
 
     fn check_report_group(&mut self) {
-        if self.terminal.has_transient_reports() {
+        if self.terminal.has_transient_reports() || self.reporter.active() {
             self.observe_report_group(self.pty.foreground().ok());
         } else {
             self.report_group = None;
@@ -783,6 +790,7 @@ impl Owner {
                 Ok(0) => {
                     self.eof = true;
                     self.terminal.end_reports();
+                    self.reporter.release(ReporterRelease::Ended);
                     self.lifecycle();
                     self.advance()?;
                     self.pty.hangup()?;
@@ -792,9 +800,10 @@ impl Owner {
                 Ok(n) => {
                     // Retire old claims *before* parsing any replacement. No
                     // additional ioctl on the ordinary non-reporting path.
-                    if self.report_group.is_some() {
+                    if self.report_group.is_some() || self.reporter.active() {
                         self.check_report_group();
                     }
+                    let prompts = self.terminal.report_prompts();
                     // The parser consumed the entire fragment even when its reply
                     // outbox filled. Mark the gap; never kill or re-feed the job.
                     if let Err(e) = self.terminal.feed(&buf[..n]) {
@@ -803,7 +812,10 @@ impl Owner {
                         }
                         self.reply_gap = true;
                     }
-                    if self.report_group.is_none() {
+                    if self.terminal.report_prompts() != prompts {
+                        self.reporter.release(ReporterRelease::Prompt);
+                    }
+                    if self.report_group.is_none() && self.terminal.has_transient_reports() {
                         self.check_report_group();
                     }
                     self.sync_mouse(false);
@@ -912,6 +924,8 @@ impl Owner {
                 }
                 self.paste.acknowledge(generation)
             }
+            Action::Reporter { .. } => Ok(self.reporter_history()),
+            Action::Report { pid, update } => self.report(pid, *update),
             Action::ReportTimeline { .. } => {
                 self.check_report_group();
                 let (steps, evicted) = self.terminal.report_timeline();
@@ -1047,6 +1061,9 @@ impl Owner {
                 // Expire every prior cut even for a history-only change.
                 // Neither parsed PTY bytes nor geometry have advanced.
                 self.frame = next;
+                if operation == Maintenance::Reset {
+                    self.reporter.reset();
+                }
                 self.sync_mouse(operation == Maintenance::Reset);
                 Ok(Outcome::Status(self.status()))
             }

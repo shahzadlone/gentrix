@@ -377,6 +377,9 @@ impl Keeper {
                 return self.events(after, edge::Wait::bounded(channel, millis)?);
             }
             Action::Power { instance, change } => return self.power(instance, change),
+            Action::Report { ref update, .. } => {
+                return self.job(update.target)?.request(action, bytes);
+            }
             Action::AdmitBuild(request) => return self.admit_build(request),
             Action::BuildGate { instance, change } => {
                 if instance != self.instance {
@@ -638,6 +641,7 @@ impl Keeper {
             | Action::Capture { target }
             | Action::Reports { target }
             | Action::ReportTimeline { target }
+            | Action::Reporter { target }
             | Action::BlockedReports { target }
             | Action::Link(LinkCell { target, .. })
             | Action::Marked { target, .. }

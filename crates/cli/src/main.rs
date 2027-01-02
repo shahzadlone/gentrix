@@ -34,6 +34,7 @@ mod projects;
 mod recovery;
 mod recovery_folder;
 mod reminders;
+mod reporter;
 mod resources;
 mod scratch;
 mod screen;
@@ -329,6 +330,8 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
   gentrix reports PANE --timeline [--target JSON]  (private root transitions, not native turn receipts)\n\
+  gentrix reports PANE --reporter [--target JSON]  (private caller-submitted status, session and release history)\n\
+  gentrix report --caller | report --stdin  (inside the reporting terminal; submit only from the current foreground group)\n\
   gentrix completed [--instance BOOT KEEPER]  (private retained terminal turn results; does not mark read)\n\
   gentrix completed open|unread --stdin --instance BOOT KEEPER  (one exact turn and receipt revision; device only)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
@@ -1011,6 +1014,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     match (command.as_str(), rest) {
         ("start", []) => println!("{}", serde_json::to_string(&client.instance())?),
         ("completed", args) => completed::run(&mut client, args, expected.is_some())?,
+        ("report", args) => reporter::caller(&mut client, args)?,
         ("power", args) => power(&mut client, args)?,
         ("build-gate", args) => build::gate(&mut client, args)?,
         ("scratch", args) if expected.is_some() => scratch::run(&mut client, args)?,
@@ -1645,6 +1649,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
                     let action = match pinned(target, args)? {
                         [] => Action::Reports { target },
                         [flag] if flag == "--timeline" => Action::ReportTimeline { target },
+                        [flag] if flag == "--reporter" => {
+                            return reporter::inspect(&mut client, target);
+                        }
                         _ => return Err(invalid()),
                     };
                     let timeline = matches!(action, Action::ReportTimeline { .. });

@@ -569,6 +569,48 @@ time.sleep(15)
         self.assertEqual((survivor['target'], survivor['grants']), (live['target'], before['grants']))
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
 
+    def test_reporter_lives_at_the_managed_owner_until_loss_without_trusting_the_name(self):
+        pane = self.launch('--', '/usr/bin/python3', '-c', r'''
+import json, subprocess, sys
+cli = sys.argv[1]
+print('ready', flush=True)
+input()
+head = json.loads(subprocess.check_output([cli, 'report', '--caller']))
+source = None
+for i in range(17):
+    change = (dict(session=dict(adapter='native', sessionId='private-session')) if not i else
+              dict(status=dict(app='assistant', state='blocked', kind='question', title='"'*128, message='\\'*512)))
+    update = dict(target=head['target'], source=source, after=head['sequence'], change=change)
+    head = json.loads(subprocess.check_output([cli, 'report', '--stdin'], input=json.dumps(update).encode()))
+    source = head['source']
+print('published', flush=True)
+input()
+''', BIN / 'gentrix')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        before = self.status(pane)
+        target = before['target']
+        self.cli('send', pane, data=b'\n')
+        self.cli('wait-output', pane, '6', '--screen', 'published')
+        args = ('reports', pane, '--reporter', '--target', json.dumps(target))
+        sample = json.loads(self.cli(*args))
+        self.assertEqual(sample['active']['session']['sessionId'], 'private-session')
+        self.assertEqual((sample['evicted'], sample['sequence'], sample['active']['source']), (True, '17', '1'))
+        self.assertEqual([e['sequence'] for e in sample['events']], [str(i) for i in range(17, 1, -1)])
+        self.assertEqual(sample['events'][-1]['change']['status']['message'], '\\'*512)
+        self.assertEqual(json.loads(self.cli('reports', pane))['osc7501'], [])
+        self.assertEqual(json.loads(self.cli('completed'))['runs'], [])
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual(json.loads(self.cli(*args))['active'], sample['active'])
+        self.assertNotIn('private-session', self.cli('saved'))
+        self.assertEqual(self.status(pane)['grants']['writer']['owner'], before['grants']['writer']['owner'])
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        cursor = json.loads(self.cli('events'))['resume']
+        self.kill_unit('owner', target, [owner])
+        lost, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
+        self.assertIn('ownerLoss', lost['activity']['program'])
+        self.cli(*args, failure='Offline')
+
     def test_blocked_scan_distinguishes_missing_owner_from_no_claim(self):
         group = self.cli('space-new', 'Separate')
         pane = self.launch('--', '/bin/sh', '-c', r"printf '\033]7501;state=blocked\007ready'; exec /bin/cat")

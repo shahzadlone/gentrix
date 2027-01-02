@@ -668,6 +668,10 @@ impl Terminal {
         self.replies.reports.end();
     }
 
+    pub(super) fn report_prompts(&self) -> u64 {
+        self.replies.reports.prompts
+    }
+
     pub(super) fn has_transient_reports(&self) -> bool {
         self.replies.reports.has_transients()
     }

@@ -1241,6 +1241,7 @@ fn main() -> io::Result<()> {
                 request.action,
                 Action::ReviewEnd { .. }
                     | Action::AdmitBuild(_)
+                    | Action::Report { .. }
                     | Action::GentsLink { .. }
                     | Action::GentsLinked { .. }
                     | Action::TaskReferences { .. }
@@ -1299,6 +1300,9 @@ fn main() -> io::Result<()> {
                         }),
                         keeper,
                     }
+                }
+                Action::Report { pid, .. } if pid != client.peer_pid()? => {
+                    Outcome::Refused(Refusal::Denied)
                 }
                 Action::AdmitBuild(request) if request.pid != client.peer_pid()? => {
                     Outcome::Refused(Refusal::Denied)
