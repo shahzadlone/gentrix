@@ -27,6 +27,7 @@
 #include "pressure.h"
 #include "profile.h"
 #include "question_delivery.h"
+#include "programs.h"
 #include "projects.h"
 #include "rail_width.h"
 #include "rearrange.h"
@@ -3122,6 +3123,10 @@ private:
         view(files, "Show the Files panel for the pinned or active project. No new tab.");
         view(changes, "Show working files and staged changes in the project panel. No new tab.");
         view(activity, "Inspect local program exits and output. No new tab.");
+        views.choices.append({"Available programs", "Check local executable paths and integration levels. Nothing starts.",
+                              "Show programs", [this, current, owner = layout["instance"].toObject()] {
+            if (current()) showPrograms(pages->window(), owner);
+        }});
         views.choices.append({"Work · Gents sessions", "Inspect existing sessions and pending requests. No new tab or message.",
                               "Show Work", [this, layout, ticket, current] {
             if (current()) showGents(pages->window(), layout["instance"].toObject(), {}, !readOnly && !storageBlocked,
@@ -3313,6 +3318,10 @@ private:
                         notice->show();
                     }
                 }, linked, referenceLog());
+        }});
+        items.append({"programs.available", "Available programs", "Check local executable paths and integration levels without starting a program.",
+                      {}, !layout.isEmpty(), false, [this, current, owner = layout["instance"].toObject()] {
+            if (current()) showPrograms(pages->window(), owner);
         }});
         items.append({"gents.read", "Gents sessions", "Work · Inspect an existing local session and its pending queue. No messages sent.",
                       {}, !layout.isEmpty(), false, [this, current, ticket, linked, owner = layout["instance"].toObject()] {

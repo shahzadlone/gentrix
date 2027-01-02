@@ -27,6 +27,7 @@ mod placements;
 mod private;
 mod private_copy;
 mod program_wait;
+mod programs;
 mod project_file;
 mod projects;
 mod recovery;
@@ -51,6 +52,7 @@ use std::{
 
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix help\n\
+  gentrix programs [--stdin]  (offline; local executable checks only, or one JSON command on stdin)\n\
   gentrix completions bash|zsh|fish  (temporary script on stdout; no profile changes)\n\
   gentrix completions bash|zsh|fish review DIRECTORY | completions bash|zsh|fish install DIRECTORY REVIEW\n\
   gentrix config [--file PATH] init|show|desktop|check [--strict] [SOURCE]|explain KEY|export --exact\n\
@@ -413,33 +415,33 @@ impl ShellProbe {
 
 // A local preflight, not proof that exec will succeed. In particular, do
 // not execute a script to test its interpreter or read its startup files.
-fn shell_probe(program: Option<&str>) -> ShellProbe {
+fn executable_probe(path: &str) -> (&'static str, Option<ShellFile>) {
     use std::os::unix::fs::MetadataExt;
-    let mut file = None;
-    let status = match program {
-        None => "invalid",
-        Some(path) => match std::fs::metadata(path) {
-            Ok(meta) if meta.is_file() => {
-                let path = std::ffi::CString::new(path).expect("environment values contain no NUL");
-                // SAFETY: the path is terminated and remains live through access.
-                if unsafe { libc::access(path.as_ptr(), libc::X_OK) } == 0 {
-                    file = Some(ShellFile(
-                        meta.dev(),
-                        meta.ino(),
-                        meta.len(),
-                        meta.ctime(),
-                        meta.ctime_nsec(),
-                    ));
-                    "executable"
-                } else {
-                    "notExecutable"
-                }
-            }
-            Ok(_) => "notExecutable",
-            Err(e) if e.kind() == io::ErrorKind::NotFound => "missing",
-            Err(_) => "unavailable",
-        },
+    let meta = match std::fs::metadata(path) {
+        Ok(meta) if meta.is_file() => meta,
+        Ok(_) => return ("notExecutable", None),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return ("missing", None),
+        Err(_) => return ("unavailable", None),
     };
+    let path = std::ffi::CString::new(path).expect("a file path contains no NUL");
+    // SAFETY: the path is terminated and remains live through access.
+    if unsafe { libc::access(path.as_ptr(), libc::X_OK) } != 0 {
+        return ("notExecutable", None);
+    }
+    (
+        "executable",
+        Some(ShellFile(
+            meta.dev(),
+            meta.ino(),
+            meta.len(),
+            meta.ctime(),
+            meta.ctime_nsec(),
+        )),
+    )
+}
+
+fn shell_probe(program: Option<&str>) -> ShellProbe {
+    let (status, file) = program.map_or(("invalid", None), executable_probe);
     let source = if env::var_os("SHELL").is_some() {
         "SHELL"
     } else {
@@ -695,6 +697,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     }
     if command == "completions" {
         return completions::run(rest);
+    }
+    if command == "programs" {
+        return programs::inspect(rest);
     }
     if command == "window-share" {
         return window_share::run(rest);

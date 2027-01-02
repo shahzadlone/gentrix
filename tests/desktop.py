@@ -3657,6 +3657,30 @@ with open('typed', 'wb', buffering=0) as record:
         tab, = json.loads(self.cli('tabs'))['layout']['tabs']
         self.assertEqual(tab['revision'], '9')
 
+    def test_available_programs_checks_client_path_without_launching_or_losing_input(self):
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        original = self.status(pane)
+        # Only the desktop client sees these directories. Shadow any system
+        # install both before and after the first executable disappears.
+        first = self.root / 'client $tools' / 'gents'
+        second = self.root / 'other tools' / 'gents'
+        for program in (first, second):
+            program.parent.mkdir(mode=0o700)
+            program.write_text('#!/bin/sh\necho launched >> "$HOME/program-launched"\n')
+            program.chmod(0o700)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen',
+                   PATH=os.pathsep.join((str(first.parent), str(second.parent), self.env['PATH'])))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--programs', pane, first, second],
+               cwd=self.root, env=env, timeout=30, check=True)
+        self.assertFalse((self.root / 'program-launched').exists())
+        self.assertEqual((self.root / 'proof').read_text(), 'original-intact\n')
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (original['target'], original['pid']))
+        self.assertEqual(current['grants']['writer']['generation'], '1')
+        self.assertEqual(current['grants']['size'], original['grants']['size'])
+
     def test_gents_unconfigured_leaves_terminal_alone(self):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         self.assertEqual(json.loads(self.cli('gents', 'list', failure='NotConfigured')), {'refused': 'not_configured'})

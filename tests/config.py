@@ -54,6 +54,91 @@ class Config(unittest.TestCase):
         self.assertEqual((result.returncode, result.stderr), (0, b''))
         return result.stdout
 
+    def programs(self, command=None):
+        args = [BIN / 'gentrix', 'programs']
+        data = b''
+        if command is not None:
+            args.append('--stdin')
+            data = json.dumps({'command': command}).encode()
+        result = sp.run(args, env=self.env, cwd=self.home, input=data, capture_output=True, timeout=4)
+        self.assertEqual((result.returncode, result.stderr), (0, b''))
+        return json.loads(result.stdout)
+
+    def test_programs_search_is_private_ordered_and_never_executes_a_known_name(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_bytes(b'private invalid profile')
+        marker = self.home / 'must not run'
+        def install(directory, name, mode=0o700):
+            path = self.home / directory / name
+            path.parent.mkdir(exist_ok=True)
+            path.write_text(f'#!/bin/sh\necho "$@" > "{marker}"\n')
+            path.chmod(mode)
+            return path
+        install('.', 'gents')
+        install('relative', 'gents')
+        first = install('one', 'gents', 0o600)
+        second = install("two's tools", 'gents')
+        extra = install('three', 'gents')
+        custom = install("two's tools", "literal ; $(bad) ' cmd")
+        install('one', 'claude', 0o600)
+        (first.parent / 'pi').mkdir()
+        (first.parent / 'omp').symlink_to(first.parent / 'omp')
+        (first.parent / 'opencode').symlink_to(extra)
+        os.mkfifo(first.parent / 'gemini', 0o700)
+        self.env['PATH'] = os.pathsep.join(('', '.', 'relative', '/bad\u202eplace', '/private\udcff',
+            str(first.parent), str(second.parent), str(second.parent) + '/', str(extra.parent)))
+        self.env['GENTRIX_GENTS_RC8'] = '/different/private/native'
+        report = self.programs()
+        self.assertEqual((report['source'], report['skipped'], report['pathAvailable']), ('client', 5, True))
+        self.assertNotIn('private', str(report))
+        rows = {r['command']:r for r in report['programs']}
+        self.assertEqual(set(rows['gents']), {'name', 'command', 'status', 'path', 'alternatives'})
+        self.assertEqual((rows['gents']['path'], rows['gents']['alternatives']), (str(second), 1))
+        self.assertEqual(rows['opencode']['path'], str(first.parent / 'opencode'))
+        for key, status in [('claude','notExecutable'), ('pi','notExecutable'), ('gemini','notExecutable'),
+                            ('codex','missing'), ('omp','unavailable')]:
+            self.assertEqual((rows[key]['status'], rows[key]['path']), (status, None))
+        self.assertEqual(self.programs(custom.name)['programs'][0]['path'], str(custom))
+        first.chmod(0o700)
+        row, = self.programs('gents')['programs']
+        self.assertEqual((row['path'], row['alternatives']), (str(first), 2))
+        self.assertFalse(marker.exists())
+        self.assertEqual(self.path.read_bytes(), b'private invalid profile')
+        self.assertFalse((self.home / 'gentrix').exists())
+
+    def test_programs_absolute_check_survives_absent_truncated_or_unsafe_search(self):
+        exe = self.home / 'codex'
+        exe.symlink_to('/bin/true')
+        for path, skipped in [(None, 0), ('', 1), ('.:../other', 2)]:
+            if path is not None:
+                self.env['PATH'] = path
+            result = self.programs('codex')
+            self.assertEqual((result['pathAvailable'], result['skipped']), (path is not None, skipped))
+            self.assertEqual(result['programs'][0]['status'], 'unavailable')
+            exact = self.programs(str(exe))
+            self.assertEqual(exact['skipped'], 0)
+            self.assertEqual(exact['programs'][0]['path'], str(exe))
+        self.env['PATH'] = ':'.join([str(self.home / str(n)) for n in range(64)] + [str(self.home)])
+        result = self.programs('codex')
+        self.assertEqual(result['skipped'], 1)
+        self.assertIsNone(result['programs'][0]['path'])
+        self.env['PATH'] = self.env['PATH'].split(':', 1)[1]
+        self.assertEqual(self.programs('codex')['programs'][0]['path'], str(exe))
+        exe.unlink()
+        self.assertEqual(self.programs(str(exe))['programs'][0]['status'], 'missing')
+
+    def test_programs_reject_ambiguous_commands_and_never_echo_a_bad_path(self):
+        bad = [json.dumps(dict(command=c)).encode() for c in ('', '.', '..', './private', '../private',
+               'bin/private', 'private\x00', 'private\u202e', 'private\n', 'é' * 2048)]
+        bad += [b'{"command":"private","command":"other"}', b'{"command":"private","args":[]}',
+                b'{"command":"private"} {}', b' ' * 32768 + b'{"command":"private"}']
+        for args, data in [(['--stdin'], d) for d in bad] + [(['private'], b''), (['--stdin', 'private'], b'')]:
+            result = sp.run([BIN / 'gentrix', 'programs', *args], env=self.env, cwd=self.home,
+                            input=data, capture_output=True, timeout=4)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertEqual(result.stdout, b'')
+            self.assertNotIn(b'private', result.stderr)
+
     def test_completion_install_pins_script_and_directory_without_touching_a_profile(self):
         self.path.parent.mkdir(parents=True)
         self.path.write_bytes(b'broken private profile')

@@ -12804,6 +12804,119 @@ private slots:
         QTRY_VERIFY(!QApplication::activeModalWidget());
     }
 
+    void availablePrograms()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo original");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo original"));
+
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        const bool native = panes.first() == "--programs-native";
+        if (native) {
+            QTest::keyClick(terminal, Qt::Key_T, Qt::AltModifier);
+            QTRY_VERIFY(modal() && modal()->objectName() == "toolPicker");
+            pickTool("Available programs", "Available programs");
+        } else {
+            QTest::keyClick(terminal, Qt::Key_P, Qt::ControlModifier | Qt::ShiftModifier);
+            QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            QTRY_VERIFY(modal() && modal()->objectName() == "commandPalette");
+            auto *query = modal()->findChild<QLineEdit *>("paletteQuery");
+            QTest::keyClicks(query, "Available programs");
+            QTest::keyClick(query, Qt::Key_Return);
+        }
+        QTRY_VERIFY(modal() && modal()->objectName() == "availablePrograms");
+        auto *dialog = modal();
+        auto *rows = dialog->findChild<QTreeWidget *>("programList");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("programDetail");
+        auto *status = dialog->findChild<QLabel *>("programStatus");
+        auto *command = dialog->findChild<QLineEdit *>("programCommand");
+        auto *check = dialog->findChild<QPushButton *>("programCheck");
+        auto *refresh = dialog->findChild<QPushButton *>("programRefresh");
+        auto *copy = dialog->findChild<QPushButton *>("programCopy");
+        auto *adapter = dialog->findChild<QPushButton *>("programAdapter");
+        QVERIFY(rows && detail && status && command && check && refresh && copy && adapter);
+        QTRY_VERIFY(rows->topLevelItemCount() > 1 && refresh->isEnabled());
+        QVERIFY(rows->selectedItems().isEmpty() && !copy->isEnabled() && !adapter->isEnabled());
+        QVERIFY(status->text().contains("Client PATH") && detail->isReadOnly());
+        const auto selectGents = [rows] {
+            auto *gents = rows->findItems("Gents", Qt::MatchExactly).value(0);
+            QVERIFY(gents);
+            rows->scrollToItem(gents);
+            QTest::mouseClick(rows->viewport(), Qt::LeftButton, {}, rows->visualItemRect(gents).center());
+            auto *table = QAccessible::queryAccessibleInterface(rows)->tableInterface();
+            QVERIFY(table);
+            auto *cell = table->cellAt(rows->indexOfTopLevelItem(gents), 0);
+            QVERIFY(cell && cell->state().selected);
+            const auto spoken = cell->text(QAccessible::Name);
+            QVERIFY2(spoken.contains("Gents") && spoken.contains("Executable"), qPrintable(spoken));
+        };
+        selectGents();
+        QVERIFY(copy->isEnabled() && adapter->isEnabled());
+        QVERIFY(detail->toPlainText().contains(panes[2]) && detail->toPlainText().contains("Native session: not checked"));
+        QTest::keyClick(adapter, Qt::Key_Space);
+        if (native) {
+            QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Adapter checked"), 9000);
+            const auto proof = detail->toPlainText();
+            QVERIFY2(proof.contains("Path: " + panes[2]) && proof.contains("Node executable: " + panes[3]), qPrintable(proof));
+            QVERIFY(proof.contains("History: supported") && proof.contains("Manual continuation: supported"));
+            QVERIFY(proof.contains("gents.requests") && proof.contains("gents.continuation"));
+            QVERIFY(status->text().contains("sign-in not checked"));
+            QTest::keyClick(copy, Qt::Key_Space);
+            QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+            if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                QVERIFY(dialog->grab().save(capture + ".programs-native.png", "PNG"));
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!modal());
+            return;
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(status->text().contains("Not configured"), 9000);
+        QVERIFY(copy->isEnabled() && detail->toPlainText().contains(panes[2]));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".programs.png", "PNG"));
+
+        // A literal path with spaces and a dollar sign is not a command line.
+        command->setFocus();
+        QTest::keyClicks(command, panes[2]);
+        QTest::keyClick(command, Qt::Key_Return);
+        QTRY_VERIFY(rows->topLevelItemCount() == 1 && rows->currentItem() && copy->isEnabled());
+        QCOMPARE(rows->currentItem()->text(0), panes[2]);
+        QVERIFY(!adapter->isEnabled());
+        QTest::keyClick(copy, Qt::Key_Space);
+        QCOMPARE(QApplication::clipboard()->text(), panes[2]);
+
+        QVERIFY(QFile::remove(panes[2]));
+        QApplication::clipboard()->setText("keep");
+        QTest::keyClick(check, Qt::Key_Space);
+        QTRY_VERIFY(rows->currentItem() && rows->currentItem()->text(1) == "Missing");
+        QCOMPARE(rows->currentItem()->text(0), panes[2]);
+        QVERIFY(!copy->isEnabled() && !adapter->isEnabled());
+        QTest::mouseClick(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "keep");
+
+        // Refresh must resolve PATH again, not reuse the earlier executable.
+        QTest::keyClick(refresh, Qt::Key_Space);
+        QTRY_VERIFY(rows->topLevelItemCount() > 1 && refresh->isEnabled());
+        QVERIFY(rows->selectedItems().isEmpty() && !copy->isEnabled());
+        selectGents();
+        QTest::keyClick(copy, Qt::Key_Space);
+        QCOMPARE(QApplication::clipboard()->text(), panes[3]);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(QApplication::focusWidget(), "-intact > proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFileInfo::exists("proof"));
+    }
+
     void gentsSessions()
     {
         QString linkOperation, linkTask, linkRequest;
@@ -45072,6 +45185,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQueue"});
     if (test.panes.size() == 4 && test.panes.first() == "--gents-move")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsMove"});
+    if (test.panes.size() == 4 && (test.panes.first() == "--programs" || test.panes.first() == "--programs-native"))
+        return QTest::qExec(&test, QStringList{app.applicationName(), "availablePrograms"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--gents")
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsSessions"});
     if (test.panes.size() == 3 && (test.panes.first() == "--explain-action" || test.panes.first() == "--explain-empty"))

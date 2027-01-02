@@ -21,7 +21,7 @@ ENDPOINT = 'http://127.0.0.1:9191/api/v0/graphql'
 
 
 @unittest.skipUnless(CLI, 'requires the published Linux rc8 CLI and isolated loopback')
-class Gents(runtime.LocalDesk):
+class InstalledGents(runtime.LocalDesk):
     def setUp(self):
         self.assertEqual([name for _, name in socket.if_nameindex()], ['lo'])
         self.assertTrue(Path(CLI).is_absolute())
@@ -39,7 +39,6 @@ class Gents(runtime.LocalDesk):
                           'llama-cpp', '--inference-url', 'http://127.0.0.1:8080/v1', '--model-name', 'local',
                           '--openai-wire-api', 'chat-completions', live=False)
         self.assertEqual(init['tool_ceiling'], 'meta-only')
-        self.start_server(0)
 
     def start_server(self, runnable):
         self.server = sp.Popen([CLI, 'runtime', 'server', '--p2p-transport', 'none', '--tool-ceiling', 'meta-only',
@@ -69,6 +68,51 @@ class Gents(runtime.LocalDesk):
         runtime.stop(self.node)
         self.env.update(GENTRIX_GENTS_RC8=str(executable), GENTRIX_GENTS_HOME=str(self.runtime))
         self.node = self.service('gentrix-node')
+
+
+class OfflineAdapter(InstalledGents):
+    def test_programs_distinguish_configured_adapter_from_same_named_path_command(self):
+        self.configure(CLI)
+        pane = self.cli('open', '--', '/bin/sh', '-i')
+        before = self.status(pane)
+        # A desktop executable named gents is not the node's typed adapter.
+        self.install.unlink()
+        self.install.write_text('#!/bin/sh\necho ran > "$HOME/client-ran"\n')
+        self.install.chmod(0o700)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', PATH=str(self.root) + ':' + self.env['PATH'])
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        with socket.create_server(('127.0.0.1', 9191)) as listener:
+            sp.run([self.bin / 'gentrix-qt-test', '--programs-native', pane, self.install, CLI],
+                   env=env, cwd=self.root, timeout=30, check=True)
+            self.assertEqual(select.select([listener], [], [], 0)[0], [])
+        self.assertFalse((self.root / 'client-ran').exists())
+        self.assertIn('echo original', self.cli('capture', pane))
+        current, = json.loads(self.cli('list'))
+        self.assertEqual((current['target'], current['pid']), (before['target'], before['pid']))
+
+    def test_adapter_checks_execute_access_without_running_gents_or_contacting_loopback(self):
+        self.install.unlink()
+        shutil.copyfile(CLI, self.install)
+        self.install.chmod(0o400)
+        self.configure(self.install)
+        with socket.create_server(('127.0.0.1', 9191)) as listener:
+            sample = json.loads(self.cli('gents', 'adapter'))['adapter']
+            self.assertIs(sample['executeAccess'], False)
+            self.install.chmod(0o500)
+            fresh = json.loads(self.cli('gents', 'adapter'))['adapter']
+            self.assertIs(fresh['executeAccess'], True)
+            self.assertEqual(fresh['installation'], sample['installation'])
+            self.assertEqual(select.select([listener], [], [], 0)[0], [])
+            self.install.unlink()
+            self.install.write_bytes(b'not the published build')
+            self.cli('gents', 'adapter', failure='UnsupportedBuild')
+
+
+class Gents(InstalledGents):
+    def start_installation(self):
+        super().start_installation()
+        self.start_server(0)
 
     def test_runtime_replacement_does_not_retarget_same_named_session(self):
         self.configure(CLI)
@@ -2384,24 +2428,6 @@ class Gents(runtime.LocalDesk):
         finally:
             self.server.send_signal(signal.SIGCONT)
         self.assertEqual(json.loads(self.cli(*args))['sessionCount'], '1')
-
-    def test_adapter_checks_execute_access_without_running_gents_or_contacting_loopback(self):
-        runtime.stop(self.server)
-        self.install.unlink()
-        shutil.copyfile(CLI, self.install)
-        self.install.chmod(0o400)
-        self.configure(self.install)
-        with socket.create_server(('127.0.0.1', 9191)) as listener:
-            sample = json.loads(self.cli('gents', 'adapter'))['adapter']
-            self.assertIs(sample['executeAccess'], False)
-            self.install.chmod(0o500)
-            fresh = json.loads(self.cli('gents', 'adapter'))['adapter']
-            self.assertIs(fresh['executeAccess'], True)
-            self.assertEqual(fresh['installation'], sample['installation'])
-            self.assertEqual(select.select([listener], [], [], 0)[0], [])
-            self.install.unlink()
-            self.install.write_bytes(b'not the published build')
-            self.cli('gents', 'adapter', failure='UnsupportedBuild')
 
     def test_stall_does_not_block_terminal_or_start_more_readers(self):
         self.configure(CLI)
