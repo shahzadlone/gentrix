@@ -1854,6 +1854,8 @@ Workspace tabs follow the last focused pane’s reported title (`App · …`) wh
 
 To distinguish individual splits, focus one and choose **Name pane in this window…** from the tab menu or Actions (`pane.alias`). The alias follows the pane when it moves. **Search** and **Projects** match it even under a fixed tab name. On the strip, a fixed tab name wins, then the active pane’s alias, then the program title. Clear the alias and save to remove it. Aliases use the same 50-character limit as tab names. Neither changes the shared purpose, `label:` lookup or layout. Closing the window forgets both.
 
+In either name dialog, **Check programs** lists foreground executable names by PID, without command arguments. A pipeline can have several choices. An interpreter may appear instead of a script. The suggestion omits a final `.exe`. **Check folder** reads private task folders and suggests only the foreground group leader’s directory name, not the full path. Neither check changes the field. Choose **Use name** to fill it, edit if needed, then **Save**. The name stays fixed in this window; it doesn’t track later changes.
+
 **Tab icon** in Rename tab adds a shape beside the live map, even with **Maps only**. Changing just the icon keeps the current naming rule. **More tabs** and screen readers identify the shape. It follows the tab in this window, not its position or another tab with the same name. Choose **No icon** to remove it.
 
 In **Rename tab**, press and release Enter to save. If the text changes or another dialog opens during a press, check the name and press again. A fixed name needs more than spaces, combining marks or joiners alone. Control and direction marks aren’t allowed. Enter during text composition doesn’t save the name.

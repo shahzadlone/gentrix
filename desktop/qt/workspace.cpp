@@ -97,8 +97,8 @@ QString paneId(const QJsonValue &target)
 
 class WindowNameDialog final : public QDialog {
 public:
-    WindowNameDialog(QWidget *parent, const QString &address, const QString &fixed, const QString &live = {},
-                     std::optional<TabMark> mark = {})
+    WindowNameDialog(QWidget *parent, const QString &address, const QString &task, const QJsonObject &occupant,
+                     const QString &fixed, const QString &live = {}, std::optional<TabMark> mark = {})
         : QDialog(parent), originalMark(mark.value_or(TabMark::None)), initialLive(fixed.isEmpty() ? live : QString())
     {
         setAttribute(Qt::WA_DeleteOnClose);
@@ -117,6 +117,7 @@ public:
         field->selectAll();
         box->addWidget(field);
         if (mark) addIconPicker(box);
+        if (!task.isEmpty() && !occupant.isEmpty()) addNameChecks(box, task, occupant);
         auto *hint = new QLabel;
         hint->setWordWrap(true);
         hint->setMinimumWidth(360);
@@ -144,6 +145,15 @@ public:
         };
         connect(field, &QLineEdit::textChanged, this, check);
         if (icons) connect(icons, &QComboBox::currentIndexChanged, this, check);
+        if (useName) activation.bind(useName, [this, check] {
+            // An explicit choice stays fixed even if it happens to match
+            // the reported title while the icon is also being edited.
+            initialLive.clear();
+            field->setText(ideas->currentData().toString());
+            check();
+            field->setFocus();
+            field->selectAll();
+        });
         check();
         activation.bind(save, [this] { accept(); });
         activation.bind(cancel, [this] { reject(); });
@@ -159,6 +169,103 @@ public:
     }
 
 private:
+    void addNameChecks(QVBoxLayout *box, const QString &task, const QJsonObject &occupant)
+    {
+        auto *checks = new QHBoxLayout;
+        auto *programs = new QPushButton("Check programs");
+        auto *folder = new QPushButton("Check folder");
+        programs->setObjectName("namePrograms");
+        programs->setToolTip("Read foreground executable names, not command arguments or environment");
+        folder->setObjectName("nameFolder");
+        folder->setToolTip("Read private task folders. Suggest only the foreground group leader’s folder name.");
+        for (auto *button : {programs, folder}) {
+            button->setAutoDefault(false);
+            checks->addWidget(button);
+        }
+        box->addLayout(checks);
+        auto *row = new QHBoxLayout;
+        ideas = new QComboBox;
+        ideas->setObjectName("nameIdeas");
+        ideas->setAccessibleName("Name suggestions at last check");
+        ideas->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+        ideas->setEnabled(false);
+        connect(ideas, &QComboBox::currentIndexChanged, &activation, &FormActivation::cancel);
+        useName = new QPushButton("Use name");
+        useName->setObjectName("useName");
+        useName->setAutoDefault(false);
+        useName->setEnabled(false);
+        row->addWidget(ideas, 1);
+        row->addWidget(useName);
+        box->addLayout(row);
+        auto *status = new QLabel("Optional · Check this pane once. Use name fills the field without saving.");
+        status->setObjectName("nameCheckStatus");
+        status->setWordWrap(true);
+        status->setMinimumHeight(2 * status->fontMetrics().lineSpacing());
+        box->addWidget(status);
+        const auto sample = [this, programs, folder, status, task, occupant](bool directory) {
+            programs->setEnabled(false);
+            folder->setEnabled(false);
+            ideas->clear();
+            ideas->setEnabled(false);
+            useName->setEnabled(false);
+            status->setText(directory ? "Checking private folders for this pane…" : "Checking this pane’s foreground group…");
+            fetch(this, {"jobs", "task:" + task, directory ? "--folders" : "--foreground", "--target",
+                         QString::fromUtf8(QJsonDocument(occupant).toJson(QJsonDocument::Compact))},
+                  [this, programs, folder, status, task, occupant, directory](const QJsonObject &data) {
+                if (!isVisible()) return;
+                programs->setEnabled(true);
+                folder->setEnabled(true);
+                const auto message = directory ? folderName(data, task, occupant) : programNames(data, occupant);
+                ideas->setEnabled(ideas->count() > 0);
+                useName->setEnabled(ideas->isEnabled());
+                status->setText(message);
+                ideas->setAccessibleDescription(message);
+                announce(status, message);
+            });
+        };
+        activation.bind(programs, [sample] { sample(false); });
+        activation.bind(folder, [sample] { sample(true); });
+    }
+
+    bool suggest(const QString &value, int pid)
+    {
+        if (pid <= 0 || value.isEmpty() || value != value.trimmed() || !validName(value)) return false;
+        ideas->addItem("PID " + QString::number(pid) + " · " + value, value);
+        return true;
+    }
+
+    QString folderName(const QJsonObject &data, const QString &task, const QJsonObject &occupant)
+    {
+        if (data["task"] != task || data["target"] != occupant) return "Could not verify folders for this task.";
+        auto job = data["foreground"].toObject();
+        if (job["state"] == "exited") return "Original program exited. No current folder suggested.";
+        if (job["state"] == "same") job = data["leader"].toObject();
+        const auto cwd = job["cwd"].toString();
+        if (job["state"] != "observed" || !cwd.startsWith('/')) return "Foreground folder unavailable. No other folder substituted.";
+        if (!suggest(cwd.section('/', -1), job["pid"].toInt())) return "No usable folder name. Enter a name manually.";
+        return "Foreground group leader’s folder at check. The name won’t follow later changes.";
+    }
+
+    QString programNames(const QJsonObject &data, const QJsonObject &occupant)
+    {
+        const auto job = data["status"].toObject();
+        if (job["target"] != occupant) return "Could not verify programs for this task.";
+        if (!job["exit"].isNull()) return "Original program exited. No current program suggested.";
+        const int group = job["foreground"].toInt();
+        if (group <= 0) return "Foreground group unavailable.";
+        bool partial = data["incomplete"].toBool(true);
+        for (const auto &item : data["processes"].toArray()) {
+            const auto process = item.toObject();
+            if (process["group"].toInt() != group) continue; // Ancestors aren't foreground suggestions.
+            auto value = process["executable"].toString();
+            if (value.size() > 4 && value.endsWith(".exe", Qt::CaseInsensitive)) value.chop(4);
+            if (!suggest(value, process["pid"].toInt())) partial = true;
+        }
+        if (!ideas->count()) return "No usable foreground names. Enter a name manually.";
+        return partial ? "Incomplete check. Only observed, usable foreground names are listed." :
+                         "Foreground executables at check. Interpreters may appear instead of scripts.";
+    }
+
     void addIconPicker(QVBoxLayout *box)
     {
         icons = new QComboBox;
@@ -215,7 +322,9 @@ private:
     }
 
     const TabMark originalMark;
-    const QString initialLive;
+    QString initialLive;
+    QComboBox *ideas = nullptr;
+    QPushButton *useName = nullptr;
     QLineEdit *field = new LocalField;
     QComboBox *icons = nullptr;
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Save | QDialogButtonBox::Cancel);
@@ -316,7 +425,7 @@ public:
             auto *link = links.value(current);
             const auto task = tasks.value(current);
             if (!link || task.isEmpty() || fence.composing || rebuilding || QApplication::activeModalWidget()) return;
-            auto *dialog = new WindowNameDialog(button, "task:" + task + "\nPane " + current, link->alias);
+            auto *dialog = new WindowNameDialog(button, "task:" + task + "\nPane " + current, task, link->target, link->alias);
             connect(dialog, &QDialog::accepted, link, [this, dialog, link, pane = current, task] {
                 if (link->page != this || current != pane || tasks.value(pane) != task || rebuilding) return;
                 link->alias = dialog->name();
@@ -487,7 +596,9 @@ public:
     {
         if (fence.composing || rebuilding || !button)
             return;
-        auto *dialog = new WindowNameDialog(button, "Tab " + id, fixedName, reportedName(), mark);
+        const auto *link = links.value(current);
+        auto *dialog = new WindowNameDialog(button, "Tab " + id + "\nPane " + current, tasks.value(current),
+                                             link ? link->target : QJsonObject{}, fixedName, reportedName(), mark);
         connect(dialog, &QDialog::accepted, this, [this, dialog] {
             mark = dialog->icon();
             fixedName = dialog->name();

@@ -2021,6 +2021,36 @@ os.write(1, b'\r\nkeys-received')
                          b'\x00\x1b[64;5u\x7f\x00\x7f\t\x1b[1;5A!')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
 
+    def test_name_samples_use_the_foreground_pipeline_and_never_replace_a_draft(self):
+        work = self.root / 'private-parent' / 'Build & <work>'
+        work.mkdir(parents=True)
+        tool = self.root / 'Worker.EXE'
+        shutil.copy('/bin/cat', tool)
+        pane = self.cli('open', '--', '/bin/sh', '-i', '-c', r'''
+printf '\033]2;Reported\007'
+/bin/sh -c 'cd "private-parent/Build & <work>" && echo pipeline-ready && exec /bin/cat' private-argument | ./Worker.EXE
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'pipeline-ready')
+        other = self.cli('open', '--', '/bin/true')
+        self.cli('wait', other, '3')
+        layout = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--name-samples', pane], cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'name-saved')
+        tool.unlink()  # No verified executable name for this group member on the next check.
+        os.rename(work, bytes(work.parent) + b'/\xff')
+        (self.root / 'sample-again').touch()
+        out, _ = ui.communicate(timeout=20)
+        self.assertEqual(ui.returncode, 0, out.decode())
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], layout)
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
+        self.assertEqual(self.cli('capture', pane), 'pipeline-ready')
+        self.assertEqual(json.loads(self.cli('search', 'Build & <work>'))['results'], [])
+
     def test_reported_title_and_fixed_name_never_retarget_a_tab(self):
         config = self.root / '.config/gentrix/gentrix.toml'
         config.parent.mkdir(parents=True)

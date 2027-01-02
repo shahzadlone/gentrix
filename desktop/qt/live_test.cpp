@@ -3270,6 +3270,115 @@ private slots:
         QTRY_COMPARE(screen->document()->firstBlock().text(), "draftsafe");
     }
 
+    void nameSamples()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1250, 680);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(strip->count(), 2);
+        auto *tab = qobject_cast<QPushButton *>(strip->itemAt(0)->widget());
+        auto *other = qobject_cast<QPushButton *>(strip->itemAt(1)->widget());
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->hasFocus() && tab->text().contains("Reported"));
+        QTest::keyClick(terminal, Qt::Key_F6);
+        QTest::keyClick(tab, Qt::Key_F2);
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        auto *field = dialog->findChild<QLineEdit *>("tabName");
+        auto *programs = dialog->findChild<QPushButton *>("namePrograms");
+        auto *folder = dialog->findChild<QPushButton *>("nameFolder");
+        auto *use = dialog->findChild<QPushButton *>("useName");
+        auto *ideas = dialog->findChild<QComboBox *>("nameIdeas");
+        auto *status = dialog->findChild<QLabel *>("nameCheckStatus");
+        QVERIFY(field && programs && folder && ideas && use && status);
+        QTRY_VERIFY(field->hasFocus());
+        QVERIFY(!holdClient(qApp, "jobs") && !use->isEnabled());
+        programs->click();
+        QVERIFY(!folder->isEnabled());
+        field->setText("Private manual edit");
+        QTRY_VERIFY2(use->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(field->text(), "Private manual edit");
+        QCOMPARE(ideas->count(), 2);
+        const auto cat = ideas->findData("cat"), worker = ideas->findData("Worker");
+        QVERIFY(cat >= 0 && worker >= 0 && worker != cat);
+        ideas->setCurrentIndex(cat);
+        QTest::mousePress(use, Qt::LeftButton);
+        ideas->setCurrentIndex(worker);
+        ideas->setCurrentIndex(cat);
+        QTest::mouseRelease(use, Qt::LeftButton);
+        QCOMPARE(field->text(), "Private manual edit");
+        ideas->setCurrentIndex(worker);
+        use->setFocus();
+        QTest::keyClick(use, Qt::Key_Space);
+        QTRY_VERIFY(field->hasFocus() && field->selectedText() == "Worker");
+        QVERIFY(tab->text().contains("Reported"));
+        folder->click();
+        QVERIFY(!use->isEnabled() && !ideas->count());
+        QTRY_VERIFY2(use->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(ideas->count(), 1);
+        QCOMPARE(ideas->currentData().toString(), "Build & <work>");
+        QVERIFY(!ideas->currentText().contains("private-parent"));
+        QCOMPARE(field->text(), "Worker");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".name-samples.png", "PNG"));
+        use->click();
+        QTest::keyClick(field, Qt::Key_Return);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(tab->text().startsWith("Build && <work>"));
+        QVERIFY(tab->shortcut().isEmpty() && tab->accessibleDescription().contains("Fixed name"));
+        puts("name-saved");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("sample-again"), 8000);
+        tab->findChild<QAction *>("namePane")->trigger();
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        field = dialog->findChild<QLineEdit *>("paneAlias");
+        status = dialog->findChild<QLabel *>("nameCheckStatus");
+        ideas = dialog->findChild<QComboBox *>("nameIdeas");
+        programs = dialog->findChild<QPushButton *>("namePrograms");
+        folder = dialog->findChild<QPushButton *>("nameFolder");
+        use = dialog->findChild<QPushButton *>("useName");
+        QTRY_VERIFY(field && field->hasFocus());
+        programs->click();
+        QTRY_VERIFY2(use->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(ideas->count(), 1);
+        QCOMPARE(ideas->currentData().toString(), "cat");
+        QVERIFY(status->text().contains("Incomplete"));
+        use->click();
+        QCOMPARE(field->text(), "cat");
+        folder->click();
+        QTRY_VERIFY(folder->isEnabled());
+        QVERIFY(!ideas->count() && !use->isEnabled());
+        QCOMPARE(field->text(), "cat");
+        programs->click();
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QVERIFY(!tab->accessibleDescription().contains("Pane alias"));
+        other->setFocus();
+        QTest::keyClick(other, Qt::Key_F2);
+        dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog);
+        field = dialog->findChild<QLineEdit *>("tabName");
+        QTRY_VERIFY(field && field->hasFocus());
+        field->setText("Keep this");
+        status = dialog->findChild<QLabel *>("nameCheckStatus");
+        for (const auto *name : {"namePrograms", "nameFolder"}) {
+            auto *check = dialog->findChild<QPushButton *>(name);
+            check->click();
+            QTRY_VERIFY(check->isEnabled());
+            QVERIFY(status->text().contains("exited") && !dialog->findChild<QPushButton *>("useName")->isEnabled());
+            QCOMPARE(field->text(), "Keep this");
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QVERIFY(tab->isChecked() && !other->isChecked());
+    }
+
     void tabTitles()
     {
         auto desk = makeDesk({}, false);
@@ -43198,6 +43307,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "overflowOffers"});
     if (test.panes.size() == 2 && test.panes.first() == "--rail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "privateRail"});
+    if (test.panes.size() == 2 && test.panes.first() == "--name-samples")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "nameSamples"});
     if (test.panes.size() == 4 && test.panes.first() == "--titles") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabTitles"});
