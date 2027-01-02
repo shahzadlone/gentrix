@@ -131,6 +131,12 @@ private:
             if (type == QAccessible::ValueInterface) return static_cast<QAccessibleValueInterface *>(this);
             return QAccessibleWidget::interface_cast(type);
         }
+        QAccessible::State state() const override
+        {
+            auto result = QAccessibleWidget::state();
+            result.readOnly = dividerFixed(seam->splitter());
+            return result;
+        }
         QVariant currentValue() const override { return seam->position(); }
         QVariant minimumValue() const override { return seam->range().first; }
         QVariant maximumValue() const override { return seam->range().second; }
@@ -157,7 +163,7 @@ private:
     std::pair<int, int> range() const
     {
         const int span = extent();
-        if (!isVisible() || span < 2 || splitter()->count() != 2) return {position(), position()};
+        if (!isVisible() || span < 2 || splitter()->count() != 2 || dividerFixed(splitter())) return {position(), position()};
         int first, last;
         splitter()->getRange(1, &first, &last);
         if (last < first) return {position(), position()};
@@ -172,7 +178,9 @@ private:
         const int pixels = position();
         const auto location = QString("%1% from %2 (%3 pixels)").arg(qRound(100.0 * pixels / total))
             .arg(horizontal() ? "left" : "top").arg(pixels);
-        setAccessibleDescription(location + ". Arrows resize, Shift for fine steps, Home and End for limits, Enter to center. Escape returns to the pane.");
+        setAccessibleDescription(location + (dividerFixed(splitter())
+            ? ". Fixed share in this window. L releases the share. Escape returns to the pane."
+            : ". Arrows resize, Shift for fine steps, Home and End for limits, Enter to center. L fixes the share. Escape returns to the pane."));
         setToolTip(accessibleName() + " · " + accessibleDescription());
         if (announced != pixels) {
             announced = pixels;
@@ -193,6 +201,21 @@ private:
     void center() { place(extent() / 2); }
 public:
     void step(int percent) { place(position() + qRound(extent() * percent / 100.0)); }
+    void protect(bool fixed)
+    {
+        cancel();
+        for (auto *action : actions()) {
+            if (action->isCheckable()) action->setChecked(fixed);
+            else action->setEnabled(!fixed);
+        }
+        setCursor(fixed ? Qt::ArrowCursor : horizontal() ? Qt::SplitHCursor : Qt::SplitVCursor);
+        describe();
+        update();
+        QAccessible::State fields;
+        fields.readOnly = true;
+        QAccessibleStateChangeEvent change(this, fields);
+        QAccessible::updateAccessibility(&change);
+    }
 private:
     void cancel()
     {
@@ -241,6 +264,7 @@ private:
         if (event->button() != Qt::LeftButton)
             return;
         setFocus(Qt::MouseFocusReason);
+        if (dividerFixed(splitter())) return;
         start = position();
         origin = coordinate(event->globalPosition().toPoint());
         dragging = true;
@@ -304,6 +328,13 @@ private:
         const int inset = flush && role == QPalette::Mid ? 3 : 2;
         painter.fillRect(horizontal() ? rect().adjusted(inset, 0, -inset, 0) : rect().adjusted(0, inset, 0, -inset),
                          palette().color(role));
+        if (dividerFixed(splitter())) {
+            // Crossbars stay visible even with flush panel borders.
+            const auto mid = rect().center();
+            for (int offset : {-3, 3})
+                painter.fillRect(horizontal() ? QRect(0, mid.y() + offset, width(), 2) : QRect(mid.x() + offset, 0, 2, height()),
+                                 palette().text());
+        }
     }
     QWidget *page;
     const std::function<void(QSplitter *)> &committed;
@@ -315,8 +346,9 @@ private:
 class Divider final : public QSplitter {
 public:
     Divider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed,
-            std::function<void(QSplitter *)> review)
-        : QSplitter(axis), page(page), committed(std::move(committed)), review(std::move(review))
+            std::function<void(QSplitter *)> review, std::function<void()> protectionChanged)
+        : QSplitter(axis), page(page), committed(std::move(committed)), review(std::move(review)),
+          protectionChanged(std::move(protectionChanged))
     {
         // Left and right in the shared tree, maps and placement reviews
         // name physical sides, not the reading order of this window.
@@ -336,17 +368,45 @@ private:
         connect(share, &QAction::triggered, seam, [this, seam] {
             if (seam->isVisible()) review(this);
         });
+        auto *fixed = new QAction("Fix share in this window", seam);
+        fixed->setObjectName("fixDivider");
+        fixed->setCheckable(true);
+        fixed->setShortcut(Qt::Key_L);
+        fixed->setShortcutContext(Qt::WidgetShortcut);
+        fixed->setAutoRepeat(false);
+        seam->addAction(fixed);
+        connect(fixed, &QAction::triggered, seam, [this, seam, fixed](bool checked) {
+            if (!seam->isVisible() || QApplication::activeModalWidget()) {
+                fixed->setChecked(dividerFixed(this));
+                return;
+            }
+            setDividerFixed(this, checked);
+            protectionChanged();
+        });
         return seam;
     }
     QWidget *page;
     const std::function<void(QSplitter *)> committed, review;
+    const std::function<void()> protectionChanged;
 };
 } // namespace
 
 QSplitter *makeDivider(Qt::Orientation axis, QWidget *page, std::function<void(QSplitter *)> committed,
-                       std::function<void(QSplitter *)> review)
+                       std::function<void(QSplitter *)> review, std::function<void()> protectionChanged)
 {
-    return new Divider(axis, page, std::move(committed), std::move(review));
+    return new Divider(axis, page, std::move(committed), std::move(review), std::move(protectionChanged));
+}
+
+bool dividerFixed(const QSplitter *split)
+{
+    return split->property("fixedShare").toBool();
+}
+
+void setDividerFixed(QSplitter *split, bool fixed)
+{
+    split->setProperty("fixedShare", fixed);
+    for (int i = 0; i < split->count(); ++i)
+        static_cast<Seam *>(split->handle(i))->protect(fixed);
 }
 
 void moveDivider(QSplitter *branch, int percent)

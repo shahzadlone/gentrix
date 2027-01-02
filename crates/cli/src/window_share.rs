@@ -27,6 +27,8 @@ struct WindowTab {
 struct Member {
     fork: Option<Revision>,
     visible_divider: Option<Pair>,
+    #[serde(default)]
+    fixed_divider: bool,
 }
 
 // Sorted keys: the desktop accepts only the compact wire spelling, so even
@@ -96,16 +98,20 @@ pub(super) fn run(args: &[String]) -> io::Result<()> {
     }
     let mut pairs = selected.panes.iter().filter(|item| item.fork == Some(fork));
     let mismatch = || io::Error::other("Expected one visible divider on the requested axis");
-    let pair = pairs
-        .next()
-        .and_then(|item| item.visible_divider.as_ref())
-        .ok_or_else(mismatch)?;
+    let member = pairs.next().ok_or_else(mismatch)?;
+    if pairs.next().is_some() {
+        return Err(mismatch());
+    }
+    if member.fixed_divider {
+        return Err(io::Error::other("Divider share is fixed in this window"));
+    }
+    let pair = member.visible_divider.as_ref().ok_or_else(mismatch)?;
     let spans = match (pair, side.as_str()) {
         (Pair::Columns { left, right }, "left") => [left, right],
         (Pair::Rows { top, bottom }, "top") => [top, bottom],
         _ => return Err(mismatch()),
     };
-    if pairs.next().is_some() || spans.iter().any(|s| s.pixels == 0 || s.minimum > s.pixels) {
+    if spans.iter().any(|s| s.pixels == 0 || s.minimum > s.pixels) {
         return Err(mismatch());
     }
     println!(

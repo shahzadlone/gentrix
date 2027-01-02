@@ -2034,6 +2034,14 @@ def reader(binary, journey, source, tab=None, other=None):
             value = lambda field: int(prop(seam.obj, 'Value', field))
             low, here, high = map(value, ['MinimumValue', 'CurrentValue', 'MaximumValue'])
             assert low < here < high and value('MinimumIncrement') == 1, (low, here, high)
+            type_keys(screen, ['l'])
+            wait_for(lambda: 'Fixed share' in prop(seam.obj, 'Accessible', 'Description'), 'fixed share announced')
+            assert value('MinimumValue') == value('MaximumValue') == here
+            seam.obj.Set(AT + 'Value', 'CurrentValue', dbus.Double(high, variant_level=1),
+                         dbus_interface=dbus.PROPERTIES_IFACE, timeout=2)
+            assert value('CurrentValue') == here
+            type_keys(screen, ['l'])
+            wait_for(lambda: value('MaximumValue') == high and value('MinimumValue') == low, 'divider released')
             key('Right', handle, 'value')
             assert here < value('CurrentValue') <= high
             events.drain()

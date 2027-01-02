@@ -34,6 +34,10 @@ class WindowProposal(IsolatedHome):
             return sp.run([self.cli, 'window-share', *options], input=raw, text=True, capture_output=True,
                           env=self.env, cwd=self.home, timeout=5)
 
+        protected = issue(json.dumps(dict(snapshot, tabs=[dict(selected, panes=[{}, dict(branch, fixedDivider=True)])])))
+        self.assertNotEqual(protected.returncode, 0)
+        self.assertIn('fixed in this window', protected.stderr)
+        self.assertEqual(protected.stdout, '')
         raw = json.dumps(snapshot)
         for share in ['10', '90']:
             result = issue(raw, [*args[:-1], share])

@@ -92,6 +92,7 @@ QString mapSummary(const QJsonObject &data, int &current)
                     text += QString("      Divider %1 · %2 panes · %3 on incoming side\n")
                                 .arg(pane["fork"].toString()).arg(incoming + pane["anchorPanes"].toInt()).arg(incoming);
                     text += "      " + pane["side"].toString() + " of " + pane["anchor"].toString();
+                    if (pane["fixedDivider"].toBool()) text += " · Fixed share in this window";
                     const auto weights = pane["weights"].toObject();
                     if (!weights.isEmpty()) {
                         const auto incoming = weights["incoming"].toInt();

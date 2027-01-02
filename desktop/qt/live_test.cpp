@@ -10916,6 +10916,7 @@ private slots:
             QTest::keyClick(grip, Qt::Key_Return);
             return qobject_cast<QMenu *>(QApplication::activePopupWidget());
         };
+        pair->handle(1)->findChild<QAction *>("fixDivider")->trigger();
         auto *placement = menu();
         QVERIFY(placement && placement->objectName() == "focusPlacement");
         QPointer<QWidget> diagram = placement->findChild<QWidget *>("focusPlacementMap");
@@ -10939,6 +10940,9 @@ private slots:
         QTest::keyClick(placement, Qt::Key_Return);
         pair = qobject_cast<QSplitter *>(first->parentWidget());
         QVERIFY(pair && pair->orientation() == Qt::Vertical && pair->widget(0) == first && pair->widget(1) == third);
+        auto *fixedPair = pair->handle(1)->findChild<QAction *>("fixDivider");
+        QVERIFY(fixedPair->isChecked());
+        fixedPair->trigger();
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk));
         placement = menu();
@@ -11062,6 +11066,24 @@ private slots:
         auto *resize = cut->findChild<QAction *>("setDividerShare");
         QVERIFY(resize);
         const auto committed = pair->sizes();
+        cut->setFocus();
+        QTest::keyClick(cut, Qt::Key_L);
+        QVERIFY(!resize->isEnabled());
+        QTest::keyClick(cut, Qt::Key_Return);
+        QCOMPARE(pair->sizes(), committed);
+        placement = menu();
+        QVERIFY(placement);
+        diagram = placement->findChild<QWidget *>("focusPlacementMap");
+        for (int i = 0; i < 3; ++i) QTest::keyClick(placement, Qt::Key_Down);
+        QVERIFY(placement->activeAction()->text().contains("Balance"));
+        QCOMPARE(marker(false).width(), marker(true).width());
+        QTest::keyClick(placement, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk));
+        QCOMPARE(pair->sizes(), committed);
+        cut->setFocus();
+        QTest::keyClick(cut, Qt::Key_L);
+        QVERIFY(resize->isEnabled());
         for (const auto step : {0, 1, 2}) {
             cut->setFocus();
             resize->trigger();
@@ -14827,6 +14849,7 @@ private slots:
         vertical->setSizes({230, 420});
         const auto across = horizontal->sizes(), down = vertical->sizes();
         QVERIFY(across[0] < across[1] && down[0] < down[1]);
+        horizontal->handle(1)->findChild<QAction *>("fixDivider")->trigger();
         leaf->findChild<QAction *>("floatFromPane")->trigger();
         QTRY_COMPARE(leaf->parentWidget()->objectName(), "paneFloat");
         sibling->findChild<QAction *>("minimizePane")->trigger();
@@ -14935,6 +14958,10 @@ private slots:
             QCOMPARE(above["fork"].toString(), "3");
             QCOMPARE(above["incomingPanes"].toInt(), 1);
             QVERIFY(tree->toPlainText().contains("Divider 2 · 3 panes · 2 on incoming side"));
+            const bool writer = owner == desk.get();
+            QCOMPARE(split["fixedDivider"].toBool(), writer);
+            QCOMPARE(tree->toPlainText().contains("Fixed share in this window"), writer);
+            QVERIFY(!above["fixedDivider"].toBool());
             const auto parked = entries.last().toObject();
             QVERIFY(parked["parked"].toBool() && parked["view"].isNull());
             const auto wrapped = parked["panes"].toArray();
@@ -14953,7 +14980,6 @@ private slots:
             const auto view = root["view"].toObject();
             const auto controls = view["controls"].toObject();
             QCOMPARE(controls["keyboardFocus"], QJsonValue(false));
-            const bool writer = owner == desk.get();
             QCOMPARE(controls["writerHere"], QJsonValue(writer));
             QCOMPARE(controls["sizeChannelHere"], QJsonValue(writer));
             QCOMPARE(controls["sizeActivity"].toString(), writer ? "controlled" : "none");
@@ -15097,6 +15123,20 @@ private slots:
         auto *tab = other->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
         auto *share = tab->findChild<QAction *>("shareDivider");
         QVERIFY(share && share->isEnabled());
+        auto *protect = pair->handle(1)->findChild<QAction *>("fixDivider");
+        protect->trigger();
+        share->trigger();
+        auto *blocked = QApplication::activeModalWidget();
+        QVERIFY(blocked && QTest::qWaitForWindowActive(blocked));
+        QApplication::clipboard()->setText(top);
+        blocked->findChild<QPushButton *>("dividerPaste")->click();
+        QVERIFY(blocked->findChild<QLabel *>("dividerStatus")->text().contains("invalid or stale"));
+        QVERIFY(!blocked->findChild<QPushButton *>("dividerApply")->isEnabled());
+        QCOMPARE(pair->sizes(), prior);
+        QTest::keyClick(blocked, Qt::Key_Escape);
+        other->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(other.get()));
+        protect->trigger();
         share->trigger();
         auto *proposal = QApplication::activeModalWidget();
         QVERIFY(proposal && QTest::qWaitForWindowActive(proposal));
@@ -16714,6 +16754,26 @@ private slots:
         const auto resized = split->sizes();
         QVERIFY(resized[0] > centered[0]);
         QCOMPARE(railMap(), map(current->icon()));
+        drag();
+        QVERIFY(split->sizes() != resized);
+        QTest::keyClick(seam, Qt::Key_L);
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(split->sizes(), resized);
+        auto *fixedShare = seam->findChild<QAction *>("fixDivider");
+        QVERIFY(fixedShare && fixedShare->isChecked());
+        QVERIFY(column->state().readOnly && seam->accessibleDescription().contains("Fixed"));
+        QCOMPARE(value->minimumValue(), value->currentValue());
+        QCOMPARE(value->maximumValue(), value->currentValue());
+        value->setCurrentValue(centered[0]);
+        for (auto key : {Qt::Key_Home, Qt::Key_Left, Qt::Key_Right, Qt::Key_End, Qt::Key_Return})
+            QTest::keyClick(seam, key);
+        QTest::mouseDClick(seam, Qt::LeftButton);
+        drag();
+        QTest::mouseRelease(seam, Qt::LeftButton);
+        QCOMPARE(split->sizes(), resized);
+        if (!capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".fixed-seam.png", "PNG"));
+        QTest::keyClick(seam, Qt::Key_L);
+        QVERIFY(!column->state().readOnly && !fixedShare->isChecked());
         QTest::keyClick(seam, Qt::Key_Escape);
         QCOMPARE(split->sizes(), resized);
         QVERIFY(right->hasFocus());
@@ -17035,6 +17095,43 @@ private slots:
             QVERIFY(dialog && dialog->objectName() == "dividerReview");
             changes = dialog->findChild<QTreeWidget *>("dividerChanges");
         };
+        fixedShare->trigger();
+        percentage();
+        pair = dialog->findChild<QComboBox *>("dividerTarget");
+        pair->setCurrentIndex(pair->findData("2"));
+        QVERIFY(pair->currentText().contains("Fixed"));
+        QVERIFY(!dialog->findChild<QSpinBox *>("dividerShare")->isEnabled());
+        QVERIFY(!dialog->findChild<QPushButton *>("dividerApply")->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".fixed-share.png", "PNG"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        auto *innerFix = nested->handle(1)->findChild<QAction *>("fixDivider");
+        innerFix->trigger();
+        emphasize();
+        QVERIFY(!dialog->findChild<QPushButton *>("dividerApply"));
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        resume();
+        innerFix->trigger();
+        for (bool balancePair : {true, false}) {
+            if (balancePair) {
+                balance->trigger();
+                dialog = QApplication::activeModalWidget();
+                QVERIFY(dialog);
+            } else emphasize();
+            dialog->findChild<QPushButton *>("dividerApply")->click();
+            resume();
+            QCOMPARE(split->sizes(), resized);
+            QVERIFY(nested->sizes() != vertical && undo->isEnabled());
+            if (balancePair) undo->trigger();
+            else {
+                innerFix->trigger();
+                QVERIFY(!undo->isEnabled());
+                innerFix->trigger();
+                nested->setSizes(vertical);
+            }
+        }
+        fixedShare->trigger();
+        QCOMPARE(nested->sizes(), vertical);
         // A nested boundary can change while the outer window stays put.
         emphasize();
         nested->setSizes({vertical[0] + 10, vertical[1] - 10});
@@ -24128,6 +24225,7 @@ private slots:
         rows->setSizes({410, 590});
         const double left = share(columns), top = share(rows);
         const auto original = columns->sizes();
+        rows->handle(1)->findChild<QAction *>("fixDivider")->trigger();
         QTest::keyClick(shell, Qt::Key_F6);
         QTest::keyClick(tab, Qt::Key_A);
         QTRY_VERIFY(QApplication::activeModalWidget());
@@ -24188,6 +24286,9 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(branch(a)->orientation() == Qt::Vertical && action->isEnabled());
         QCOMPARE(branch(a)->widget(0), a);
+        auto *retained = branch(c)->handle(1)->findChild<QAction *>("fixDivider");
+        QVERIFY(retained->isChecked() && !branch(a)->handle(1)->findChild<QAction *>("fixDivider")->isChecked());
+        retained->trigger();
         QCOMPARE(branch(c)->widget(0), c);
         QCOMPARE(branch(c)->widget(1), b);
         QTRY_VERIFY(shell->hasFocus());

@@ -558,7 +558,7 @@ public:
                     undoCut = {{}, fits, {}};
                     for (const auto &entry : proposed) {
                         auto *split = entry.split.data();
-                        if (split->sizes() == entry.sizes) continue;
+                        if (dividerFixed(split) || split->sizes() == entry.sizes) continue;
                         // Undo must restore the preferred weights, not the
                         // temporary pixels at a narrow window's minimum.
                         undoCut.sizes.append({split, split->saveState(), savedSizes.value(split)});
@@ -682,6 +682,12 @@ public:
             pairs.append(QJsonObject{{"fork", fork}, {"incoming", share}});
         }
         return {{{"tab", id}, {"revision", revision}, {"pairs", pairs}}, branches};
+    }
+
+    bool fixedDivider(const QString &fork) const
+    {
+        const auto *split = dividers.value(fork);
+        return split && dividerFixed(split);
     }
 
     QJsonValue visibleDivider(const QString &fork) const
@@ -1150,12 +1156,15 @@ public:
         };
         auto *first = ensure(root);
         QHash<QString, QList<int>> shares;
+        QSet<QString> fixed;
         rebuilding = rewrite || old.size() != branches.size();
         if (rebuilding)
             previousEdge.reset();
         if (rewrite) {
-            for (auto it = dividers.cbegin(); it != dividers.cend(); ++it)
+            for (auto it = dividers.cbegin(); it != dividers.cend(); ++it) {
                 shares.insert(it.key(), logicalSizes(it.value()));
+                if (dividerFixed(it.value())) fixed.insert(it.key());
+            }
             auto *previous = box->itemAt(0)->widget();
             box->removeWidget(previous);
             for (auto *leaf : std::as_const(leaves))
@@ -1186,7 +1195,10 @@ public:
                     for (auto *pane : std::as_const(leaves))
                         if (changed->isAncestorOf(pane) && pane->isVisibleTo(this))
                             commitPaneDivider(pane);
-                }, [this](QSplitter *split) { reviewSizes(DividerMode::Share, split); });
+                }, [this](QSplitter *split) { reviewSizes(DividerMode::Share, split); }, [this] {
+                    undoCut = {};
+                    undoSizes->setEnabled(false);
+                });
             if (auto *parent = qobject_cast<QSplitter *>(leaf->parentWidget()))
                 parent->replaceWidget(parent->indexOf(leaf), split);
             else
@@ -1196,6 +1208,7 @@ public:
             split->insertWidget(targetFirst(side) ? 0 : 1, added);
             split->setProperty("targetFirst", targetFirst(side));
             split->setProperty("fork", fork);
+            if (fixed.contains(fork)) setDividerFixed(split, true);
             dividers.insert(fork, split);
             connect(split, &QSplitter::splitterMoved, this, [this] { updateMap(); });
             added->show();
@@ -3289,6 +3302,7 @@ private:
                     member["incomingPanes"] = extent.incoming.count;
                     member["weights"] = page ? page->dividerWeights(fork) : QJsonValue::Null;
                     member["visibleDivider"] = page ? page->visibleDivider(fork) : QJsonValue::Null;
+                    if (page && page->fixedDivider(fork)) member["fixedDivider"] = true;
                 }
                 members.append(member);
             };

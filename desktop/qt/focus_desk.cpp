@@ -141,7 +141,7 @@ private:
                 auto axis = fork->orientation();
                 const auto sizes = fork->sizes();
                 const int total = sizes.first() + sizes.last();
-                double fraction = mode == Balance || !total ? 0.5 : double(sizes.first()) / total;
+                double fraction = (mode == Balance && !dividerFixed(fork)) || !total ? 0.5 : double(sizes.first()) / total;
                 if (fork == pair && mode == Rotate) {
                     if (axis == Qt::Vertical) {
                         std::swap(first, second);
@@ -519,7 +519,7 @@ void FocusDesk::revised()
 QSplitter *FocusDesk::divider(Qt::Orientation axis)
 {
     return makeDivider(axis, this, [this](QSplitter *) { revised(); },
-                       [this](QSplitter *split) { reviewShare(split, nullptr); });
+                       [this](QSplitter *split) { reviewShare(split, nullptr); }, [this] { revised(); });
 }
 
 void FocusDesk::reviewShare(QSplitter *pair, View *source)
@@ -529,7 +529,7 @@ void FocusDesk::reviewShare(QSplitter *pair, View *source)
         [this, cut = revision](const DividerSizes &proposed) {
             if (revision != cut) return;
             for (const auto &entry : proposed)
-                if (entry.split->sizes() != entry.sizes) entry.split->setSizes(entry.sizes);
+                if (!dividerFixed(entry.split) && entry.split->sizes() != entry.sizes) entry.split->setSizes(entry.sizes);
             revised();
         });
     connect(this, &FocusDesk::layoutChanged, dialog, [dialog] {
@@ -605,6 +605,7 @@ void FocusDesk::rotate(QSplitter *pair)
     first->show();
     second->show();
     next->setSizes(across ? sizes : QList<int>{sizes.last(), sizes.first()});
+    if (dividerFixed(pair)) setDividerFixed(next, true);
     delete pair;
     revised();
 }
@@ -630,9 +631,10 @@ void FocusDesk::arrange(View *source)
         if (current()) reviewShare(pair, source);
     });
     map->offer(resize, PlacementMap::Resize);
-    auto *balance = menu->addAction("Balance all pairs", this, [this, current] {
+    auto *balance = menu->addAction("Balance unfixed pairs", this, [this, current] {
         if (!current()) return;
-        for (auto *branch : scroll->findChildren<QSplitter *>()) branch->setSizes({10000, 10000});
+        for (auto *branch : scroll->findChildren<QSplitter *>())
+            if (!dividerFixed(branch)) branch->setSizes({10000, 10000});
         revised();
     });
     map->offer(balance, PlacementMap::Balance);

@@ -1,4 +1,5 @@
 #include "divider_review.h"
+#include "arrange.h"
 #include "colors.h"
 #include "announce.h"
 #include "fetch.h"
@@ -17,6 +18,7 @@
 #include <QLineEdit>
 #include <QPainter>
 #include <QPushButton>
+#include <QSet>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QTreeWidget>
@@ -230,8 +232,10 @@ public:
                 settle();
                 apply->setEnabled(changed && share->hasAcceptableInput() && !stale && !rejectedProposal);
             });
-            share->setFocus();
-            share->selectAll();
+            if (share->isEnabled()) {
+                share->setFocus();
+                share->selectAll();
+            } else selector->setFocus();
         } else {
             previewSizes();
             if (!changed) {
@@ -292,7 +296,9 @@ private:
         if (!split) return;
         if (!split->handle(1)->isVisible()) return capture(visibleChild(split), path, initial);
         const bool columns = split->orientation() == Qt::Horizontal;
-        const auto caption = path + (columns ? "Left / Right" : "Top / Bottom");
+        const bool fixed = dividerFixed(split);
+        const auto caption = path + (columns ? "Left / Right" : "Top / Bottom") + (fixed ? " · Fixed" : "");
+        if (fixed) protectedPairs.insert(original.size());
         if (selector) {
             if (initial ? initial == split : split->isAncestorOf(active)) selected = original.size();
             const auto fork = links ? QString::number(original.size() + 1) : split->property("fork").toString();
@@ -320,7 +326,8 @@ private:
         for (qsizetype i = 0; i < original.size(); ++i) {
             const auto &entry = original[i];
             if (!entry.split || entry.split->count() != 2 || !entry.split->handle(1)->isVisible() ||
-                entry.split->sizes() != entry.sizes || dividerMinimums(entry.split) != limits[i]) {
+                entry.split->sizes() != entry.sizes || dividerMinimums(entry.split) != limits[i] ||
+                dividerFixed(entry.split) != protectedPairs.contains(i)) {
                 stale = true;
                 settle();
                 note->setText("Pane sizes changed. Close and review again. No divider was moved.");
@@ -350,7 +357,11 @@ private:
         share->setAccessibleName(label);
         selector->setToolTip(selector->currentText());
         const QSignalBlocker block(share);
-        share->setValue(percent ? percent : qRound(100.0 * entry.sizes[0] / (entry.sizes[0] + entry.sizes[1])));
+        const bool fixed = protectedPairs.contains(index);
+        const int current = qRound(100.0 * entry.sizes[0] / (entry.sizes[0] + entry.sizes[1]));
+        share->setEnabled(!fixed);
+        share->setRange(fixed ? current : 10, fixed ? current : 90);
+        share->setValue(percent ? percent : current);
         previewSizes();
     }
 
@@ -367,7 +378,7 @@ private:
         const auto plan = QJsonDocument::fromJson(bytes).object();
         const auto index = selector->findData(plan["fork"].toString());
         const int percent = plan["percent"].toInt();
-        if (index >= 0 && percent >= share->minimum() && percent <= share->maximum()) {
+        if (index >= 0 && !protectedPairs.contains(index) && percent >= 10 && percent <= 90) {
             const auto *split = original[index].split.data();
             const QJsonObject expected{{"version", 1}, {"action", "pane.share"}, {"window", windowId}, {"instance", instance},
                 {"tab", id}, {"tabRevision", revision}, {"fork", split->property("fork").toString()},
@@ -434,6 +445,10 @@ private:
         else if (fits.isEmpty()) note->setText("This window only. No terminal resize. Undo sizes with F6, then Ctrl+Z.");
         else note->setText("Listed terminals fit automatically and may redraw for everyone. Undo can resize only these terminals under the same size grants.");
         if (limited) note->setText(note->text() + " Enlarge the window for more room.");
+        if (selector && protectedPairs.contains(selected))
+            note->setText("Fixed in this window. Focus this divider and press L to release its share, or choose another divider.");
+        else if (!protectedPairs.isEmpty())
+            note->setText(note->text() + " Fixed shares stay protected. Their pixels can change with a parent.");
         apply->setEnabled(changed);
     }
 
@@ -465,9 +480,10 @@ private:
         const int span = (columns ? room.width() : room.height()) - split->handleWidth();
         const double prior = double(sizes[0]) / total;
         double target = prior;
-        if (chosen) target = share->value() / 100.0;
-        else if (mode == DividerMode::Balance && qAbs(sizes[0] - sizes[1]) > 1) target = 0.5;
-        else if (mode == DividerMode::Emphasize && split->isAncestorOf(active)) {
+        const bool fixed = protectedPairs.contains(index);
+        if (!fixed && chosen) target = share->value() / 100.0;
+        else if (!fixed && mode == DividerMode::Balance && qAbs(sizes[0] - sizes[1]) > 1) target = 0.5;
+        else if (!fixed && mode == DividerMode::Emphasize && split->isAncestorOf(active)) {
             auto *first = split->widget(0);
             target = first == active || first->isAncestorOf(active) ? qMax(prior, 2.0 / 3) : qMin(prior, 1.0 / 3);
         }
@@ -476,8 +492,8 @@ private:
         const int first = qBound(low, requested, span - high);
         proposed.append({split, {first, span - first}});
         const bool moved = qAbs(qint64(first) * total - qint64(span) * sizes[0]) * 2 > total;
-        changed |= moved;
-        if (chosen || moved || requested != first) {
+        changed |= moved && !fixed;
+        if (chosen || moved || requested != first || (fixed && !selector)) {
             QString limit;
             if (requested != first) {
                 limited = true;
@@ -518,6 +534,7 @@ private:
     DividerMode mode;
     const bool links;
     DividerSizes original, proposed;
+    QSet<qsizetype> protectedPairs;
     const DividerFits candidates;
     DividerFits fits;
     QTreeWidget *impact = nullptr;
