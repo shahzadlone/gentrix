@@ -131,7 +131,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix space-rename BOOT KEEPER SPACE LAYOUT_REV [--operation ID]\n\
       New name on stdin: 1..96 UTF-8 bytes, no controls, newline or surrounding whitespace. Home is fixed.\n\
   gentrix spaces --explain SPACE [--layout REV] [--instance BOOT KEEPER]\n\
-  gentrix space-plan [--instance BOOT KEEPER]\n\
+  gentrix space-plan [--startup empty|shell] [--instance BOOT KEEPER]\n\
   gentrix space-suggest --instance BOOT KEEPER  (available name only; no reservation)\n\
   gentrix space-submit REVIEW --instance BOOT KEEPER  (submit one background space; exact name on stdin, no newline)\n\
   gentrix space-drafts | space-drafts check OPERATION --instance BOOT KEEPER | space-drafts dismiss OPERATION\n\
@@ -1177,7 +1177,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("spaces", [flag, space, rest @ ..]) if flag == "--explain" => {
             spaces::explain(&mut client, space, rest)?
         }
-        ("space-plan", []) => spaces::plan(&client)?,
+        ("space-plan", args) => spaces::plan(&client, args)?,
         ("space-suggest", []) => spaces::suggest(&mut client)?,
         ("space-submit", [review]) => spaces::submit(&mut client, review)?,
         ("space-drafts", [check, operation]) if check == "check" => {

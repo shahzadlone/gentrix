@@ -345,6 +345,26 @@ class Reminders(LocalDesk):
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], self.layout)
         self.assertFalse((self.root / 'ran').exists())
 
+    def test_one_off_startup_finish_checks_host_but_does_not_require_auto_start(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        source = 'schema=1\n[workspace]\nauto_start=false\n'
+        profile.write_text(source)
+        token = json.loads(self.cli('space-plan', '--startup', 'shell'))['review']
+        ticket = interrupt_before_dispatch(self, 'space-new', '--review', token, '--remember', 'Manual shell')
+        op = ticket['operation']
+        plan = json.loads(self.cli('finish-review', op))
+        self.assertEqual(plan['origin'], 'manual')
+        profile.write_text(source + 'environment="Bay"\n')
+        self.cli('finish', op, plan['review'], failure='policy changed')
+        self.cli('inspect', op, failure='Missing')
+        self.assertEqual(json.loads(self.cli('spaces'))['spaces'][-1]['tabs'], [])
+        profile.write_text(source)
+        target = json.loads(self.cli('finish', op, plan['review']))['opened']
+        self.assertEqual(json.loads(self.cli('address', target['pane']))['space'], ticket['space'])
+        self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+        self.assertEqual(profile.read_text(), source)
+
     def test_space_startup_finish_requires_the_observed_shell_source(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

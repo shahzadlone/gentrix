@@ -212,6 +212,18 @@ private:
 };
 } // namespace
 
+void SpaceStarts::remember(const QJsonObject &instance, const QString &mode)
+{
+    if (mode != "empty" && mode != "shell") return;
+    recentOwner = instance;
+    recentMode = mode;
+}
+
+QString SpaceStarts::recent(const QJsonObject &instance) const
+{
+    return instance == recentOwner ? recentMode : QString();
+}
+
 QString SpaceStarts::status() const
 {
     if (!busy()) return last;
@@ -235,6 +247,8 @@ void SpaceStarts::dispatch()
         last = quotedLiteral(sent.name) + " · ";
         if (record(result) && result["instance"] == sent.instance && result["name"] == sent.name) {
             last += outcome(result);
+            if (result["state"] == "created" || result["state"] == "started")
+                remember(sent.instance, result["mode"].toString());
             if (result["state"] == "startup_changed") emit settingsChanged(sent.instance, sent.review);
         } else if (result["refused"] == "storage_blocked" || result["refused"] == "exhausted") {
             last += "Check device storage and submission limits before trying again.";

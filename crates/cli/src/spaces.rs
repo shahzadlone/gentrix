@@ -120,47 +120,107 @@ pub(super) fn rename(client: &mut Client, args: &[String]) -> io::Result<()> {
     print_outcome(outcome)
 }
 
-// Bind the displayed startup policy to the executing keeper and the actual
-// launch inputs. The operation ID is deliberately not part of the preview.
-fn startup(instance: Instance) -> io::Result<(Value, Option<(Launch, ShellProbe)>)> {
+#[derive(Clone, Copy, PartialEq)]
+enum Preset {
+    Profile,
+    Empty,
+    Shell,
+}
+
+impl Preset {
+    fn from_review(review: &str) -> (Self, &str) {
+        match review.split_once(':') {
+            Some(("empty", digest)) => (Self::Empty, digest),
+            Some(("shell", digest)) => (Self::Shell, digest),
+            _ => (Self::Profile, review),
+        }
+    }
+}
+
+struct StartupShell {
+    launch: Launch,
+    probe: ShellProbe,
+    origin: ShellOrigin,
+}
+
+// A one-off choice is part of the review, not a change to the profile.
+// The operation ID is deliberately not part of the preview.
+fn startup(instance: Instance, preset: Preset) -> io::Result<(Value, Option<StartupShell>)> {
     use config::NewSpace;
     let mut plan = json!({"instance":instance});
-    let mut launch = None;
-    match config::workspace() {
-        Err(_) => plan["mode"] = json!("rejected"),
-        Ok(settings) => {
-            let mode = NewSpace::from_settings(&settings);
-            plan["mode"] = json!(mode);
-            if mode != NewSpace::Empty {
-                plan["tool"] = settings["startup"].clone();
-                plan["environment"] = settings["environment"].clone();
-            }
-            if mode == NewSpace::Shell {
-                let program = shell().ok();
-                let probe = shell_probe(program.as_deref());
-                plan["program"] = json!(program);
-                plan["shell"] = probe.info();
-                if probe.file.is_some() {
-                    let shell = tabs::home_shell(instance, Client::operation_id()?)?;
-                    plan["cwd"] = json!(shell.cwd);
-                    launch = Some((shell, probe));
-                } else {
-                    plan["mode"] = json!(NewSpace::Unavailable);
-                }
-            }
+    let prefix = match preset {
+        Preset::Profile => "",
+        Preset::Empty => "empty:",
+        Preset::Shell => "shell:",
+    };
+    if preset != Preset::Profile {
+        plan["preset"] = json!(prefix.trim_end_matches(':'));
+    }
+    if preset == Preset::Empty {
+        plan["mode"] = json!(NewSpace::Empty);
+    } else if let Ok(settings) = config::workspace() {
+        let mode = match preset {
+            Preset::Shell if settings["environment"] == "Host" => NewSpace::Shell,
+            Preset::Shell => NewSpace::Unavailable,
+            _ => NewSpace::from_settings(&settings),
+        };
+        plan["mode"] = json!(mode);
+        if mode != NewSpace::Empty {
+            plan["tool"] = if preset == Preset::Shell {
+                json!("Plain shell")
+            } else {
+                settings["startup"].clone()
+            };
+            plan["environment"] = settings["environment"].clone();
         }
+    } else {
+        plan["mode"] = json!("rejected");
+    }
+    let mut launch = None;
+    if plan["mode"] == "shell" {
+        let program = shell().ok();
+        let probe = shell_probe(program.as_deref());
+        plan["program"] = json!(program);
+        plan["shell"] = probe.info();
+        if probe.file.is_some() {
+            let shell = tabs::home_shell(instance, Client::operation_id()?)?;
+            plan["cwd"] = json!(shell.cwd);
+            // A manual Home shell, unlike automatic startup, does not
+            // depend on auto_start when inspecting an interrupted launch.
+            let origin = if preset == Preset::Shell {
+                ShellOrigin::Manual
+            } else {
+                ShellOrigin::SpaceStartup
+            };
+            launch = Some(StartupShell {
+                launch: shell,
+                probe,
+                origin,
+            });
+        } else {
+            plan["mode"] = json!(NewSpace::Unavailable);
+        }
+    }
+    if preset == Preset::Shell && launch.is_none() {
+        return Ok((plan, None)); // Never approve an empty substitute.
     }
     let mut hash = Sha256::new();
     serde_json::to_writer(&mut hash, &plan)?;
-    if let Some((_, probe)) = &launch {
-        serde_json::to_writer(&mut hash, &probe.file)?;
+    if let Some(shell) = &launch {
+        serde_json::to_writer(&mut hash, &shell.probe.file)?;
     }
-    plan["review"] = json!(format!("{:x}", hash.finalize()));
+    plan["review"] = json!(format!("{prefix}{:x}", hash.finalize()));
     Ok((plan, launch))
 }
 
-pub(super) fn plan(client: &Client) -> io::Result<()> {
-    print_private(&startup(client.instance())?.0)
+pub(super) fn plan(client: &Client, args: &[String]) -> io::Result<()> {
+    let preset = match args {
+        [] => Preset::Profile,
+        [flag, mode] if flag == "--startup" && mode == "empty" => Preset::Empty,
+        [flag, mode] if flag == "--startup" && mode == "shell" => Preset::Shell,
+        _ => return Err(invalid()),
+    };
+    print_private(&startup(client.instance(), preset)?.0)
 }
 
 struct Created {
@@ -174,14 +234,14 @@ fn create_reviewed(
     client: &mut Client,
     operation: OperationId,
     name: &str,
-    launch: Option<(Launch, ShellProbe)>,
+    launch: Option<StartupShell>,
     mode: reminders::Startup,
 ) -> Result<Created, Failure> {
     let created = create_empty(client, operation, name)?;
     let space = created.space;
-    let startup = launch.map(|(launch, probe)| {
-        let id = launch.operation;
-        (id, start_shell(client, created, launch, probe, mode))
+    let startup = launch.map(|shell| {
+        let id = shell.launch.operation;
+        (id, start_shell(client, created, shell, mode))
     });
     Ok(Created { space, startup })
 }
@@ -189,16 +249,20 @@ fn create_reviewed(
 fn start_shell(
     client: &mut Client,
     created: CreatedSpace,
-    launch: Launch,
-    probe: ShellProbe,
+    shell: StartupShell,
     mode: reminders::Startup,
 ) -> Result<Target, Failure> {
+    let StartupShell {
+        launch,
+        probe,
+        origin,
+    } = shell;
     let space = created.space;
     let id = launch.operation;
     let action = if mode.remembers() {
         let request = Allocation {
             launch,
-            origin: ShellOrigin::SpaceStartup,
+            origin,
             space,
             layout: created.revision,
             placement: None,
@@ -232,7 +296,7 @@ pub(super) fn reviewed_create(
     name: &str,
     mode: reminders::Startup,
 ) -> io::Result<()> {
-    let (plan, launch) = startup(client.instance())?;
+    let (plan, launch) = startup(client.instance(), Preset::from_review(review).0)?;
     if plan["review"] != review {
         // Only this pre-creation refusal can return a replacement proposal.
         // A partial creation or an uncertain reply must not enable a retry.

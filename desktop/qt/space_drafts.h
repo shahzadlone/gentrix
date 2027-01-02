@@ -16,6 +16,8 @@ public:
     bool full() const { return pending.size() >= 8; }
     bool busy() const { return !pending.isEmpty(); }
     QString status() const;
+    void remember(const QJsonObject &instance, const QString &mode);
+    QString recent(const QJsonObject &instance) const;
     void submit(const QJsonObject &instance, const QString &name, const QString &review);
 
 signals:
@@ -30,6 +32,8 @@ private:
     void dispatch();
     QQueue<Request> pending;
     QString last;
+    QJsonObject recentOwner;
+    QString recentMode;
 };
 
 void showSpaceDrafts(QDialog *parent, const QJsonObject &instance, bool empty, std::function<void(QString)> reopen);

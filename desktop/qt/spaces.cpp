@@ -304,7 +304,7 @@ public:
         : SpaceDialog(parent, "newSpace", "Create space", instance,
                       [this, submit = std::move(submit)](const QString &id) { submit(id, allocation); })
     {
-        resize(570, 405);
+        resize(570, 460);
         auto *name = new LocalField;
         name->setObjectName("spaceName");
         name->setAccessibleName("Space name");
@@ -318,6 +318,16 @@ public:
         naming->addWidget(suggest);
         fields->addLayout(naming);
         name->installEventFilter(this);
+        auto *startup = new QHBoxLayout;
+        startup->addWidget(note("Startup for this space"));
+        preset->setObjectName("spacePreset");
+        preset->setAccessibleName("Startup for this space only");
+        preset->addItem("Profile default", QString());
+        const auto recent = starts->recent(instance);
+        preset->addItem(recent == "empty" ? "Empty launcher · Last used here" : "Empty launcher", "empty");
+        preset->addItem(recent == "shell" ? "Plain shell on Host · Last used here" : "Plain shell on Host", "shell");
+        startup->addWidget(preset, 1);
+        fields->addLayout(startup);
         auto *policy = new QPlainTextEdit("Checking new-space settings…");
         policy->setObjectName("spaceStartup");
         policy->setAccessibleName("Startup plan");
@@ -424,15 +434,24 @@ public:
                             + " unavailable. Creates an empty space without a substitute.";
             else if (mode == "rejected")
                 description = "Profile rejected. Creates an empty space without launching a tool.";
-            if (!instance.isEmpty() && data["instance"] == instance && !description.isEmpty())
-                review = data["review"].toString();
-            policy->setPlainText(review.isEmpty()
-                ? QString("Cannot verify startup on this machine. Refresh the desk and try again.") : description);
+            const auto choice = preset->currentData().toString();
+            const bool verified = !instance.isEmpty() && data["instance"] == instance &&
+                                  data["preset"].toString() == choice && !description.isEmpty();
+            const bool blocked = verified && choice == "shell" && (mode == "unavailable" || mode == "rejected");
+            if (verified && (choice.isEmpty() || mode == choice)) review = data["review"].toString();
+            if (blocked) {
+                const auto reason = mode == "rejected" ? QString("Profile rejected.")
+                    : data["shell"].isObject() ? hostShellIssue(data) : "Terminal default: " + data["environment"].toString() + ".";
+                description = "Plain shell on Host unavailable. " + reason + " No space will be created. Choose another startup or repair Settings.";
+            } else if (review.isEmpty()) {
+                description = "Cannot verify startup on this machine. Refresh the desk and try again.";
+            }
+            policy->setPlainText(description);
             validate();
         };
-        approval.bind(confirm, [this, name, instance, showPlan, background] {
+        approval.bind(confirm, [this, name, instance, showPlan, background, starts] {
             background->setEnabled(false);
-            mutate({"space-new", "--announce", "--review", review, "--remember", name->text()}, name, [this, instance](const QByteArray &out) {
+            mutate({"space-new", "--announce", "--review", review, "--remember", name->text()}, name, [this, instance, starts](const QByteArray &out) {
                 const auto data = QJsonDocument::fromJson(out).object();
                 const auto space = data["space"].toString();
                 if (data["mode"].toString() != mode || !canonicalId(space))
@@ -446,6 +465,7 @@ public:
                 } else if (!progress.operation.isEmpty() || data.contains("pane") || data.contains("allocation") || data.contains("startupOperation")) {
                     return QString();
                 }
+                starts->remember(instance, mode);
                 return space;
             }, {}, [this, name, showPlan](const QJsonObject &replacement) {
                 showPlan(replacement);
@@ -455,10 +475,19 @@ public:
             });
         });
         const auto loadPlan = [this, showPlan] {
-            run({"space-plan"}, [showPlan](const Reply &reply) {
+            QStringList request{"space-plan"};
+            const auto choice = preset->currentData().toString();
+            if (!choice.isEmpty()) request << "--startup" << choice;
+            run(request, [showPlan](const Reply &reply) {
                 showPlan(reply.success ? QJsonDocument::fromJson(reply.output).object() : QJsonObject{});
             });
         };
+        connect(preset, &QComboBox::currentIndexChanged, this, [this, policy, loadPlan, validate] {
+            review.clear();
+            validate();
+            policy->setPlainText("Checking startup for this space…");
+            loadPlan();
+        });
         connect(starts, &SpaceStarts::settingsChanged, this, [this, instance, validate, loadPlan, policy]
                 (const QJsonObject &owner, const QString &rejected) {
             if (instance != owner || review != rejected) return;
@@ -475,6 +504,10 @@ public:
 private:
     bool eventFilter(QObject *watched, QEvent *event) override
     {
+        if (event->type() == QEvent::EnabledChange || event->type() == QEvent::ReadOnlyChange) {
+            if (auto *field = qobject_cast<QLineEdit *>(watched))
+                preset->setEnabled(field->isEnabled() && !field->isReadOnly());
+        }
         if (event->type() == QEvent::InputMethod) {
             ++edit;
             approval.cancel();
@@ -483,6 +516,7 @@ private:
         return SpaceDialog::eventFilter(watched, event);
     }
 
+    QComboBox *preset = new QComboBox;
     quint64 edit = 0;
     bool looking = false;
     QString mode, review;

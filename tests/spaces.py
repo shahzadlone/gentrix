@@ -379,6 +379,69 @@ class Spaces(LocalDesk):
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertNotIn(bytes(launcher), (self.root / 'state/gentrix-desktop/space-drafts').read_bytes())
 
+    def test_explicit_startup_is_bound_to_the_review_not_the_profile_default(self):
+        owner = self.layout()['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        enabled = 'schema=1\n[workspace]\nauto_start=true\n'
+        profile.write_text(enabled)
+        def plan(mode):
+            return json.loads(self.cli('space-plan', '--startup', mode, *guard))
+        empty, shell = plan('empty'), plan('shell')
+        automatic = json.loads(self.cli('space-plan'))
+        self.assertEqual((empty['mode'], shell['mode']), ('empty', 'shell'))
+        self.assertEqual((shell['cwd'], shell['program']), (str(self.root), '/bin/sh'))
+        self.assertNotIn('program', empty)
+        self.assertNotEqual(shell['review'], automatic['review'])
+        self.cli('space-plan', '--startup', 'unsupported', failure='gentrix space-plan')
+        # Neither stripping nor changing the choice can authorize a shell.
+        for review in (shell['review'].split(':')[1], 'shell:' + empty['review'].split(':')[1]):
+            self.cli('space-new', '--review', review, 'Rewritten', *guard, failure='settings changed')
+        self.assertNotIn('spaces', self.layout())
+        created = json.loads(self.cli('space-new', '--review', empty['review'], '--remember', 'No shell', *guard))
+        self.assertNotIn('startupOperation', created)
+        self.assertEqual(self.submit(empty, owner, 'Quiet')['state'], 'created')
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(profile.read_text(), enabled)
+        profile.write_text('schema=1\n')
+        self.assertEqual(json.loads(self.cli('space-plan'))['mode'], 'empty')
+        self.assertEqual(plan('shell'), shell)
+        requested = self.submit(shell, owner, 'One manual shell')
+        self.assertEqual(requested['state'], 'started')
+        self.check_draft(requested)
+        child, = json.loads(self.cli('list'))
+        self.assertEqual(child['target'], requested['target'])
+        self.assertEqual(child['grants']['writer']['generation'], '0')
+        self.assertEqual(profile.read_text(), 'schema=1\n')
+        self.assertEqual(json.loads(self.cli('space-plan'))['mode'], 'empty')
+
+    def test_explicit_shell_refuses_missing_changed_or_disallowed_host_without_empty_substitute(self):
+        before = self.layout()
+        instance = before['instance']
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        def plan():
+            return json.loads(self.cli('space-plan', '--startup', 'shell'))
+        original = plan()
+        for source, program, mode in [('environment="Bay"', '/bin/sh', 'unavailable'),
+                                      ('auto_start=]', '/bin/sh', 'rejected'),
+                                      ('auto_start=false', '/missing/shell', 'unavailable'),
+                                      ('auto_start=false', '/bin/bash', 'shell')]:
+            profile.write_text('schema=1\n[workspace]\n' + source + '\n')
+            self.env['SHELL'] = program
+            now = plan()
+            self.assertEqual(now['mode'], mode)
+            self.assertEqual('review' in now, mode == 'shell')
+            result = self.cli('space-new', '--review', original['review'], '--remember', 'Blocked', failure='settings changed')
+            self.assertEqual(json.loads(result), dict(refused='startup_changed', plan=now))
+            refused = self.submit(original, instance, 'Blocked')
+            self.assertEqual(refused['state'], 'startup_changed')
+            self.assertIsNone(refused['startupOperation'])
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(json.loads(self.cli('list')), [])
+
     def test_startup_requires_review_and_a_fresh_creation(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

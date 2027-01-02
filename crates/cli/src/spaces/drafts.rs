@@ -224,8 +224,9 @@ impl Book {
 }
 
 fn send(client: &mut Client, review: &str) -> Result<Entry, Refusal> {
-    if review.len() != 64
-        || !review
+    let (preset, digest) = Preset::from_review(review);
+    if digest.len() != 64
+        || !digest
             .bytes()
             .all(|b| b.is_ascii_hexdigit() && !b.is_ascii_uppercase())
     {
@@ -240,7 +241,7 @@ fn send(client: &mut Client, review: &str) -> Result<Entry, Refusal> {
         return Err(Refusal::Invalid);
     }
     let instance = client.instance();
-    let (mut plan, launch) = startup(instance).map_err(|_| Refusal::Offline)?;
+    let (mut plan, launch) = startup(instance, preset).map_err(|_| Refusal::Offline)?;
     let changed = plan["review"] != review;
     let Value::String(mode) = plan["mode"].take() else {
         return Err(Refusal::Invalid);
@@ -254,7 +255,7 @@ fn send(client: &mut Client, review: &str) -> Result<Entry, Refusal> {
         startup_operation: launch
             .as_ref()
             .filter(|_| !changed)
-            .map(|(l, _)| l.operation),
+            .map(|shell| shell.launch.operation),
         space: None,
         target: None,
         state: if changed {

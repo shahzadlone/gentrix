@@ -1574,7 +1574,7 @@ Folder and new-space reviews identify the Host program and its source. Gentrix r
 
 Shell reviews show programs and folders in double quotes. A line break appears as `\n`, a literal backslash as `\\` and a direction override such as U+202E as `\u202e`. This is display notation, not a shell command. The launch uses the actual filename.
 
-For `directory-review`, check `shell.status` and use only a non-null `review`. An invalid or unavailable shell still allows inspection of matching live panes. For `space-plan`, a failed shell check offers an empty space instead; review that choice before creating it. A changed choice invalidates the previous token.
+For `directory-review`, check `shell.status` and use only a non-null `review`. An invalid or unavailable shell still allows inspection of matching live panes. With the profile default, `space-plan` can offer an empty space after a failed shell check. Review that choice before creating it. An explicit `--startup shell` never offers an empty substitute. A changed choice invalidates the previous token.
 
 Confirmation rechecks the program’s source, file identity, size and change time. Replacing the executable or redirecting a link to another file requires a new review, even at the same path. **Finish request…** also rechecks this information for pending launches, including first shells. Older reminders without matching evidence remain available for inspection and dismissal, not approval. This is a local check, not a guarantee against changes after confirmation.
 
@@ -1628,6 +1628,10 @@ The selected row briefly underlines when you enter a different space. **Subtle**
 New spaces start empty by default. Inside the space, open a plain shell at Home, review a folder or choose a project. **Search** finds existing work; **Parked** appears when there are held tabs. The launcher is not a tab. Returning to an empty space or parking its last tab never starts a program.
 
 In **Settings → Workspace**, choose **Show launcher** to turn off automatic startup without losing the preferred tool. Choose **Plain shell** to request one shell when you create a space. Review the program and directory in **New space**. Changing the setting does not start anything or replace an existing tab.
+
+For a one-off choice, change **Startup for this space** in **New space**. **Empty launcher** requests no program, even with automatic startup enabled. **Plain shell on Host** requests a manual shell even with automatic startup off. If the profile is rejected, the terminal default isn’t Host, or the shell can’t be verified, that choice won’t create a space. **Last used here** marks a previously confirmed choice in this window on the same keeper. Reopening the form always starts with **Profile default**. Background submissions keep the displayed choice for the next draft. None of these actions edits Settings.
+
+For scripts, `gentrix space-plan --startup empty` or `gentrix space-plan --startup shell` checks that choice. Without a `review` value it cannot be submitted. Pass the returned value unchanged to `space-new --review` or `space-submit`.
 
 If startup changes before creation, **New space** keeps your name and shows the new plan. Check it before confirming again. No space or shell was created. The CLI returns a nonzero exit with `{"refused":"startup_changed","plan":…}` in this case only. A lost reply or an unconfirmed shell is not an invitation to retry.
 

@@ -39871,6 +39871,92 @@ private slots:
         QTRY_VERIFY(QFile::exists("capacity-proof"));
     }
 
+    void spacePresets()
+    {
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *create = desk->findChild<QPushButton *>("newSpace");
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(create->isEnabled());
+        QTest::mouseClick(create, Qt::LeftButton);
+        auto *form = QApplication::activeModalWidget();
+        QVERIFY(form && form->objectName() == "newSpaceDialog");
+        auto *preset = form->findChild<QComboBox *>("spacePreset");
+        auto *policy = form->findChild<QPlainTextEdit *>("spaceStartup");
+        auto *name = form->findChild<QLineEdit *>("spaceName");
+        auto *enter = form->findChild<QPushButton *>("newSpaceConfirm");
+        auto *background = form->findChild<QPushButton *>("spaceBackground");
+        QCOMPARE(preset->currentText(), "Profile default");
+        QTest::keyClicks(name, "Quiet");
+        QTRY_VERIFY(enter->isEnabled() && policy->toPlainText().contains("empty space"));
+        QTest::mousePress(enter, Qt::LeftButton);
+        preset->setCurrentIndex(preset->findData("shell"));
+        QVERIFY(!enter->isEnabled() && !background->isEnabled());
+        preset->setCurrentIndex(preset->findData("empty"));
+        QTRY_VERIFY(enter->isEnabled() && policy->toPlainText().contains("empty space"));
+        QTest::mouseRelease(enter, Qt::LeftButton);
+        QVERIFY(!holdClient(qApp, "space-new"));
+        preset->setCurrentIndex(preset->findData("shell"));
+        QTRY_VERIFY(enter->isEnabled() && policy->toPlainText().contains("Plain shell on Host"));
+        QCOMPARE(name->text(), "Quiet");
+        auto configure = [](const QByteArray &environment) {
+            QFile file(".config/gentrix/gentrix.toml");
+            QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Truncate));
+            const auto config = "schema=1\n[workspace]\nauto_start=false\nenvironment=\"" + environment + "\"\n";
+            QCOMPARE(file.write(config), config.size());
+        };
+        configure("Bay");
+        QTest::mouseClick(enter, Qt::LeftButton);
+        QVERIFY(!preset->isEnabled());
+        QTRY_VERIFY(preset->isEnabled() && policy->toPlainText().contains("No space will be created"));
+        QVERIFY(policy->toPlainText().contains("Bay") && !enter->isEnabled() && !background->isEnabled());
+        QCOMPARE(name->text(), "Quiet");
+        QCOMPARE(rail->count(), 1);
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(form->grab().save(capture + ".space-blocked-preset.png", "PNG"));
+        preset->setCurrentIndex(preset->findData("empty"));
+        QTRY_VERIFY(background->isEnabled() && policy->toPlainText().contains("empty space"));
+        QTest::mouseClick(background, Qt::LeftButton);
+        auto *last = form->findChild<QLabel *>("spaceBackgroundStatus");
+        QTRY_VERIFY(last->text().contains("Space created"));
+        QCOMPARE(preset->currentData().toString(), "empty");
+        QCOMPARE(rail->currentRow(), 0);
+        QTest::keyClick(form, Qt::Key_Escape);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_COMPARE(rail->count(), 2);
+        configure("Host");
+        QTest::mouseClick(create, Qt::LeftButton);
+        form = QApplication::activeModalWidget();
+        QVERIFY(form && form->objectName() == "newSpaceDialog");
+        preset = form->findChild<QComboBox *>("spacePreset");
+        QCOMPARE(preset->currentText(), "Profile default");
+        QVERIFY(preset->itemText(preset->findData("empty")).contains("Last used here"));
+        name = form->findChild<QLineEdit *>("spaceName");
+        enter = form->findChild<QPushButton *>("newSpaceConfirm");
+        policy = form->findChild<QPlainTextEdit *>("spaceStartup");
+        QTest::keyClicks(name, "Manual");
+        preset->setCurrentIndex(preset->findData("shell"));
+        QTRY_VERIFY(enter->isEnabled() && policy->toPlainText().contains("Plain shell on Host"));
+        QTest::mouseClick(enter, Qt::LeftButton);
+        QTRY_COMPARE(rail->currentRow(), 2);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *stack = desk->findChild<QStackedWidget *>();
+        QTRY_VERIFY(stack->currentWidget());
+        auto *shell = stack->currentWidget()->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(shell && shell->hasFocus() && shell->toPlainText().contains("gx-ready>"));
+        QTest::mouseClick(create, Qt::LeftButton);
+        form = QApplication::activeModalWidget();
+        QVERIFY(form && form->objectName() == "newSpaceDialog");
+        preset = form->findChild<QComboBox *>("spacePreset");
+        QCOMPARE(preset->currentText(), "Profile default");
+        QVERIFY(preset->itemText(preset->findData("shell")).contains("Last used here"));
+        QTRY_VERIFY(form->findChild<QPlainTextEdit *>("spaceStartup")->toPlainText().contains("empty space"));
+        QTest::keyClick(form, Qt::Key_Escape);
+    }
+
     void backgroundSpaces()
     {
         auto desk = makeDesk({}, false);
@@ -46341,6 +46427,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});
     if (test.panes.size() == 4 && test.panes.first() == "--full-pool")
         return QTest::qExec(&test, QStringList{app.applicationName(), "fullPool"});
+    if (test.panes.size() == 2 && test.panes.first() == "--space-presets")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "spacePresets"});
     if (test.panes.size() == 2 && test.panes.first() == "--background-spaces")
         return QTest::qExec(&test, QStringList{app.applicationName(), "backgroundSpaces"});
     if (test.panes.size() == 2 && test.panes.first() == "--startup")
