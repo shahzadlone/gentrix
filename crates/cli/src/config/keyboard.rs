@@ -123,7 +123,7 @@ fn implemented(action: &str) -> bool {
     ) || matches!(
         action.split_once('.'),
         Some((
-            "split" | "resize" | "pane",
+            "split" | "resize" | "swap" | "pane",
             "left" | "right" | "up" | "down"
         )) | Some((
             "pane",
@@ -154,6 +154,8 @@ pub(super) fn task_position(action: &str) -> bool {
 pub(super) const LAST_PANE: &str = "Returns to the last distinct pane in this tab and window. Does not restore minimized panes or request input control.";
 
 pub(super) const RESIZE_MODE: &str = "In a tiled split, arrows move dividers immediately. Enter or Escape keeps the sizes and exits. Ordinary typing is blocked until you leave.";
+
+pub(super) const SWAP_REVIEW: &str = "Previews swapping the focused tile with a visible neighbor. Applying changes the shared layout for all windows, not the running jobs.";
 
 pub(super) const AGENT_FOCUS: &str = "Focuses a visible pin in this window’s Agents list, in filtered display order. Does not inspect a session or switch terminals.";
 
@@ -186,6 +188,8 @@ fn warnings(chord: &str, action: &str) -> Vec<&'static str> {
         notes.push(PARK_REVIEW);
     } else if action == "pane.close" {
         notes.push(REMOVE_REVIEW);
+    } else if action.starts_with("swap.") {
+        notes.push(SWAP_REVIEW);
     } else if matches!(action, "pane.transfer" | "pane.rotate") {
         notes.push("Opens a review. Confirmed layout changes affect all windows on this desk.");
     }

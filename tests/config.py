@@ -1310,6 +1310,23 @@ focus_pane_left = ["prefix+h","alt+h"]
         ]:
             self.config('shortcuts', 'read', fmt, '-', data=text, failure=reason)
 
+    def test_directional_swaps_require_review_even_after_import(self):
+        directions = dict(h='left', j='down', k='up', l='right')
+        source = '[keys]\n' + ''.join(f'swap_pane_{side}="prefix+{key.upper()}"\n' for key, side in directions.items())
+        rows = self.config('shortcuts', 'read', 'herdr', '-', data=source.encode())['rows']
+        expected = {'leader shift+' + key: 'swap.' + side for key, side in directions.items()}
+        self.assertEqual({row['chord']: row['action'] for row in rows}, expected)
+        for row in rows:
+            self.assertTrue(row['held'] and not row['selected'])
+            self.assertIn('shared layout for all windows', row['note'])
+        proposal = dict(source='schema=1\n', rows=[dict(chord=k, action=v) for k, v in expected.items()])
+        staged = self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(proposal).encode())
+        keys = {row['source']: row for row in staged['keyboard']['rules']}
+        for chord, action in expected.items():
+            row = keys[chord]
+            self.assertEqual((row['action'], row['contexts'], row['available']), (action, ['terminal'], True))
+            self.assertIn('visible neighbor', ' '.join(row['warnings']))
+
     def test_herdr_tui_preserves_prefix_arrays_and_exact_indexed_triggers(self):
         def read(text):
             return self.config('shortcuts', 'read', 'herdr', '-', data=text.encode())['rows']

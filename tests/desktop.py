@@ -3288,6 +3288,8 @@ with open('typed', 'wb', buffering=0) as log:
 "leader +" = "resize.down"
 "ctrl+shift+right" = "resize.right"
 "alt+r" = "resize.mode"
+"leader shift+l" = "swap.right"
+"alt+h" = "swap.left"
 "primary+k" = "palette"
 "ctrl+alt+e" = "files.open"
 "alt+shift+left" = "pane.zoom"
@@ -3594,7 +3596,7 @@ with open('typed', 'wb', buffering=0) as record:
         bottom = self.cli('split', right, 'below', '2', '--', '/bin/sh', '-i')
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
-        profile.write_text('schema=1\n[bindings]\n"leader r"="pane.rotate"\n')
+        profile.write_text('schema=1\n[bindings]\n"leader r"="pane.rotate"\n"leader up"="swap.up"\n')
         before = {p: self.status(p) for p in (left, right, bottom)}
         env = dict(self.env, QT_QPA_PLATFORM='offscreen')
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):

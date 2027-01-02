@@ -69,5 +69,5 @@ QList<SplitExtent> splitExtents(const QJsonArray &branches);
 
 using ArrangementMap = std::function<QIcon(const QJsonObject &, const QString &, const QSet<QString> &)>;
 QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                           const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
+                           const QString &peer, const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
                            std::function<void(QStringList)> apply);

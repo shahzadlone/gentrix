@@ -359,6 +359,8 @@ If you change a preview while holding its confirmation button, release it and co
 
 Focus a pane, then press `F6` and `A` or choose **Arrange existing panes** on the tab. Preview a clockwise quarter turn, a swap or moving the focused pane beside a different pane in this tab. `pane.rotate` opens the same review. Cancel leaves the tree untouched. Apply changes the shared layout, not the running jobs. Each window keeps its own divider proportions for surviving forks, selection, zoom and input ownership.
 
+To review a swap with a visible neighbor, bind `swap.left`, `swap.right`, `swap.up` or `swap.down`. For example, `"leader shift+l" = "swap.right"` opens the swap preview with the tile to the right selected. At a T junction, reversing direction prefers the tile you just left. No wrapping, floating targets or hidden panes. Restore the tiled view first if zoomed or compact. **Cancel** is focused; only **Apply** changes the shared layout. Herdr `swap_pane_*` imports start unchecked.
+
 Choose **Place beside a split group** to move the highlighted pane beside the entire outlined region. **Target group** lists only dividers outside the moving pane’s ancestry. Hover over the group or use its accessible description for the pane IDs. If every divider contains the moving pane, choose a different pane first.
 
 In **Rearrange panes** or **Move pane**, choose **Pane paths…** (Alt+P) once the preview is ready. Use Up and Down to compare any pane’s tab, revision and path through the dividers before and after the proposed change. The path starts at the outermost divider and describes the shared docked layout, even for a tiny or floating pane. Tab enters the selectable text. Escape returns to the preview without applying it.

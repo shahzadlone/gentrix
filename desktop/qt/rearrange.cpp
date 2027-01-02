@@ -50,7 +50,7 @@ QLabel *note(const QString &text)
 class ArrangementDialog final : public QDialog {
 public:
     ArrangementDialog(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                      const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
+                      const QString &peer, const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
                       std::function<void(QStringList)> apply)
         : QDialog(parent), tab(tab), pane(pane), diagram(diagram), fit(std::move(fit))
     {
@@ -86,7 +86,7 @@ public:
         choice->addItem("Rotate tab clockwise", "rotate");
         choice->addItem("Swap with target pane", "swap");
         choice->addItem("Place next to target pane", "place");
-        field(1, "arrangeSide", "&Side", side);
+        sideLabel = field(1, "arrangeSide", "&Side", side);
         side->addItem("Left of target", "left");
         side->addItem("Right of target", "right");
         side->addItem("Above target", "above");
@@ -113,6 +113,7 @@ public:
         choice->addItem("Undo shared arrangement", "undo");
         choice->addItem("Redo shared arrangement", "redo");
         choice->setCurrentIndex(choice->findData(initial));
+        if (!peer.isEmpty()) target->setCurrentIndex(target->findData(peer));
 
         auto *maps = new QGridLayout;
         box->addLayout(maps);
@@ -283,10 +284,17 @@ private:
         const bool targeted = action == "swap" || action == "place";
         showGroup(grouped);
         target->setEnabled(targeted);
-        side->setEnabled(grouped || action == "place");
+        const bool placing = grouped || action == "place";
+        sideLabel->setVisible(placing);
+        side->setVisible(placing);
+        side->setEnabled(placing);
         targetMap->clear();
         if (!target->count() || !members.contains(pane)) {
             status->setText("Select a tab with at least two panes.");
+            return;
+        }
+        if (targeted && target->currentIndex() < 0) {
+            status->setText("The selected neighbor is unavailable. Choose a target pane.");
             return;
         }
         QJsonObject fields{{"kind", action}};
@@ -396,7 +404,7 @@ private:
             } else if (action == "group") {
                 status->setText("The highlighted pane moves beside the outlined group in all windows. The panes inside stay together.");
             } else {
-                status->setText("Apply changes only this tab’s layout. No programs will start or stop.");
+                status->setText("Apply changes this tab’s layout in all windows.\nNo programs will start or stop.");
             }
             preview->setPixmap(diagram(after, pane, outlined).pixmap(preview->size()));
             forecast->setText(fit(after));
@@ -419,7 +427,7 @@ private:
     QHash<QString, QJsonObject> members;
     QComboBox *choice = new QComboBox, *side = new QComboBox, *target = new QComboBox;
     QComboBox *group = new QComboBox;
-    QLabel *targetLabel, *groupLabel;
+    QLabel *sideLabel, *targetLabel, *groupLabel;
     QSet<QString> outlined;
     int selectedGroup = -1, adjacentGroup = -1, adjacentSide = -1;
     QLabel *targetMap = new QLabel, *before = new QLabel, *preview = new QLabel, *status = note({});
@@ -435,8 +443,8 @@ private:
 } // namespace
 
 QDialog *reviewArrangement(QWidget *parent, const QJsonObject &tab, const QString &pane, const QString &initial,
-                           const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
+                           const QString &peer, const ArrangementMap &diagram, std::function<QString(const QJsonObject &)> fit,
                            std::function<void(QStringList)> apply)
 {
-    return new ArrangementDialog(parent, tab, pane, initial, diagram, std::move(fit), std::move(apply));
+    return new ArrangementDialog(parent, tab, pane, initial, peer, diagram, std::move(fit), std::move(apply));
 }

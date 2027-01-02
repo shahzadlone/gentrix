@@ -71,6 +71,7 @@ impl Rows {
             "pane.close" => Some(keyboard::REMOVE_REVIEW),
             "pane.last" => Some(keyboard::LAST_PANE),
             "resize.mode" => Some(keyboard::RESIZE_MODE),
+            _ if action.starts_with("swap.") => Some(keyboard::SWAP_REVIEW),
             "task.next" | "task.previous" => Some(keyboard::TASK_CYCLE),
             _ if keyboard::task_position(action) => Some(keyboard::TASK_POSITION),
             _ if action.starts_with("agent.") => Some(keyboard::AGENT_FOCUS),

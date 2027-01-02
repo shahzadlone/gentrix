@@ -626,9 +626,9 @@ public:
         moving.insert(pane, link);
     }
 
-    void review(const QString &initial)
+    void review(const QString &initial, const QString &peer = {})
     {
-        placement = reviewArrangement(this, tree, current, initial, [this](const QJsonObject &tab, const QString &pane,
+        placement = reviewArrangement(this, tree, current, initial, peer, [this](const QJsonObject &tab, const QString &pane,
                                                                          const QSet<QString> &group) {
             return diagram(window()->palette(), tab, true, this, pane, {}, QSize(216, 128), 50, group);
         }, [this](const QJsonObject &after) { return arrangementFit(after); }, commit);
@@ -838,8 +838,12 @@ public:
             }
             return false;
         }
-        if (!command.startsWith("pane."))
+        const bool swapping = command.startsWith("swap.");
+        if (swapping) {
+            if (!rearrange->isEnabled() || single() || floats.contains(origin)) return false;
+        } else if (!command.startsWith("pane.")) {
             return false;
+        }
         const bool stackedArrow = compact && (horizontal || direction == "up" || direction == "down");
         if (direction == "last" || direction == "next" || direction == "previous" || stackedArrow) {
             auto *destination = paneStep(stackedArrow ? (reverse ? QStringLiteral("pane.previous") : QStringLiteral("pane.next")) : command);
@@ -861,7 +865,7 @@ public:
         QWidget *winner = nullptr;
         std::tuple<int, bool, int, int> best;
         for (auto *other : std::as_const(leaves)) {
-            if (other == origin || !other->isVisibleTo(this) || other->size().isEmpty())
+            if (other == origin || !other->isVisibleTo(this) || other->size().isEmpty() || (swapping && floats.contains(other)))
                 continue;
             const auto to = bounds(other);
             const int distance = reverse ? from.left() - to.right() : to.left() - from.right();
@@ -876,6 +880,13 @@ public:
                 best = rank;
                 winner = other;
             }
+        }
+        if (swapping) {
+            // Keep the highlight, writer and draft on the source until the
+            // exact pair has been reviewed. No wrap or hidden fallback.
+            if (!winner) return false;
+            review("swap", winner->objectName());
+            return true;
         }
         if (winner) {
             winner->setFocus();

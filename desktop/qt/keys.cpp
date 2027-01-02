@@ -736,7 +736,7 @@ KeyTable::Result KeyTable::press(QWidget *widget, const QKeyEvent &event, Scope 
         message("Agent order changed · Release and repeat the shortcut · Nothing sent");
         return Handled;
     }
-    if (change.testFlag(OrderChange::Panes) && (command.startsWith("resize.") || command == "pane.next" ||
+    if (change.testFlag(OrderChange::Panes) && (command.startsWith("resize.") || command.startsWith("swap.") || command == "pane.next" ||
         command == "pane.previous" || command == "pane.last" || command == "pane.left" || command == "pane.right" ||
         command == "pane.up" || command == "pane.down")) {
         message("Pane layout changed · Release and repeat the shortcut · Nothing sent");

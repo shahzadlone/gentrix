@@ -22527,7 +22527,7 @@ private slots:
         QCOMPARE(map(), rail->currentItem()->icon().pixmap(36, 24).toImage());
         const auto rotated = map();
 
-        action->trigger();
+        leader(Qt::Key_Up);
         QTRY_VERIFY(QApplication::activeModalWidget());
         dialog = QApplication::activeModalWidget();
         choice = dialog->findChild<QComboBox *>("arrangeChoice");
@@ -22535,8 +22535,8 @@ private slots:
         apply = dialog->findChild<QPushButton *>("arrangeApply");
         QVERIFY(choice && target && apply);
         QCOMPARE(target->findData(panes[2]), -1);
-        choice->setCurrentIndex(choice->findData("swap"));
-        target->setCurrentIndex(target->findData(panes[0]));
+        QCOMPARE(choice->currentData().toString(), QString("swap"));
+        QCOMPARE(target->currentData().toString(), panes[0]);
         QTRY_VERIFY(apply->isEnabled());
         auto *paths = dialog->findChild<QPushButton *>("panePaths");
         QTest::mousePress(paths, Qt::LeftButton);
@@ -22550,7 +22550,8 @@ private slots:
         copiedPaneReview(dialog, tabId(tab), "pane.arrange",
             {{"kind", "swap"}, {"revision", "4"}, {"first", panes[2]}, {"second", panes[0]}}, result);
         QCOMPARE(result["after"].toObject()["root"].toObject()["pane"].toString(), panes[2]);
-        QTest::mouseClick(apply, Qt::LeftButton);
+        apply->setFocus();
+        QTest::keyClick(apply, Qt::Key_Space);
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QTRY_VERIFY(branch(c)->orientation() == Qt::Vertical && action->isEnabled());
@@ -23405,6 +23406,12 @@ private slots:
         QVERIFY(!right->isVisible() && a->hasFocus());
         resizeMode();
         QVERIFY(!guide->isVisible() && hint->text().contains("Unavailable here"));
+        const auto swapRight = [&] {
+            leader(a);
+            QTest::keyClick(a, Qt::Key_L, Qt::ShiftModifier);
+        };
+        swapRight();
+        QVERIFY(!QApplication::activeModalWidget() && hint->text().contains("Unavailable here"));
         chord(a, Qt::Key_Escape);
         QVERIFY(!right->isVisible());
         chord(a, Qt::Key_L);
@@ -23487,6 +23494,12 @@ private slots:
         QApplication::sendEvent(a, &leftAgain);
         QCOMPARE(columns->sizes(), afterMode);
         QTest::keyRelease(a, Qt::Key_Left);
+        leader(a);
+        project();
+        QTest::keyClick(a, Qt::Key_L, Qt::ShiftModifier);
+        QVERIFY(!QApplication::activeModalWidget() && hint->text().contains("Pane layout changed"));
+        QTest::keyClick(a, Qt::Key_H, Qt::AltModifier);
+        QVERIFY(!QApplication::activeModalWidget() && hint->text().contains("Unavailable here"));
         QTest::keyPress(a, Qt::Key_Right, mods);
         QVERIFY(columns->sizes()[0] > afterMode[0]);
         project();
@@ -23515,6 +23528,20 @@ private slots:
         chord(a, Qt::Key_L);
         QVERIFY(below->hasFocus());
         chord(below, Qt::Key_H);
+        swapRight();
+        auto *swap = QApplication::activeModalWidget();
+        QVERIFY(swap && swap->objectName() == "arrangeDialog");
+        QTRY_VERIFY(swap->findChild<QPushButton *>("arrangeApply")->isEnabled());
+        QCOMPARE(swap->findChild<QComboBox *>("arrangeTarget")->currentData().toString(), panes[2]);
+        QVERIFY(!swap->findChild<QComboBox *>("arrangeSide")->isVisible());
+        QVERIFY(swap->findChild<QLabel *>("arrangeStatus")->text().contains("in all windows"));
+        QVERIFY(swap->findChild<QPushButton *>("arrangeCancel")->hasFocus());
+        if (!capture.isEmpty()) QVERIFY(swap->grab().save(capture + ".swap-neighbor.png", "PNG"));
+        QTest::keyClick(swap, Qt::Key_Return);
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(a->hasFocus());
+        QCOMPARE(rows->widget(1), below->parentWidget());
         chord(a, Qt::Key_H);
         QVERIFY(a->hasFocus());
         chord(a, Qt::Key_L);
