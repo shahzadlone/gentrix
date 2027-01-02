@@ -111,6 +111,13 @@ Effect effect(const QString &id, bool setting, const ActionScope &scope, const Q
         return {"Open tasks across local spaces", {"task.search", "tab.inspect"},
                 "Opening previews the previous task if still available. Jump rechecks the selected pane. No launch or input request.",
                 "Escape cancels. Back returns to the original visit after a jump."};
+    if (id == "tab.next" || id == "tab.previous" || id == "tab.last" ||
+        (id.startsWith("tab.") && id.size() == 5 && id.back().isDigit())) {
+        if (t.task.isEmpty()) return {"No other open tab at this position in this space", {}, none, close};
+        return {space + " · " + tab + " · " + pane, {"tab.inspect", "task.resolve"},
+                "This window’s strip order, including local pins. Rechecks the selected pane and shared layout. No input request, launch or shared edit.",
+                "Use Back to return to the original pane.", "task.resolve"};
+    }
     if (id == "task.next" || id == "task.previous" || taskPosition(id)) {
         if (t.task.isEmpty()) return {taskPosition(id) ? "No other open task at this position from here" :
                                                        "No other open task from this location", {}, none, close};

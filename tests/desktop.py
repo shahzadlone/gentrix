@@ -2390,6 +2390,30 @@ os.write(1, b'\x1b]2;done\x07complete')
             self.assertEqual(self.cli('capture', pane), '')
             self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
+    def test_palette_tab_position_rechecks_local_pins_selected_split_and_parked_destination(self):
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        profile.write_text('''schema=1
+[bindings]
+"alt+3"="tab.1"
+"ctrl+a"="leader.alternate"
+"leader f"="tab.1"
+''')
+        origin = self.cli('open', '--purpose', 'Twin', '--', '/bin/cat')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--tab-actions', origin], cwd=self.root, env=env,
+               timeout=25, check=True)
+        self.assertEqual(self.cli('capture', origin), 'draftsafe')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        _, held, remaining = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertTrue(held['hold'])
+        self.assertIsNone(remaining['hold'])
+        for target in (held['root'], held['splits'][0]['target'], remaining['root']):
+            self.assertEqual(self.cli('capture', target['pane']), '')
+            self.assertEqual(self.status(target['pane'])['grants']['writer']['generation'], '0')
+
     def test_tab_keycaps_follow_positions_but_rename_follows_identity(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)

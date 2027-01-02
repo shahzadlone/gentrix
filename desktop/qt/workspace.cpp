@@ -1788,6 +1788,7 @@ enum class Direction { Jump, Back, Forward, Recent, Cycle, Recover };
 struct Travel {
     Visit from, to;
     Direction direction;
+    QString stripStep;
 };
 
 struct LocalLaunch {
@@ -2956,6 +2957,33 @@ private:
                       fence.keys->shortcut("task.switch"), search->isEnabled(), true, [this, current] {
             if (current()) switchTask();
         }});
+        const auto buttons = strip.ordered();
+        const auto selectedTab = active() ? buttons.indexOf(active()->button) : -1;
+        QHash<QString, QString> tabPanes;
+        const auto offerTab = [&](const QString &step, const QString &title) {
+            const auto id = "tab." + step;
+            const int index = stripDestination(step, selectedTab, buttons.size());
+            auto *button = buttons.value(index);
+            const auto pane = button ? byId.value(button->id)->current : QString();
+            tabPanes.insert(id, pane);
+            const auto detail = !button ? QString("No open tab at this position in this space.") :
+                (index == selectedTab ? QString("Already on this tab") : QString("This window · No input request")) +
+                QString(" · Tab %1 of %2 · ").arg(index + 1).arg(buttons.size()) + button->fullTitle() + "\nPane " + pane;
+            items.append({id, title, detail, fence.keys->shortcut(id), button && index != selectedTab, true,
+                          [this, current, pane, step, cut = revision] {
+                if (!current()) return;
+                if (cut != revision || !atStripPosition(step, pane)) {
+                    showTabChange();
+                    return;
+                }
+                travel({locate(snapshot["layout"].toObject(), pane), filter}, Direction::Cycle, step);
+            }});
+        };
+        offerTab("next", "Next tab");
+        offerTab("previous", "Previous tab");
+        offerTab("last", "Last tab in this space");
+        for (int i = 1; i <= 9; ++i)
+            offerTab(QString::number(i), QString("Open tab at position %1").arg(i));
         const auto order = taskOrder(layout, ticket.pane(), 9);
         const auto offerTask = [&](const QString &id, const QString &title, const QString &pane) {
             const bool selected = !pane.isEmpty() && pane == ticket.pane();
@@ -3022,7 +3050,7 @@ private:
         // Pin history destinations when opening the palette. A later desk
         // refresh must not substitute another task while Explain is visible.
         const auto *previous = previousTask();
-        auto explain = [layout, ticket, space, order, observer = readOnly, last = previous ? previous->ticket : Ticket{},
+        auto explain = [layout, ticket, space, order, tabPanes = std::move(tabPanes), observer = readOnly, last = previous ? previous->ticket : Ticket{},
                         inspectorPin = panel ? panel->pinnedProject() : QString{},
                         back = past.isEmpty() ? Ticket{} : past.last().ticket,
                         forward = future.isEmpty() ? Ticket{} : future.last().ticket]
@@ -3035,7 +3063,9 @@ private:
                 const Ticket *destination = id == "task.last" ? &last : id == "navigation.back" ? &back :
                                             id == "navigation.forward" ? &forward : nullptr;
                 const int position = taskPosition(id);
-                if (position || id == "task.next" || id == "task.previous") {
+                if (const auto it = tabPanes.constFind(id); it != tabPanes.cend()) {
+                    target = command.available ? locate(layout, it.value()) : Ticket{};
+                } else if (position || id == "task.next" || id == "task.previous") {
                     target = command.available ? locate(layout, order.destination(id, position)) : Ticket{};
                 } else if (destination) {
                     target = *destination;
@@ -4056,11 +4086,25 @@ private:
         return true;
     }
 
-    void travel(const Visit &dest, Direction direction)
+    bool atStripPosition(const QString &step, const QString &pane) const
+    {
+        if (!active()) return false;
+        const auto buttons = strip.ordered();
+        const auto index = stripDestination(step, buttons.indexOf(active()->button), buttons.size());
+        return index >= 0 && byId.value(buttons.at(index)->id)->current == pane;
+    }
+
+    void showTabChange()
+    {
+        notice->setText("Tab order or selected pane changed. Choose again in the updated strip.");
+        notice->show();
+    }
+
+    void travel(const Visit &dest, Direction direction, const QString &stripStep = {})
     {
         // Review and history are never writer requests. Obtain a fresh cut
         // before either selecting the pane or consuming a history entry.
-        run({"tabs"}, {}, visit, {}, false, {}, Travel{here(), dest, direction});
+        run({"tabs"}, {}, visit, {}, false, {}, Travel{here(), dest, direction, stripStep});
     }
 
     void arrive(const Travel &route, bool changed)
@@ -4070,8 +4114,11 @@ private:
         // Cycling is a choice by position. Even an edit elsewhere can
         // change wraparound. Don't follow a moved target or open evidence.
         const auto found = ticket.tab.isEmpty() ? ticket : locate(layout, ticket.pane());
-        if (route.direction == Direction::Cycle && (changed || found != ticket)) {
+        const bool byStrip = !route.stripStep.isEmpty();
+        if (route.direction == Direction::Cycle && (changed || found != ticket ||
+            (byStrip && !atStripPosition(route.stripStep, ticket.pane())))) {
             present(snapshot, {}, {}, false);
+            if (byStrip) return showTabChange();
             notice->setText("Task order changed. Choose again in the updated layout.");
             notice->show();
             return;
@@ -4102,7 +4149,7 @@ private:
         }
         // Owner loss does not change the layout revision. A jump reviewed
         // before the loss must not move focus away from a surviving writer.
-        if (route.direction == Direction::Jump && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
+        if ((route.direction == Direction::Jump || byStrip) && unavailable.isEmpty() && !ticket.tab.isEmpty()) {
             for (const auto &value : snapshot["unavailable"].toArray()) {
                 const auto program = value.toObject();
                 if (program["target"] != ticket.target) continue;

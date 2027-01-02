@@ -3122,6 +3122,112 @@ private slots:
         QTRY_VERIFY(screen->hasFocus());
     }
 
+    void tabActions()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1520, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *row = desk->findChild<QWidget *>("tabs")->layout();
+        QTRY_COMPARE(row->count(), 1);
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        // A peer can park only a tab with no writer or size controller.
+        const auto append = [&](const QStringList &args) {
+            QProcess peer;
+            peer.start(QCoreApplication::applicationDirPath() + "/gentrix", args);
+            QVERIFY2(peer.waitForFinished(3000) && !peer.exitCode(), peer.readAllStandardError().constData());
+            panes.append(QString::fromUtf8(peer.readAllStandardOutput()).trimmed());
+        };
+        for (int i = 0; i < 2; ++i) append({"open", "--purpose", "Twin", "--", "/bin/cat"});
+        append({"split", panes[2], "right", "1", "--", "/bin/cat"});
+        QTRY_COMPARE(row->count(), 3);
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[4]));
+        auto *first = qobject_cast<QPushButton *>(row->itemAt(0)->widget());
+        auto *second = qobject_cast<QPushButton *>(row->itemAt(1)->widget());
+        auto *pin = second->findChild<QAction *>("pinTab");
+        auto *split = desk->findChild<QWidget *>(panes[4])->findChild<QPlainTextEdit *>();
+        second->click();
+        split->setFocus();
+        QTRY_VERIFY(split->hasFocus());
+        first->click();
+        QTRY_VERIFY(origin->hasFocus());
+        pin->trigger();
+        QCOMPARE(row->itemAt(0)->widget(), second);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *search = desk->findChild<QPushButton *>("searchTasks");
+        QLineEdit *field = nullptr;
+        QPushButton *go = nullptr;
+        QLabel *preview = nullptr;
+        auto open = [&] {
+            QTRY_VERIFY(search->isEnabled());
+            search->click();
+            QVERIFY(modal() && modal()->objectName() == "taskSearch");
+            modal()->findChild<QPushButton *>("searchActions")->click();
+            QVERIFY(modal() && modal()->objectName() == "commandPalette");
+            field = modal()->findChild<QLineEdit *>("paletteQuery");
+            go = modal()->findChild<QPushButton *>("paletteOpen");
+            preview = modal()->findChild<QLabel *>("palettePreview");
+            QTRY_VERIFY(field->hasFocus());
+        };
+        open();
+        field->setText("tab.9");
+        QVERIFY(!go->isEnabled() && preview->text().contains("No open tab"));
+        field->setText("tab.2");
+        QVERIFY(!go->isEnabled() && preview->text().contains("Already on this tab"));
+        for (const auto *step : {"tab.next", "tab.last", "tab.3"}) {
+            field->setText(step);
+            QVERIFY(go->isEnabled() && preview->text().contains(panes[3]));
+        }
+        for (const auto *step : {"tab.previous", "tab.1", "Alt+3", "Ctrl+A → F"}) {
+            field->setText(step);
+            QVERIFY(go->isEnabled() && preview->text().contains(panes[4]) && !preview->text().contains(panes[2]));
+        }
+        auto *palette = modal();
+        QTest::keyClick(field, Qt::Key_F1);
+        QTRY_VERIFY(modal() && modal()->objectName() == "actionExplanation");
+        auto *details = modal()->findChild<QPlainTextEdit *>("explainDetails");
+        QTRY_VERIFY(details->toPlainText().contains(panes[4]) && details->toPlainText().contains(tabId(second)));
+        QVERIFY(!details->toPlainText().contains(panes[1]) && !details->toPlainText().contains(panes[2]));
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(modal()->grab().save(capture + ".explain-tab-position.png", "PNG"));
+        QTest::keyClick(modal(), Qt::Key_Escape);
+        QTRY_COMPARE(modal(), palette);
+        field->setFocus();
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QTRY_VERIFY(split->hasFocus() && second->isChecked());
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(back->isEnabled());
+        back->click();
+        QTRY_VERIFY(origin->hasFocus());
+
+        // A pin change can race the shared-layout reply without bumping its revision.
+        open();
+        field->setText("tab.1");
+        QVERIFY(preview->text().contains(panes[4]));
+        go->click();
+        QVERIFY(holdClient(desk.get(), "tabs"));
+        pin->trigger();
+        QCOMPARE(row->itemAt(1)->widget(), second);
+        desk->activateWindow();
+        auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+        QTRY_VERIFY(notice->isVisible() && notice->text().contains("Tab order") && origin->hasFocus());
+        open();
+        field->setText("tab.2");
+        QVERIFY(preview->text().contains(panes[4]));
+        QProcess park;
+        park.start(QCoreApplication::applicationDirPath() + "/gentrix", {"park", tabId(second), "2", "unlimited"});
+        QVERIFY2(park.waitForFinished(4000) && !park.exitCode(), park.readAllStandardError().constData());
+        QTest::keyClick(field, Qt::Key_Return);
+        desk->activateWindow();
+        QTRY_VERIFY(row->count() == 2 && notice->isVisible() && notice->text().contains("Tab order"));
+        QVERIFY(first->isChecked() && origin->hasFocus());
+        QTest::keyClicks(origin, "safe");
+        QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
     void tabPositions()
     {
         auto desk = makeDesk({}, false);
@@ -37553,6 +37659,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPins"});
     if (test.panes.size() == 2 && test.panes.first() == "--held-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "heldPositions"});
+    if (test.panes.size() == 2 && test.panes.first() == "--tab-actions")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tabActions"});
     if (test.panes.size() == 4 && test.panes.first() == "--tab-positions")
         return QTest::qExec(&test, QStringList{app.applicationName(), "tabPositions"});
     if (test.panes.size() == 3 && test.panes.first() == "--changing-drag") {

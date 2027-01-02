@@ -281,12 +281,8 @@ public:
             showList(active, QApplication::focusWidget());
             return true;
         }
-        const auto index = row->indexOf(active);
-        const auto count = row->count();
-        const int target = which == "next" ? (index + 1) % count :
-                           which == "previous" ? (index + count - 1) % count :
-                           which == "last" ? count - 1 : which.toInt() - 1;
-        if (target < 0 || target >= count)
+        const int target = stripDestination(which, row->indexOf(active), row->count());
+        if (target < 0)
             return false;
         static_cast<QPushButton *>(row->itemAt(target)->widget())->click();
         return true;

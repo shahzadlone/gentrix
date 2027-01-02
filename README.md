@@ -264,6 +264,8 @@ Search by name or description across all tools or inside one group. Down moves f
 
 `tab.1` through `tab.9` use the current strip order. `tab.last` opens the final tab in this space, not the most recently visited task. Missing positions consume the shortcut without typing. Hold the modifiers of a direct binding to show its keycap. Tab tooltips and **More tabs** also list the current shortcuts, including leader sequences. Double-click a tab that was already active to rename it. Double-clicking an inactive tab just selects it.
 
+In **Actions and settings**, search for a position or its shortcut, **Next tab**, **Previous tab** or **Last tab in this space**. Preview the tab and its selected pane before jumping. **F1** explains that destination, not the pane you’re leaving. Positions include this window’s pinned tabs. If the position, pane or shared layout changes, choose again. **Back** returns to the original pane.
+
 If the shared layout changes while you’re holding a modifier or waiting for a leader key, repeat the position shortcut from the start. It won’t open a replacement tab or task. If a reload removes or reassigns a direct binding mid-chord, release the modifiers before using the new mapping. The interrupted shortcut sends nothing to the program.
 
 **F6** then **P**, or **Pin tab in this window** on the tab menu, moves a tab to the front. Reorder pins separately from other tabs. Unpin to restore the tab to ordinary order or park it. Pins follow tabs between spaces in this window. They don't lock a session or change other windows.
