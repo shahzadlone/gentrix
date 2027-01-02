@@ -1927,7 +1927,7 @@ public:
     explicit SpaceLauncher(QStackedWidget *pages) : QScrollArea(pages), activation(pages->window())
     {
         setObjectName("spaceLauncher");
-        setAccessibleName("Empty space launcher");
+        setAccessibleName("Space launcher");
         setFocusPolicy(Qt::NoFocus);
         setFrameShape(QFrame::NoFrame);
         setWidgetResizable(true);
@@ -3808,6 +3808,7 @@ private:
             bind(launcher->parked, [this] { parked->click(); });
         }
         QString hint = "No open tabs";
+        if (parkedHere) hint += QString(" · %1 parked here").arg(parkedHere);
         if (readOnly)
             hint += " · Read-only window";
         else if (!storageBlocked)
@@ -3968,16 +3969,22 @@ private:
             return;
         const auto layout = snapshot["layout"].toObject();
         const auto home = layout["space"].toString();
-        QHash<QString, QJsonObject> previews;
-        QHash<QString, int> counts;
+        struct Occupancy {
+            int open = 0, parked = 0;
+            QJsonObject preview;
+        };
+        QHash<QString, Occupancy> counts;
         for (const auto &value : layout["tabs"].toArray()) {
             const auto tab = value.toObject();
-            if (tab.contains("end") || tab["hold"].isObject())
-                continue;
+            if (tab.contains("end")) continue;
             const auto owner = tab["space"].toString(home);
-            ++counts[owner];
-            if (!previews.contains(owner) || tab["id"].toString() == lastTab.value(owner))
-                previews.insert(owner, tab);
+            auto &space = counts[owner];
+            if (tab["hold"].isObject()) {
+                ++space.parked;
+                continue;
+            }
+            if (++space.open == 1 || tab["id"].toString() == lastTab.value(owner))
+                space.preview = tab;
         }
         list->setIconSize(Page::mapSize(detailed));
         const auto spaces = layout["spaces"].toArray();
@@ -3988,22 +3995,24 @@ private:
                 row = new QListWidgetItem(list);
                 row->setData(Qt::UserRole, id);
                 row->setData(Qt::UserRole + 1, name);
-                row->setToolTip(("Local · " + name + "\nSpace " + id).toHtmlEscaped());
             }
-            const auto count = counts.value(id);
-            row->setText(name + (count ? QString(" · %1").arg(count) : QString(" · Empty")));
-            row->setData(Qt::AccessibleDescriptionRole, QString("%1Space %2 of %3 · Local · ID %4")
-                .arg(id == currentSpace ? "Active · " : "").arg(++position).arg(spaces.size() + 1).arg(id));
-            if (count) {
-                const auto tab = previews.value(id);
-                const auto tabId = tab["id"].toString();
-                list->preview(row, tabId, tab["revision"].toString());
+            const auto space = counts.value(id);
+            const auto summary = QString("%1 open · %2 parked").arg(space.open).arg(space.parked);
+            auto label = space.open ? QString::number(space.open) : QString();
+            if (space.parked) {
+                if (space.open) label += " + ";
+                label += QString::number(space.parked) + " parked";
+            } else if (!space.open) label = "Empty";
+            const auto &tab = space.preview;
+            const auto tabId = tab["id"].toString();
+            list->preview(row, name + " · " + label, tabId, tab["revision"].toString());
+            row->setToolTip(("Local · " + name + " · " + summary + "\nSpace " + id).toHtmlEscaped());
+            row->setData(Qt::AccessibleDescriptionRole, QString("%1Space %2 of %3 · Local · %4 · ID %5")
+                .arg(id == currentSpace ? "Active · " : "").arg(++position).arg(spaces.size() + 1).arg(summary, id));
+            if (space.open) {
                 const auto *page = byId.value(tabId, cached.value(tabId));
                 row->setIcon(page && page->button ? page->button->icon() : Page::diagram(pages->window()->palette(), tab, detailed, page));
-            } else {
-                list->preview(row, {}, {});
-                row->setIcon({});
-            }
+            } else row->setIcon({});
             if (id == currentSpace) {
                 list->reflect(row);
                 compactPlace->setText("Local · " + QSysInfo::machineHostName() + "   /   " + name);
@@ -5101,6 +5110,7 @@ private:
             lastTab[currentSpace] = active()->id;
         updateRail();
         hasHolds = held > 0;
+        parkedHere = localHolds;
         shelfClock.watch(std::move(deadlines), [this, held, localHolds](std::optional<int> due) {
             QString text = localHolds ? QString("Parked · %1").arg(localHolds) : QString("All parked · %1").arg(held);
             if (!due)
@@ -5270,6 +5280,7 @@ private:
     LayoutWatch watcher;
     QTimer refresh;
     bool detailed = false, hasHolds = false;
+    int parkedHere = 0;
 };
 } // namespace
 

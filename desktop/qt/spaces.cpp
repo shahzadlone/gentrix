@@ -517,7 +517,8 @@ private:
                     text += "\nProject stays attached: " + project["root"].toString() + "\nProject ID: " + member.project;
             }
             preview->setPlainText(text);
-            status->setText(empties ? "This will leave the source space empty." : "Other tabs stay in the source space.");
+            status->setText(empties ? "No open tabs will remain in the source space. Parked tabs stay there." :
+                                      "Other tabs stay in the source space.");
             copy->verified(read);
             confirm->setEnabled(true);
         }, read);

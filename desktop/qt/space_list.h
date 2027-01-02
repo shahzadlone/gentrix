@@ -33,13 +33,14 @@ public:
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
 
-    // A space ID survives a different last tab, a new split or a previously
-    // empty launcher's first arrival. None inherits a pending visit.
-    void preview(QListWidgetItem *item, const QString &tab, const QString &revision)
+    // A space ID survives changes to its previewed tab and the number of
+    // open or parked tabs. Neither can inherit a pending visit.
+    void preview(QListWidgetItem *item, const QString &caption, const QString &tab, const QString &revision)
     {
         constexpr int Tab = Qt::UserRole + 2, Revision = Qt::UserRole + 3;
-        if (item->data(Tab).toString() == tab && item->data(Revision).toString() == revision) return;
+        if (item->text() == caption && item->data(Tab).toString() == tab && item->data(Revision).toString() == revision) return;
         if (pending.isValid() && indexFromItem(item) == pending) changed = true;
+        item->setText(caption);
         item->setData(Tab, tab);
         item->setData(Revision, revision);
     }

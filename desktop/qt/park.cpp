@@ -62,7 +62,7 @@ public:
             box->addWidget(note(QString("Park %1 whole tabs together or none. Jobs keep running. "
                                         "Recover each tab separately from Parked. A deadline never kills a job.").arg(scope.tabs.size())));
             box->addWidget(note("Local space " + scope.source + " · Layout " + scope.layout +
-                                (scope.empties ? " · This will leave the space empty." : " · Other tabs stay visible.")));
+                                (scope.empties ? " · No open tabs will remain in this space." : " · Other tabs stay visible.")));
         } else {
             box->addWidget(note("Parking hides the entire tab and keeps its jobs running. Recover the same layout "
                                 "from Parked. A deadline calls for explicit review; it never kills a job."));

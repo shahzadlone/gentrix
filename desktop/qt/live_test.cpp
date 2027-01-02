@@ -2300,6 +2300,24 @@ private slots:
         QTest::keyRelease(rail, Qt::Key_Return);
         QVERIFY(changed() && origin->isVisible() && forward->isEnabled() && !back->isEnabled());
         QVERIFY(rail->hasFocus() && rail->item(0)->isSelected());
+        // This time the last visited split and its revision never change.
+        // Only a different tab in the same space arrives and then parks.
+        const auto revised = map();
+        QTest::keyPress(rail, Qt::Key_Return);
+        run({"open", "--space", space(1), "--", "/bin/cat"});
+        const auto added = QString::fromUtf8(client.readAllStandardOutput().trimmed());
+        QTRY_COMPARE(rail->item(1)->text(), "Bench · 2");
+        QCOMPARE(map(), revised);
+        QTest::keyRelease(rail, Qt::Key_Return);
+        QVERIFY(changed() && origin->isVisible() && forward->isEnabled());
+        run({"address", added});
+        const auto tab = QJsonDocument::fromJson(client.readAllStandardOutput()).object()["tab"].toString();
+        press(1);
+        run({"park", tab, "1", "unlimited"});
+        QTRY_COMPARE(rail->item(1)->text(), "Bench · 1 + 1 parked");
+        QCOMPARE(map(), revised);
+        release(1);
+        QVERIFY(changed() && origin->isVisible() && forward->isEnabled() && !back->isEnabled());
         if (const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !path.isEmpty())
             QVERIFY(desk->grab().save(path + ".held-space.png", "PNG"));
         QTest::keyClick(rail, Qt::Key_Return);
@@ -18782,6 +18800,10 @@ private slots:
             QCOMPARE(launcher->findChild<QPushButton *>(name)->isVisible(), panes[1] == "Recover");
         auto *holds = launcher->findChild<QPushButton *>("launcherParked");
         QVERIFY(holds && holds->isVisible() && holds->isEnabled());
+        auto *spaces = desk->findChild<QListWidget *>("spaceList");
+        QCOMPARE(spaces->item(0)->text(), "Home · 1 parked");
+        QCOMPARE(spaces->item(1)->text(), "Studio · 1 parked");
+        QVERIFY(launcher->findChild<QLabel *>("launcherHint")->text().contains("1 parked here"));
         if (panes[1] != "Recover") {
             auto *keys = desk->findChild<QLabel *>("keyboardHelp");
             QVERIFY(!keys->text().contains("New tab"));
@@ -19359,6 +19381,15 @@ private slots:
         auto *shelf = desk->findChild<QPushButton *>("parkedShelf");
         auto *rail = desk->findChild<QListWidget *>("spaceList");
         QTRY_VERIFY(shelf && shelf->isVisible() && shelf->isEnabled());
+        QCOMPARE(rail->item(0)->text(), "Home · 1 parked");
+        QVERIFY(rail->item(0)->icon().isNull());
+        QCOMPARE(rail->item(1)->text(), "Studio · 1 + 1 parked");
+        QVERIFY(!rail->item(1)->icon().isNull());
+        auto *table = QAccessible::queryAccessibleInterface(rail)->tableInterface();
+        QVERIFY(table->cellAt(0, 0)->text(QAccessible::Description).contains("0 open · 1 parked"));
+        QVERIFY(table->cellAt(1, 0)->text(QAccessible::Description).contains("1 open · 1 parked"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(desk->grab().save(capture + ".parked-rail.png", "PNG"));
         // Open synchronously, before any asynchronous jobs reply can add
         // program names to the searchable terms.
         shelf->click();
@@ -19430,6 +19461,9 @@ private slots:
         QTest::keyClick(query, Qt::Key_Return);
         QTRY_VERIFY(!QApplication::activeModalWidget());
         QTRY_COMPARE(rail->currentRow(), 1);
+        QCOMPARE(rail->item(0)->text(), "Home · 1 parked");
+        QCOMPARE(rail->item(1)->text(), "Studio · 2");
+        QVERIFY(table->cellAt(1, 0)->text(QAccessible::Description).contains("2 open · 0 parked"));
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();

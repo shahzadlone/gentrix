@@ -2330,7 +2330,9 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', origin), 'draftsafe')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
         others = [row for row in json.loads(self.cli('list')) if row['target']['pane'] != origin]
-        self.assertEqual(len(others), 3)
+        self.assertEqual(len(others), 4)
+        held, = json.loads(self.cli('parked'))['layout']['tabs']
+        self.assertIn(held['root'], [job['target'] for job in others])
         for job in others:
             self.assertEqual(job['grants']['writer']['generation'], '0')
             self.assertEqual(self.cli('capture', job['target']['pane']), '')
