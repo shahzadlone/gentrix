@@ -1168,6 +1168,12 @@ For binary or non-UTF-8 files, press Enter in **Files**, then choose **Read byte
 
 Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
 
+Choose **CSV…** or **TSV…** to inspect a table from the same text snapshot. In **Files**, a larger file offers **Read CSV…** or **Read TSV…** instead. This checks the exact version again and reads up to 8 MiB of UTF-8 without NUL. No formulas, macros or links run. The first record is data, not a header. A quoted field can include separators and line breaks; write a literal quote inside it as `""`. Invalid quoting, uneven rows or a limit violation stops the whole preview. Limits: 200,000 records, 128 columns, 2 million cells and 16,384 source bytes per field, including quotes.
+
+Use arrows, Page Up/Down or Ctrl+Home/End. Row labels are original record numbers. Choose a column, enter a literal filter or choose text order, then **Apply**. Filtering ignores case; sorting compares text, not numbers. If your record is hidden, **Reset** brings it back unless you selected another cell. The field below the table shows the whole selected value with controls made visible. **Copy displayed cell** copies that plain text, not CSV quoting. Pasting into a spreadsheet can still evaluate formulas.
+
+For a private table source without formatting, pass the Files key on stdin to `gentrix files-read PROJECT_ID --table-source [--instance BOOT KEEPER]`. It returns the same base64 format as `--bytes`, with the larger UTF-8-only limit. The CLI checks the file, not the table structure.
+
 **Preview selection** in Files opts into an inline private read of the selected file, then follows deliberate clicks and keyboard moves. It resets when the tree is rebuilt. A drag, a restored selection and a search result do not request a preview. **Keep** or double-click keeps a snapshot in its own window. Enter opens the full private reader instead.
 
 In **Files**, **Keep snapshot** leaves a verified file open in its own read-only window while you work. It is not a live editor. A later version opens separately, even at the same path. **Kept** in the inspector raises an existing snapshot without rereading it. Up to four snapshots can stay open per desk window across project and space changes. Close a snapshot or its owning window to release it; it is not saved for restart.

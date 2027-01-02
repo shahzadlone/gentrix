@@ -1,6 +1,7 @@
 """Drive the native Qt integration against disposable local PTYs, never the user desk."""
 from contextlib import contextmanager
 from datetime import datetime, timezone
+import csv
 import hashlib
 import json
 import os
@@ -4814,6 +4815,29 @@ with open('typed', 'wb', buffering=0) as out:
             self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
         self.assertEqual(json.loads(self.cli('address', split))['space'], third if move else studio)
         self.assertIn('echo source-draft', self.cli('capture', one))
+
+    def test_table_snapshot_keeps_the_selected_source_cell_through_held_paging_and_replacement(self):
+        root = self.root / 'records'
+        root.mkdir()
+        # Same source rows as the desktop typed-selection comparison.
+        with (root / 'routes.csv').open('w', newline='') as out:
+            csv.writer(out).writerows((i, f'Summit, {i}', 1000 + i % 2500,
+                                       'Reviewed' if i % 5 else 'Pending') for i in range(1, 150001))
+        (root / 'quotes.tsv').write_bytes('\ufeff"two\tfields"\t"東京\n""山"""\t\r\n=1+1\t\x1b\u202e\tend'.encode())
+        (root / 'invalid.csv').write_text('A,B\n1,"private-broken')
+        (root / 'binary.csv').write_bytes(b'private\x00' * 9000)
+        project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
+        pane = self.cli('project-open', project, json.loads(self.cli('tabs'))['layout']['space'])
+        before = self.status(pane)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--file-table', pane], cwd=self.root, env=env, timeout=25, check=True)
+        self.assertEqual(self.status(pane)['pid'], before['pid'])
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'table-proof').read_text(), 'kept-draft\n')
+        self.assertEqual((root / 'routes.csv').read_text(), 'changed,source\n')
+        self.assertEqual((root / 'invalid.csv').read_text(), 'A,B\n1,"private-broken')
 
     def test_project_originals_filter_and_return_to_draft(self):
         self.explore_originals(False)

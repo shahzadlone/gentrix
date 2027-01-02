@@ -77,9 +77,10 @@ pub(crate) struct Content {
 
 fn bounded(
     size: u64,
+    limit: usize,
     load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
 ) -> Result<Option<Vec<u8>>, Refusal> {
-    if size > MAX_TEXT as u64 {
+    if size > limit as u64 {
         return Ok(None);
     }
     let bytes = load()?;
@@ -89,16 +90,20 @@ fn bounded(
     Ok(Some(bytes))
 }
 
+fn utf8_text(bytes: Vec<u8>) -> Option<String> {
+    String::from_utf8(bytes).ok().filter(|s| !s.contains('\0'))
+}
+
 impl Content {
     pub(crate) fn read(
         size: u64,
         load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
     ) -> Result<Self, Refusal> {
-        let (kind, text) = match bounded(size, load)? {
+        let (kind, text) = match bounded(size, MAX_TEXT, load)? {
             None => ("too_large", None),
-            Some(bytes) => match String::from_utf8(bytes) {
-                Ok(text) if !text.contains('\0') => ("text", Some(text)),
-                _ => ("binary", None),
+            Some(bytes) => match utf8_text(bytes) {
+                Some(text) => ("text", Some(text)),
+                None => ("binary", None),
             },
         };
         Ok(Self {
@@ -152,7 +157,16 @@ impl<'a> Regular<'a> {
     }
 
     pub(crate) fn bytes(&self) -> Result<Vec<u8>, Refusal> {
-        bounded(self.before.len(), || self.load())?.ok_or(Refusal::Exhausted)
+        bounded(self.before.len(), MAX_TEXT, || self.load())?.ok_or(Refusal::Exhausted)
+    }
+
+    pub(crate) fn table_source(&self) -> Result<Vec<u8>, Refusal> {
+        const MAX_TABLE_SOURCE: usize = 8 << 20;
+        let bytes = bounded(self.before.len(), MAX_TABLE_SOURCE, || self.load())?
+            .ok_or(Refusal::Exhausted)?;
+        utf8_text(bytes)
+            .map(String::into_bytes)
+            .ok_or(Refusal::Unsupported)
     }
 
     pub(crate) fn verify(&self, root: &File) -> Result<(), Refusal> {

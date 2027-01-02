@@ -295,7 +295,12 @@ pub(super) fn preview(client: &mut Client, id: &str) -> io::Result<()> {
     )
 }
 
-pub(super) fn bytes(client: &mut Client, id: &str) -> io::Result<()> {
+pub(super) enum ByteMode {
+    Raw,
+    TableSource,
+}
+
+pub(super) fn bytes(client: &mut Client, id: &str, mode: ByteMode) -> io::Result<()> {
     #[derive(Serialize)]
     struct Bytes {
         size: Revision,
@@ -303,9 +308,13 @@ pub(super) fn bytes(client: &mut Client, id: &str) -> io::Result<()> {
     }
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
     let result = observe(&project, |file, _| {
+        let data = match mode {
+            ByteMode::Raw => file.bytes()?,
+            ByteMode::TableSource => file.table_source()?,
+        };
         Ok(Bytes {
             size: Revision(file.before.len()),
-            bytes: STANDARD.encode(file.bytes()?),
+            bytes: STANDARD.encode(data),
         })
     });
     publish(client, &project, result)

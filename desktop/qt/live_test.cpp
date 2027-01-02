@@ -9,6 +9,7 @@
 #include "pressure.h"
 #include "palette.h"
 #include "private_json.h"
+#include "delimited.h"
 #include "question_delivery.h"
 #include "agent_rail.h"
 #include "profile.h"
@@ -32906,6 +32907,202 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && origin->toPlainText().contains("echo source-draft"));
     }
 
+    void tableLimits()
+    {
+        auto mixed = Delimited::parse("x,,\r\n\"one,two\",\"ab\"\"cd\",\"\"\r1,2,3\n,,", ',');
+        QCOMPARE(mixed.rows(), 4);
+        QCOMPARE(mixed.columns(), 3);
+        QCOMPARE(mixed.cell(0, 2), "");
+        QCOMPARE(mixed.cell(1, 0), "one,two");
+        QCOMPARE(mixed.cell(1, 1), "ab\"cd");
+        QCOMPARE(mixed.cell(1, 2), "");
+        QCOMPARE(mixed.cell(2, 2), "3");
+        QCOMPARE(mixed.cell(3, 2), "");
+        for (const auto &invalid : {"", "one,two\nthree", "a,\"broken", "a\"b,c", "\"a\"b,c", "a,b\r\n\r\n"}) {
+            const auto table = Delimited::parse(invalid, ',');
+            QVERIFY(!table.error().isEmpty() && !table.rows() && !table.columns());
+        }
+        QCOMPARE(Delimited::parse(QByteArray(16384, 'x'), ',').cell(0, 0).size(), 16384);
+        QVERIFY(Delimited::parse(QByteArray(16385, 'x'), ',').error().contains("16,384"));
+        QCOMPARE(Delimited::parse('"' + QByteArray(16382, 'a') + '"', ',').columns(), 1);
+        QVERIFY(Delimited::parse('"' + QByteArray(16383, 'a') + '"', ',').error().contains("16,384"));
+        QCOMPARE(Delimited::parse(QByteArray(127, ','), ',').columns(), 128);
+        QVERIFY(Delimited::parse(QByteArray(128, ','), ',').error().contains("128"));
+        const auto full = Delimited::parse(QByteArray(",,,,,,,,,\n").repeated(200000), ',');
+        QCOMPARE(full.rows(), 200000);
+        QCOMPARE(full.cell(199999, 9), "");
+        QVERIFY(Delimited::parse(QByteArray(200001, '\n'), ',').error().contains("200,000"));
+        QVERIFY(Delimited::parse(QByteArray(",,,,,,,,,,\n").repeated(181819), ',').error().contains("2,000,000"));
+        QVERIFY(Delimited::parse(QByteArray((8 << 20) + 1, 'x'), ',').error().contains("8 MiB"));
+    }
+
+    void tableSnapshot()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1280, 770);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *terminal = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(terminal->testAttribute(Qt::WA_InputMethodEnabled));
+        terminal->setFocus();
+        QTest::keyClicks(terminal, "echo kept");
+        QTRY_VERIFY(terminal->toPlainText().contains("echo kept"));
+        auto *files = desk->findChild<QPushButton *>("files");
+        files->click();
+        auto *tree = desk->findChild<QTreeWidget *>("filesTree");
+        QTRY_VERIFY(tree && tree->topLevelItemCount() == 4);
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        QWidget *preview = nullptr, *dialog = nullptr;
+        QTableView *grid = nullptr;
+        QLabel *status = nullptr;
+        auto open = [&](const QString &name) {
+            auto *row = tree->findItems(name, Qt::MatchExactly).value(0);
+            QVERIFY(row);
+            tree->setCurrentItem(row);
+            tree->setFocus();
+            QTest::keyClick(tree, Qt::Key_Return);
+            QTRY_VERIFY(modal() && modal()->objectName() == "filePreview");
+            preview = modal();
+            QTRY_VERIFY(preview->findChild<QPushButton *>("previewCSV"));
+        };
+        auto view = [&](const char *format) {
+            auto *button = preview->findChild<QPushButton *>(format);
+            QVERIFY(button && button->isVisible());
+            button->setFocus();
+            QTest::keyClick(button, Qt::Key_Space);
+            dialog = modal();
+            QVERIFY(dialog && dialog->objectName() == "privateTable");
+            grid = dialog->findChild<QTableView *>("tableCells");
+            status = dialog->findChild<QLabel *>("tableStatus");
+            QVERIFY(grid && status && QTest::qWaitForWindowActive(dialog));
+        };
+        auto close = [&](QWidget *owner) {
+            QTest::keyClick(modal(), Qt::Key_Escape);
+            QTRY_COMPARE(modal(), owner == desk.get() ? nullptr : owner);
+            owner->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(owner));
+        };
+        open("routes.csv");
+        if (QTest::currentTestFailed()) return;
+        QVERIFY(preview->findChild<QPlainTextEdit *>("fileText")->toPlainText().isEmpty());
+        view("previewCSV");
+        if (QTest::currentTestFailed()) return;
+        QTRY_VERIFY2(grid->hasFocus() && grid->model()->rowCount() == 150000, qPrintable(status->text()));
+        QCOMPARE(grid->model()->columnCount(), 4);
+        QCOMPARE(grid->currentIndex().data().toString(), "1");
+        auto *value = dialog->findChild<QPlainTextEdit *>("tableValue");
+        auto *where = dialog->findChild<QLabel *>("tablePosition");
+        auto *copy = dialog->findChild<QPushButton *>("copyTableCell");
+        const auto cells = grid->viewport()->findChildren<QWidget *>();
+        QVERIFY(cells.size() < 80);
+        QTest::keyClick(grid, Qt::Key_Right);
+        QCOMPARE(value->toPlainText(), "Summit, 1");
+        QTest::keyPress(grid, Qt::Key_PageDown);
+        for (int i = 0; i < 130; ++i) {
+            QKeyEvent repeat(QEvent::KeyPress, Qt::Key_PageDown, {}, {}, true);
+            QApplication::sendEvent(grid, &repeat);
+        }
+        QTest::keyRelease(grid, Qt::Key_PageDown);
+        QVERIFY(grid->currentIndex().row() > 500 && grid->currentIndex().column() == 1);
+        QTest::keyClick(grid, Qt::Key_End, Qt::ControlModifier);
+        QTest::keyClick(grid, Qt::Key_Left);
+        QTest::keyClick(grid, Qt::Key_Left);
+        QCOMPARE(value->toPlainText(), "Summit, 150000");
+        QTest::keyClick(grid, Qt::Key_Up);
+        QCOMPARE(value->toPlainText(), "Summit, 149999");
+        QVERIFY(where->text().contains("Source record 149999"));
+        auto *accessible = QAccessible::queryAccessibleInterface(grid)->tableInterface();
+        QVERIFY(accessible && accessible->rowCount() == 150000);
+        auto *cell = accessible->cellAt(149998, 1);
+        QVERIFY(cell && cell->state().selected && cell->text(QAccessible::Name).contains("Summit, 149999"));
+        QCOMPARE(grid->viewport()->findChildren<QWidget *>().size(), cells.size());
+        QApplication::clipboard()->setText("unchanged");
+        QTest::mousePress(copy, Qt::LeftButton);
+        QTest::keyClick(grid, Qt::Key_Up);
+        QTest::keyClick(grid, Qt::Key_Down);
+        QTest::mouseRelease(copy, Qt::LeftButton);
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        grid->scrollToTop();
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "unchanged");
+        copy->click();
+        QCOMPARE(QApplication::clipboard()->text(), "Summit, 149999");
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".table.png", "PNG"));
+        QFile source("records/routes.csv");
+        QVERIFY(source.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        QCOMPARE(source.write("changed,source\n"), 15);
+        source.close();
+        auto *column = dialog->findChild<QComboBox *>("tableColumn");
+        auto *sort = dialog->findChild<QComboBox *>("tableSort");
+        auto *filter = dialog->findChild<QLineEdit *>("tableFilter");
+        auto *apply = dialog->findChild<QPushButton *>("applyTable");
+        column->setCurrentIndex(1);
+        sort->setCurrentIndex(2);
+        apply->click();
+        QTRY_VERIFY(grid->hasFocus() && apply->isEnabled());
+        QVERIFY(grid->currentIndex().row() != 149998 && where->text().contains("Source record 149999"));
+        QCOMPARE(grid->model()->index(0, 1).data().toString(), "Summit, 99999");
+        QCOMPARE(value->toPlainText(), "Summit, 149999");
+        filter->setText("summIT, 150000");
+        QTest::keyClick(filter, Qt::Key_Return);
+        QTRY_VERIFY(filter->hasFocus() && apply->isEnabled());
+        QCOMPARE(grid->model()->rowCount(), 1);
+        QVERIFY(!grid->currentIndex().isValid() && !copy->isEnabled() && value->toPlainText().isEmpty());
+        QVERIFY(where->text().contains("outside the filter"));
+        dialog->findChild<QPushButton *>("resetTable")->click();
+        QTRY_VERIFY(grid->hasFocus() && apply->isEnabled());
+        QCOMPARE(grid->currentIndex().row(), 149998);
+        QCOMPARE(value->toPlainText(), "Summit, 149999");
+        close(preview);
+        view("previewCSV");
+        QTRY_VERIFY(status->text().contains("changed"));
+        QVERIFY(grid->model()->rowCount() == 0 && !grid->isEnabled());
+        close(preview);
+        close(desk.get());
+        open("quotes.tsv");
+        if (QTest::currentTestFailed()) return;
+        auto *raw = preview->findChild<QPlainTextEdit *>("fileText");
+        QVERIFY(raw->find("two"));
+        QFile watch;
+        const int fd = inotify_init1(IN_CLOEXEC | IN_NONBLOCK);
+        QVERIFY(fd >= 0 && watch.open(fd, QIODevice::ReadOnly, QFileDevice::AutoCloseHandle));
+        QVERIFY(inotify_add_watch(fd, "records/quotes.tsv", IN_OPEN | IN_ACCESS) >= 0);
+        view("previewTSV");
+        QTRY_VERIFY2(grid->hasFocus(), qPrintable(status->text()));
+        QCOMPARE(grid->model()->rowCount(), 2);
+        QCOMPARE(grid->model()->columnCount(), 3);
+        QCOMPARE(grid->currentIndex().data().toString(), "two⟨U+0009⟩fields");
+        QCOMPARE(grid->model()->index(0, 1).data().toString(), "東京⟨U+000A⟩\"山\"");
+        QCOMPARE(grid->model()->index(0, 2).data().toString(), "");
+        QCOMPARE(grid->model()->index(1, 0).data().toString(), "=1+1");
+        QCOMPARE(grid->model()->index(1, 1).data().toString(), "⟨U+001B⟩⟨U+202E⟩");
+        QTest::keyClick(grid, Qt::Key_C, Qt::ControlModifier);
+        QCOMPARE(QApplication::clipboard()->text(), "two⟨U+0009⟩fields");
+        close(preview);
+        QCOMPARE(raw->textCursor().selectedText(), "two");
+        inotify_event event{};
+        QCOMPARE(::read(fd, &event, sizeof(event)), -1);
+        QCOMPARE(errno, EAGAIN);
+        close(desk.get());
+        for (const auto &name : {QString("invalid.csv"), QString("binary.csv")}) {
+            open(name);
+            if (QTest::currentTestFailed()) return;
+            view("previewCSV");
+            QTRY_VERIFY(status->text().contains(name == "invalid.csv" ? "unclosed" : "UTF-8"));
+            QVERIFY(!status->text().contains("private-broken") && grid->model()->rowCount() == 0);
+            close(preview);
+            close(desk.get());
+        }
+        files->click();
+        terminal->setFocus();
+        QTRY_VERIFY(terminal->hasFocus());
+        QTest::keyClicks(terminal, "-draft > ../table-proof");
+        QTest::keyClick(terminal, Qt::Key_Return);
+        QTRY_VERIFY(QFile::exists("table-proof"));
+    }
+
     void projectOriginals()
     {
         const bool move = panes[5] == "move";
@@ -42601,6 +42798,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "taskNavigation"});
     }
+    if (test.panes.size() == 2 && test.panes.first() == "--file-table")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tableLimits", "tableSnapshot"});
     if (test.panes.size() >= 6 && test.panes.first() == "--originals")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectOriginals"});
     if (test.panes.size() == 8 && test.panes.first() == "--project-branches")

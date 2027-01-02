@@ -309,6 +309,95 @@ class Projects(LocalDesk):
         self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
         self.assertEqual(octets(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
 
+    def watch_reads(self, source):
+        libc = ctypes.CDLL(None)
+        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
+        self.assertGreaterEqual(watch, 0)
+        self.addCleanup(os.close, watch)
+        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)  # IN_OPEN | IN_ACCESS
+        return watch
+
+    def test_files_table_source_has_an_explicit_complete_eight_mib_limit(self):
+        root = self.root / 'table'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'data.csv'
+        original = b'\xc3\xa9,=42\r\n' * (1 << 20)
+        source.write_bytes(original)
+        def selection():
+            return json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        key = selection()
+        data = json.dumps(key).encode()
+        plain = json.loads(self.cli('files-read', project, data=data))
+        self.assertEqual(plain['kind'], 'too_large')
+        self.assertIsNone(plain['content'])
+        self.assertEqual(json.loads(self.cli('files-read', project, '--bytes', data=data, failure='Exhausted')),
+                         {'refused': 'exhausted'})
+        result = json.loads(self.cli('files-read', project, '--table-source', data=data))
+        self.assertEqual(base64.b64decode(result.pop('bytes'), validate=True), original)
+        self.assertEqual(result, dict(project=project, selection=key, size=str(8 << 20)))
+        with source.open('ab') as out:
+            out.write(b'x')
+        data = json.dumps(selection()).encode()
+        watch = self.watch_reads(source)
+        self.assertEqual(json.loads(self.cli('files-read', project, '--table-source', data=data, failure='Exhausted')),
+                         {'refused': 'exhausted'})
+        with self.assertRaises(BlockingIOError):
+            os.read(watch, 4096)
+
+    def test_files_table_source_rejects_binary_and_conflicting_modes(self):
+        root = self.root / 'table'
+        root.mkdir()
+        project = self.add(root)
+        source = root / 'data.tsv'
+        for tail in [b'\0', b'\xe2\x82']:
+            source.write_bytes(b'a\tb\n' * 16384 + tail)
+            key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+            data = json.dumps(key).encode()
+            self.assertEqual(json.loads(self.cli('files-read', project, '--table-source', data=data, failure='Unsupported')),
+                             {'refused': 'unsupported'})
+        source.write_bytes(b'a\tb\n')
+        key = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        owner = self.layout()['instance']
+        for flags in [('--bytes', '--table-source'), ('--table-source', '--bytes'),
+                      ('--table-source', '--table-source'), ('--table-source=1',),
+                      ('--instance', owner['boot'], owner['keeper'], '--table-source')]:
+            self.assertEqual(self.cli('files-read', project, *flags, data=json.dumps(key).encode(), failure='Gentrix'), '')
+
+    def test_files_table_source_pins_instance_and_rejects_nested_links_and_swaps(self):
+        root = self.root / 'table'
+        folder = root / 'nested'
+        folder.mkdir(parents=True)
+        project = self.add(root)
+        source = folder / 'data.csv'
+        source.write_bytes(b'a,"unterminated')
+        parent = json.loads(self.cli('files', project, data=b'{}'))['entries'][0]['key']
+        page = json.loads(self.cli('files', project, data=json.dumps(dict(folder=parent)).encode()))
+        key = page['entries'][0]['key']
+        owner = self.layout()['instance']
+        def read(failure=None):
+            return json.loads(self.cli('files-read', project, '--table-source', '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(key).encode(), failure=failure))
+        expected = json.loads(self.cli('files-read', project, '--bytes', data=json.dumps(key).encode()))
+        self.assertEqual(read(), expected)
+        self.restart(cold=True)
+        self.assertEqual(read('Stale'), {'refused': 'stale'})
+        owner = self.layout()['instance']
+        self.assertEqual(read(), expected)
+        # Even a relative link within the project would reach the identical file.
+        moved = root / 'moved'
+        folder.rename(moved)
+        folder.symlink_to(moved.name)
+        self.assertEqual(read('Stale'), {'refused': 'stale'})
+        folder.unlink()
+        moved.rename(folder)
+        saved = source.stat()
+        other = root / 'replacement'
+        other.write_bytes(b'b,"unterminated')
+        os.utime(other, ns=(saved.st_atime_ns, saved.st_mtime_ns))
+        other.replace(source)
+        self.assertEqual(read('Stale'), {'refused': 'stale'})
+
     def test_snapshot_comparison_distinguishes_same_file_and_replacement_without_opening_either_implicitly(self):
         root = self.root / 'not git'
         root.mkdir()
@@ -414,11 +503,7 @@ class Projects(LocalDesk):
         def check(key, failure=None):
             return json.loads(self.cli('files-check', project, *guard, data=json.dumps(key).encode(), failure=failure))
         key = selection()
-        libc = ctypes.CDLL(None)
-        watch = libc.inotify_init1(os.O_CLOEXEC | os.O_NONBLOCK)
-        self.assertGreaterEqual(watch, 0)
-        self.addCleanup(os.close, watch)
-        self.assertGreaterEqual(libc.inotify_add_watch(watch, os.fsencode(source), 0x21), 0)  # IN_OPEN | IN_ACCESS
+        watch = self.watch_reads(source)
         self.assertEqual(check(key), dict(project=project, selection=key, matched=True))
         with self.assertRaises(BlockingIOError):
             os.read(watch, 4096)

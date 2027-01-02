@@ -5,6 +5,7 @@
 #include "private_hex.h"
 #include "private_json.h"
 #include "private_markdown.h"
+#include "private_table.h"
 #include "preview_find.h"
 #include "visible_message.h"
 
@@ -29,6 +30,7 @@ public:
         std::optional<QString> text;
         QString identity, digest;
         int binarySize = 0;
+        int tableSize = 0;
     };
 
     static Snapshot decode(const QJsonObject &data, const QString &id, const QString &pin,
@@ -50,7 +52,13 @@ public:
         const auto size = data["size"].toString() + " bytes · ";
         if (data["kind"] == "binary")
             return {size + "Binary or not UTF-8. No text preview.", {}, {}, {}, data["size"].toString().toInt()};
-        if (data["kind"] == "too_large") return {size + "Over the 64 KiB limit. No partial preview.", {}};
+        if (data["kind"] == "too_large") {
+            const int bytes = data["size"].toString().toInt();
+            if (type == File && bytes > 65536 && bytes <= (8 << 20))
+                return {size + "Over the 64 KiB text limit. Tables require a separate read.", {}, {}, {}, 0, bytes};
+            return {size + (type == File ? "Over the 8 MiB table and 64 KiB text limits. No partial preview." :
+                                          "Over the 64 KiB limit. No partial preview."), {}};
+        }
         if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
         return {size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"),
                 data["content"].toString(), data["identity"].toString(), data["digest"].toString()};
@@ -135,6 +143,23 @@ public:
         box->addLayout(bar);
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
+            if (snapshot.tableSize || (mode != "120000" && snapshot.text && !snapshot.text->isEmpty())) {
+                if (snapshot.tableSize)
+                    note->setText("Read the complete file as a private UTF-8 table, up to 8 MiB. The exact version is checked again. No formulas run.");
+                for (const char separator : {',', '\t'}) {
+                    const QString name = separator == ',' ? "CSV" : "TSV";
+                    auto *table = new QPushButton((snapshot.tableSize ? "Read " : "") + name + "…");
+                    table->setObjectName("preview" + name);
+                    table->setAutoDefault(false);
+                    table->setToolTip(snapshot.tableSize ? "Read this file version as a table" : "Show this snapshot as a table without a new read");
+                    table->installEventFilter(search);
+                    bar->insertWidget(bar->indexOf(find), table);
+                    connect(table, &QPushButton::clicked, this, [=, this, text = snapshot.text, size = snapshot.tableSize] {
+                        if (text) showPrivateTable(this, origin->text(), separator, *text);
+                        else readPrivateTable(this, origin->text(), separator, guard, id, selection, size);
+                    });
+                }
+            }
             if (file && snapshot.binarySize > 0 && snapshot.binarySize <= 65536) {
                 auto *bytes = new QPushButton("Read bytes as hex");
                 bytes->setObjectName("readPrivateBytes");
