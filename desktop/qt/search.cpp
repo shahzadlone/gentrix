@@ -241,6 +241,7 @@ public:
     // visible rank. A tab header never identifies its first child as chosen.
     QVariant data(int column, int role) const override
     {
+        if (column == 9 && role == Qt::DisplayRole && number > 0 && number <= 9) return number;
         if (role != Qt::AccessibleDescriptionRole || column != 0)
             return QTreeWidgetItem::data(column, role);
         if (!number || isHidden()) return {};
@@ -1018,7 +1019,14 @@ public:
         sampleCoverage->setWordWrap(true);
         sampleCoverage->hide();
         box->addWidget(sampleCoverage);
-        if (switching) offerQuestions(box, filters, questionLinks);
+        if (switching) {
+            rows->setColumnCount(10);
+            rows->headerItem()->setText(9, "Key");
+            rows->headerItem()->setToolTip(9, "With focus in the results, press 1–9 to preview a task. Enter switches.");
+            rows->header()->setSectionResizeMode(9, QHeaderView::ResizeToContents);
+            rows->header()->moveSection(9, 0);
+            offerQuestions(box, filters, questionLinks);
+        }
         hasNames = !names.tabs.isEmpty() || !names.panes.isEmpty();
         rows->setColumnHidden(5, !hasNames);
         box->addWidget(rows, 1);
@@ -1174,7 +1182,6 @@ public:
 private:
     void offerQuestions(QVBoxLayout *box, QHBoxLayout *filters, const LinkedPreview &links)
     {
-        rows->setColumnCount(9);
         rows->headerItem()->setText(8, "Questions");
         rows->setColumnHidden(8, true);
         questions = new QPushButton("Check all Gents");
@@ -1385,6 +1392,24 @@ private:
         if (activation.composing() || event->type() != QEvent::KeyPress) return false;
         const auto *key = static_cast<QKeyEvent *>(event);
         if (layoutCommit(*key)) return false;
+        if (switching && object == rows && !(key->modifiers() & ~Qt::KeypadModifier) &&
+            key->key() >= Qt::Key_1 && key->key() <= Qt::Key_9) {
+            // Preview on the initial press only. Neither a later reorder nor
+            // an auto-repeat can reinterpret the number as a new choice.
+            if (key->isAutoRepeat()) return true;
+            activation.cancel();
+            const int number = key->key() - Qt::Key_0;
+            auto *entry = static_cast<Destination *>(rows->topLevelItem(number - 1));
+            if (entry && !entry->isHidden() && entry->number == number) {
+                rows->setCurrentItem(entry, 0, QItemSelectionModel::ClearAndSelect | QItemSelectionModel::Rows);
+                rows->scrollToItem(entry);
+            } else {
+                rows->setCurrentItem(nullptr, 0, QItemSelectionModel::Clear);
+                guide->setText(QString("No result at position %1 · Choose a task").arg(number));
+                announce(guide, guide->text());
+            }
+            return true;
+        }
         if (key->key() == Qt::Key_F5 && !key->modifiers()) {
             if (!key->isAutoRepeat()) refresh->click();
             return true;
@@ -2101,7 +2126,7 @@ private:
         for (auto *action : {resources, copy, go}) action->setVisible(!historical);
         observer->setVisible(!historical && linked.isEmpty() && !viewing());
         guide->setText(!linked.isEmpty() ? "Exact linked task · Escape returns to linked tasks" :
-                       switching ? "Open tasks · Down to browse · Release Enter to switch · Esc cancels" :
+                       switching ? "Down to browse · 1–9 in results to preview · Release Enter to switch · Esc cancels" :
                        historical ? "No live destination · Read only · Escape returns to the workspace" :
                        viewing() ? "Enter shows the selected viewer · Jump goes to the task · F5 checks windows again" :
                        kind->currentIndex() == SearchFilter::Recent ? "Visited in this window · Down to browse · Release Enter to jump" :
