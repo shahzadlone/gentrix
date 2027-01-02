@@ -137,11 +137,13 @@ cd ..; echo shell-ready; read finish
         pin = ('--layout', layout['revision'], '--instance', owner['boot'], owner['keeper'])
         grants = [self.status(p)['grants'] for p in (first, second, other, held)]
 
-        def sample(state, query, count, expected):
+        def sample(state, query, count, expected, tab=None):
             args = ['search-folders']
             if query is not None:
                 args.append('--stdin')
             args.extend(['--space', space])
+            if tab:
+                args.extend(['--tab', tab])
             if state:
                 args.extend(['--state', state])
             raw = self.cli(*args, *pin, data=query or b'')
@@ -150,6 +152,7 @@ cd ..; echo shell-ready; read finish
                 self.assertNotIn(str(private), raw)
             report = json.loads(raw)
             self.assertEqual((report['space'], report['state']), (space, state))
+            self.assertEqual(report.get('tab'), tab)
             self.assertEqual((report['instance'], report['revision']), (owner, layout['revision']))
             self.assertEqual((report['eligible'], report['scanned'], report['unavailable']), (count, count, 0))
             self.assertFalse(report['limited'])
@@ -164,6 +167,10 @@ cd ..; echo shell-ready; read finish
                 self.assertEqual(row['foreground'], {'state': 'same'})
 
         sample('open', b'Shared fold', 3, [first, second])
+        split = json.loads(self.cli('address', second))['tab']
+        sample('open', None, 2, [first, second], split)
+        sample(None, b'unrelated-private', 2, [], split)
+        sample('parked', None, 1, [held], address['tab'])
         sample('parked', None, 1, [held])
         sample('ended', None, 0, [])
         sample(None, None, 4, [first, second, other, held])

@@ -47,7 +47,7 @@ pub(super) struct TaskPlacement {
     pub task: TaskId,
     pub target: Target,
     pub space: SpaceId,
-    tab: TabId,
+    pub tab: TabId,
     tab_revision: Revision,
     pub state: &'static str,
     #[serde(skip)]

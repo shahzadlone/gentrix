@@ -385,6 +385,9 @@ class Gents(runtime.LocalDesk):
         narrowed = scan('--space', group)
         self.assertFalse(narrowed['limited'])
         self.assertEqual([hit['task'] for hit in narrowed['results']], [location['task']])
+        last = scan('--tab', location['tab'])
+        self.assertEqual((last['tab'], last['documents'], last['eligible'], last['limited']), (location['tab'], 1, 1, False))
+        self.assertEqual(last['results'], narrowed['results'])
 
     def test_linked_prompt_search_is_scoped_private_deduplicated_and_never_follows_latest(self):
         self.configure(CLI)
@@ -427,6 +430,8 @@ class Gents(runtime.LocalDesk):
                           report['limited'], report['issues']), (4, 3, 1, 2, 0, False, []))
         self.assertEqual([m['task'] for m in report['results']], [r['task'] for r in links])
         first, second, duplicate = report['results']
+        one = scan('--tab', duplicate['tab'])
+        self.assertEqual((one['results'], one['documents'], one['eligible']), ([duplicate], 1, 1))
         self.assertEqual((first['promptStart'], first['promptEnd']), (11, 25))
         self.assertNotEqual(first['pin'], duplicate['pin'])
         self.assertNotEqual(first['pin'], second['pin'])
@@ -439,6 +444,7 @@ class Gents(runtime.LocalDesk):
             revision = json.loads(self.cli('tabs'))['layout']['revision']
             self.cli('move', row['tab'], row['tabRevision'], row['space'], group, revision)
         self.cli('gents', 'search-linked', '--layout', report['revision'], *guard, data=b'x', failure='Stale')
+        self.cli('gents', 'search-linked', '--tab', first['tab'], '--space', first['space'], *guard, data=b'x', failure='Stale')
         self.cli('gents', 'search-linked', '--space', 'f' * 32, *guard, data=b'x', failure='Missing')
         self.cli('gents', 'search-linked', '--instance', owner['boot'], 'f' * 32, data=b'x', failure='Stale')
         self.cli('gents', 'search-linked', '--recent', '2', *guard, data=b'x', failure='Gentrix')

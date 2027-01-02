@@ -1125,6 +1125,9 @@ os.read(0, 1)
             self.assertFalse(marked(word)['results'])
         self.assertEqual(marked('next', '--space', group)['results'][0]['outputStart'], 22)
         self.assertEqual(marked('𝄞', '--state', 'open')['results'][0]['outputEnd'], 2)
+        for mode, word, expected in [(marked, 'result-only', match), (scan, 'ABcd', hit)]:
+            one = mode(word, '--tab', hit['tab'])
+            self.assertEqual((one['eligible'], one['scanned'], one['results']), (1, 1, [expected]))
         output_read = ['output-at', *read[1:]]
         self.assertEqual(json.loads(self.cli(*output_read)), dict(target=target, frame=hit['frame'], output='𝄞12345678result-only\nnext\n'))
         self.cli('output-at', unmarked, *read[2:], failure='Stale')

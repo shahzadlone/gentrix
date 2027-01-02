@@ -3390,6 +3390,14 @@ done
         self.assertEqual(all_['instance'], instance)
         self.assertEqual(all_['revision'], layout['revision'])
         self.assertEqual([r['target']['pane'] for r in all_['results']], [home, held, open_])
+        held_hit = all_['results'][1]
+        tab = held_hit['tab']
+        only = scan('--tab', tab, '--space', group, '--state', 'parked', *pin)
+        self.assertEqual((only['tab'], only['scanned'], only['eligible'], only['results']), (tab, 1, 1, [held_hit]))
+        for extra in (['--space', layout['space']], ['--state', 'open']):
+            self.cli('search-output', '--tab', tab, *extra, *pin, data=b'blue-skies', failure='Stale')
+        self.cli('search-output', '--tab', 'f' * 32, *pin, data=b'blue-skies', failure='Missing')
+        self.cli('search-output', '--tab', tab, '--tab', tab, *pin, data=b'blue-skies', failure='Gentrix')
         self.assertFalse(all_['limited'])
         self.assertEqual(all_['unavailable'], 0)
         for state, expected in [('parked', held), ('open', open_)]:

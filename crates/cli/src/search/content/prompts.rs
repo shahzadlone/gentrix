@@ -41,6 +41,8 @@ struct Match {
 struct Results {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<TabId>,
     eligible: usize,
     unlinked: usize,
     scanned: usize,
@@ -98,6 +100,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut report = Results {
         instance: layout.instance,
         revision: layout.revision,
+        tab: scope.tab,
         eligible: 0,
         unlinked: 0,
         scanned: 0,
@@ -113,6 +116,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut seen = Vec::<(GentsMessageKey, Result<Option<Found>, GentsIssue>)>::new();
     placements::visit(&layout, |placement| {
         if placement.state == "removed"
+            || scope.tab.is_some_and(|id| id != placement.tab)
             || state.is_some_and(|s| s != placement.state)
             || scope.space.is_some_and(|s| s != placement.space)
         {

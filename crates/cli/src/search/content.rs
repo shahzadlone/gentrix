@@ -9,6 +9,7 @@ pub(crate) mod prompts;
 #[derive(Default)]
 struct Scope {
     space: Option<SpaceId>,
+    tab: Option<TabId>,
     state: Option<State>,
     revision: Option<Revision>,
     recent: u32,
@@ -45,6 +46,9 @@ impl Scope {
             match flag.as_str() {
                 "--space" if scope.space.is_none() => {
                     scope.space = Some(value.parse().map_err(io::Error::other)?)
+                }
+                "--tab" if scope.tab.is_none() => {
+                    scope.tab = Some(value.parse().map_err(io::Error::other)?)
                 }
                 "--state" if scope.state.is_none() => {
                     scope.state = Some(match value.as_str() {
@@ -84,11 +88,25 @@ impl Scope {
         {
             return Err(Refusal::Missing);
         }
+        // An exact tab is a placement guard. Don't report an empty search
+        // if it was removed, moved out of scope, parked or ended.
+        if let Some(id) = self.tab
+            && self.tabs(layout).next().is_none()
+        {
+            return Err(if layout.tabs.iter().any(|tab| tab.id == id) {
+                Refusal::Stale
+            } else {
+                Refusal::Missing
+            });
+        }
         Ok(())
     }
 
     fn tabs<'a>(&self, layout: &'a Layout) -> impl Iterator<Item = (&'a Tab, SpaceId, State)> {
         layout.tabs.iter().filter_map(move |tab| {
+            if self.tab.is_some_and(|id| id != tab.id) {
+                return None;
+            }
             let space = tab.space.unwrap_or(layout.space);
             let state = if tab.end.is_some() {
                 State::Ended
@@ -167,6 +185,8 @@ enum Coverage {
 struct Report {
     instance: Instance,
     revision: Revision,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<TabId>,
     eligible: usize,
     scanned: usize,
     unavailable: usize,
@@ -253,6 +273,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
     let mut report = Report {
         instance: layout.instance,
         revision: layout.revision,
+        tab: scope.tab,
         eligible: 0,
         scanned: 0,
         unavailable: 0,

@@ -16,6 +16,8 @@ struct Report {
     instance: Instance,
     revision: Revision,
     space: Option<SpaceId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<TabId>,
     state: Option<State>,
     eligible: usize,
     scanned: usize,
@@ -49,6 +51,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         instance: layout.instance,
         revision: layout.revision,
         space: scope.space,
+        tab: scope.tab,
         state: scope.state,
         eligible: 0,
         scanned: 0,

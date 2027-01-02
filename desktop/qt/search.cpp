@@ -867,7 +867,7 @@ public:
         output->setObjectName("searchOutput");
         output->setAutoDefault(false);
         output->setEnabled(false);
-        output->setToolTip("Scan screens, marked commands or linked Gents prompts on request. The search above never reads their text.");
+        output->setToolTip("Choose the tabs to scan for screen text, marked commands or output, or linked Gents prompts. The search above never reads their text.");
         top->addWidget(output);
         activation.bind(output, [this, keys, jump] {
             if (lookup) describe();
@@ -1120,7 +1120,7 @@ public:
 private:
     void allowOutput()
     {
-        // Output search accepts one space, not an arbitrary set of tasks.
+        // Output search accepts a space or tab, not an arbitrary set of tasks.
         // Never silently widen the user's intended read scope.
         output->setEnabled(loaded && !checkingBlocks() && !checkingBranches() && !checkingFolders() && !viewing() && kind->currentIndex() != SearchFilter::Recent &&
                            kind->currentIndex() != SearchFilter::Empty && state->currentData() != "Empty");
