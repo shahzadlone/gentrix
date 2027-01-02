@@ -28690,6 +28690,120 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-safe"));
     }
 
+    void railBranch()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1180, 720);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        auto *back = desk->findChild<QPushButton *>("navigateBack");
+        QTRY_VERIFY(rail->count() == 2 && rail->isEnabled());
+        auto *home = rail->item(0), *studio = rail->item(1);
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->hasFocus() && origin->testAttribute(Qt::WA_InputMethodEnabled));
+        QTest::keyClicks(origin, "draft");
+        const auto popup = [] { return qobject_cast<QMenu *>(QApplication::activePopupWidget()); };
+        const auto select = [&](QListWidget *list, int row) {
+            list->window()->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(list->window()));
+            list->setFocus();
+            QTest::keyClick(list, Qt::Key_Home);
+            if (row) QTest::keyClick(list, Qt::Key_Down);
+            QCOMPARE(list->currentRow(), row);
+            QTest::keyClick(list, Qt::Key_Space);
+            QVERIFY(popup());
+        };
+        const auto check = [&] {
+            auto *menu = popup();
+            QVERIFY(menu && menu->findChild<QAction *>("checkSpaceBranch")->isEnabled());
+            QTest::keyClick(menu, Qt::Key_Down);
+            QTest::keyClick(menu, Qt::Key_Return);
+            auto *client = holdClient(qApp, "search-branches");
+            QVERIFY(client);
+            QCOMPARE(client->arguments().mid(1, 4), QStringList({"--space", panes[2], "--tab", panes[3]}));
+        };
+        select(rail, 0);
+        QVERIFY(!popup()->findChild<QAction *>("checkSpaceBranch")->isEnabled());
+        QTest::keyClick(popup(), Qt::Key_Escape);
+        select(rail, 1);
+        QCOMPARE(studio->text(), "Studio · 2");
+        QVERIFY(!holdClient(qApp, "search-branches"));
+        check();
+        QTRY_COMPARE(studio->text(), "Studio · 2\nLast: topic/ui");
+        auto *table = QAccessible::queryAccessibleInterface(rail)->tableInterface();
+        QVERIFY(table->cellAt(1, 0)->text(QAccessible::Description).contains("Preview branch · Last: topic/ui"));
+        QVERIFY(!studio->toolTip().contains("private/sibling") && home->isSelected() && !back->isEnabled());
+        if (const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !path.isEmpty())
+            QVERIFY(desk->grab().save(path + ".space-branch.png", "PNG"));
+        const auto rewrite = [&](const QByteArray &value) {
+            QFile head(panes[4]);
+            QVERIFY(head.open(QIODevice::WriteOnly));
+            QCOMPARE(head.write(value), value.size());
+        };
+        rewrite("ref: refs/heads/next/<b>\n");
+        select(rail, 1);
+        QCOMPARE(studio->text(), "Studio · 2\nLast: topic/ui");
+        check();
+        QTRY_VERIFY(studio->text().endsWith("Last: next/<b>"));
+        QVERIFY(studio->toolTip().contains("next/&lt;b&gt;"));
+        select(rail, 1);
+        QTest::keyClick(popup(), Qt::Key_Down);
+        QTest::keyClick(popup(), Qt::Key_Down);
+        QCOMPARE(popup()->activeAction()->objectName(), "clearSpaceBranch");
+        QTest::keyClick(popup(), Qt::Key_Return);
+        QCOMPARE(studio->text(), "Studio · 2");
+        QVERIFY(!table->cellAt(1, 0)->text(QAccessible::Description).contains("next/"));
+        rewrite("ref: refs/heads/invalid..name\n");
+        select(rail, 1);
+        check();
+        QTRY_VERIFY(studio->text().endsWith("Branch unavailable"));
+        rewrite(QByteArray(40, 'b') + '\n');
+        select(rail, 1);
+        check();
+        QTRY_VERIFY(studio->text().endsWith("Last: detached HEAD"));
+        QProcess peer;
+        peer.start(QCoreApplication::applicationDirPath() + "/gentrix", {"space-new", "Elsewhere"});
+        QVERIFY(peer.waitForFinished(3000) && !peer.exitCode());
+        QTRY_VERIFY(rail->count() == 3 && studio->text() == "Studio · 2");
+        QVERIFY(origin->isVisible() && home->isSelected() && !back->isEnabled());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        origin->setFocus();
+        QTest::keyClicks(origin, "-kept");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
+
+        auto reader = makeDesk({}, true);
+        reader->show();
+        auto *list = reader->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(list->count() == 3 && list->isEnabled());
+        select(list, 1);
+        QVERIFY(!popup()->findChild<QAction *>("renameSpace"));
+        check();
+        QTRY_VERIFY(list->item(1)->text().endsWith("Last: detached HEAD"));
+        QVERIFY(list->item(0)->isSelected() && studio->text() == "Studio · 2");
+        reader->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+        QTest::mouseClick(list->viewport(), Qt::LeftButton, {}, list->visualItemRect(list->item(1)).center());
+        auto *strip = reader->findChild<QWidget *>("tabs");
+        QTRY_COMPARE(strip->findChildren<QPushButton *>().size(), 2);
+        auto *other = strip->findChildren<QPushButton *>().last();
+        QVERIFY(tabId(other) != panes[3]);
+        select(list, 1);
+        check();
+        // Replace the pictured tab before the event loop can deliver the reply.
+        other->click();
+        QVERIFY(other->isChecked());
+        QTRY_VERIFY(!holdClient(qApp, "search-branches"));
+        QCOMPARE(list->item(1)->text(), "Studio · 2");
+        QVERIFY(!list->item(1)->toolTip().contains("detached HEAD"));
+        select(list, 1);
+        QTest::keyClick(popup(), Qt::Key_Down);
+        QTest::keyClick(popup(), Qt::Key_Return);
+        QTRY_VERIFY(list->item(1)->text().endsWith("Last: private/sibling"));
+        QCOMPARE(studio->text(), "Studio · 2");
+    }
+
     void branchSearch()
     {
         auto desk = makeDesk({}, false);
@@ -39141,6 +39255,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "outputSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--prefix-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "prefixSearch"});
+    if (test.panes.size() == 5 && test.panes.first() == "--space-branch")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "railBranch"});
     if (test.panes.size() == 4 && test.panes.first() == "--branch-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "branchSearch"});
     if (test.panes.size() == 5 && test.panes.first() == "--blocked-search")

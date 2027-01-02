@@ -33,11 +33,12 @@ public:
         connect(verticalScrollBar(), &QScrollBar::valueChanged, this, [this] { pending = QPersistentModelIndex(); });
     }
 
+    static QString previewTab(const QListWidgetItem *item) { return item->data(Tab).toString(); }
+
     // A space ID survives changes to its previewed tab and the number of
     // open or parked tabs. Neither can inherit a pending visit.
     void preview(QListWidgetItem *item, const QString &caption, const QString &tab, const QString &revision)
     {
-        constexpr int Tab = Qt::UserRole + 2, Revision = Qt::UserRole + 3;
         if (item->text() == caption && item->data(Tab).toString() == tab && item->data(Revision).toString() == revision) return;
         if (pending.isValid() && indexFromItem(item) == pending) changed = true;
         item->setText(caption);
@@ -225,6 +226,7 @@ private:
         emit itemActivated(currentItem());
     }
 
+    static constexpr int Tab = Qt::UserRole + 2, Revision = Qt::UserRole + 3;
     DeskScene *scene;
     QVariantAnimation entry{this};
     QListWidgetItem *active = nullptr;

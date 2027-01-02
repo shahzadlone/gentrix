@@ -2325,24 +2325,27 @@ public:
             if (auto *page = active())
                 reviewMove({page->id}, {});
         });
-        if (!readOnly) {
-            list->setAccessibleDescription(list->accessibleDescription() + " Space opens actions for the focused space.");
-            list->actions = [this](QListWidgetItem *row, QPoint point) {
-                if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !list->window()->isActiveWindow()) return;
-                const auto layout = snapshot["layout"].toObject();
-                const auto id = row->data(Qt::UserRole).toString();
-                auto *menu = new QMenu(list);
-                menu->setObjectName("spaceActions");
-                menu->setAttribute(Qt::WA_DeleteOnClose);
-                const auto name = row->data(Qt::UserRole + 1).toString();
-                menu->setAccessibleName(name + " · Space actions");
-                menu->addAction(menu->fontMetrics().elidedText(name, Qt::ElideMiddle, 245).replace('&', "&&"))->setEnabled(false);
-                menu->addSeparator();
+        list->setAccessibleDescription(list->accessibleDescription() + " Space opens actions for the focused space.");
+        list->actions = [this](QListWidgetItem *row, QPoint point) {
+            if (QApplication::activeModalWidget() || QApplication::activePopupWidget() || !list->window()->isActiveWindow()) return;
+            const auto layout = snapshot["layout"].toObject();
+            const auto id = row->data(Qt::UserRole).toString();
+            auto *menu = new QMenu(list);
+            menu->setObjectName("spaceActions");
+            menu->setAttribute(Qt::WA_DeleteOnClose);
+            const auto name = row->data(Qt::UserRole + 1).toString();
+            menu->setAccessibleName(name + " · Space actions");
+            menu->addAction(menu->fontMetrics().elidedText(name, Qt::ElideMiddle, 245).replace('&', "&&"))->setEnabled(false);
+            menu->addSeparator();
+            branchActions(menu, layout, id, RailList::previewTab(row));
+            if (!this->readOnly) {
                 auto *rename = menu->addAction("Rename space…", this, [this, layout, id] { reviewRename(layout, id); });
                 rename->setObjectName("renameSpace");
                 rename->setEnabled(addSpace->isEnabled() && id != layout["space"].toString());
-                menu->popup(point);
-            };
+            }
+            menu->popup(point);
+        };
+        if (!readOnly) {
             spaceDrop = new SpaceDrop(list, [this](const QString &tab, const QString &initial) {
                 reviewMove({tab}, initial);
             });
@@ -3988,6 +3991,100 @@ private:
         }
     }
 
+    struct BranchPreview {
+        QString space, tab, cut, project;
+        QJsonObject owner, root;
+
+        QString observation(const QJsonObject &reply) const
+        {
+            const auto unavailable = QStringLiteral("Branch unavailable");
+            if (reply["instance"] != owner || reply["revision"] != cut || reply["space"] != space || reply["tab"] != tab ||
+                reply["eligible"].toInt() != 1 || reply["limited"].toBool(true)) return unavailable;
+            const auto matches = reply["results"].toArray();
+            if (matches.isEmpty()) {
+                if (reply["detached"].toInt() == 1) return "Last: detached HEAD";
+                if (reply["plain"].toInt() == 1) return "Last: no repository";
+                return unavailable;
+            }
+            const auto match = matches.first().toObject();
+            const auto branch = match["branch"].toString();
+            if (matches.size() != 1 || match["project"] != project || branch.isEmpty()) return unavailable;
+            for (const auto &task : match["tasks"].toArray()) {
+                const auto member = task.toObject();
+                if (member["tab"] == tab && member["space"] == space && member["target"] == root &&
+                    !member["parked"].toBool(true) && !member["ended"].toBool(true))
+                    return "Last: " + visibleMessage(branch);
+            }
+            return unavailable;
+        }
+    };
+
+    void clearBranch(const QString &space)
+    {
+        if (checkingSpace == space) {
+            delete std::exchange(branchRead, nullptr);
+            checkingSpace.clear();
+        }
+        branchHints.remove(space);
+    }
+
+    void branchActions(QMenu *menu, const QJsonObject &layout, const QString &space, const QString &tab)
+    {
+        // Only the pictured tab, never the first project elsewhere in this space.
+        QJsonObject root;
+        if (!tab.isEmpty()) {
+            for (const auto &value : layout["tabs"].toArray()) {
+                const auto entry = value.toObject();
+                if (entry["id"] == tab) {
+                    root = entry["root"].toObject();
+                    break;
+                }
+            }
+        }
+        QString project;
+        if (!root.isEmpty()) {
+            for (const auto &value : layout["tasks"].toArray()) {
+                const auto binding = value.toObject();
+                if (binding["run"] == root["run"]) {
+                    project = binding["project"].toString();
+                    break;
+                }
+            }
+        }
+        const BranchPreview preview{space, tab, layout["revision"].toString(), project, layout["instance"].toObject(), root};
+        auto *check = menu->addAction(project.isEmpty() ? "No project in preview" :
+            branchHints.contains(space) ? "Recheck preview branch" : "Check preview branch", this, [this, preview] {
+            const auto now = snapshot["layout"].toObject();
+            if (now["instance"] != preview.owner || now["revision"] != preview.cut ||
+                RailList::previewTab(rows.value(preview.space)) != preview.tab)
+                return addNotice("Space preview changed. Check the pictured tab again.");
+            if (branchRead) return;
+            checkingSpace = preview.space;
+            branchRead = new QObject(this);
+            branchHints[preview.space] = "Checking branch…";
+            updateRail();
+            fetch(branchRead, {"search-branches", "--space", preview.space, "--tab", preview.tab, "--layout", preview.cut,
+                               "--instance", preview.owner["boot"].toString(), preview.owner["keeper"].toString()},
+                  [this, preview](const QJsonObject &reply) {
+                std::exchange(branchRead, nullptr)->deleteLater();
+                checkingSpace.clear();
+                branchHints[preview.space] = preview.observation(reply);
+                updateRail();
+            });
+        });
+        check->setObjectName("checkSpaceBranch");
+        check->setEnabled(!project.isEmpty() && !branchRead && !layoutOffline);
+        check->setToolTip("Read local HEAD for the pictured tab’s saved project without running Git or entering this space.");
+        menu->setToolTipsVisible(true);
+        if (branchHints.contains(space)) {
+            auto *clear = menu->addAction(checkingSpace == space ? "Cancel branch check" : "Clear branch hint", this, [this, space] {
+                clearBranch(space);
+                updateRail();
+            });
+            clear->setObjectName("clearSpaceBranch");
+        }
+    }
+
     void orderSpaces(const QJsonObject &layout, bool preferenceChanged)
     {
         // Visits include launchers, unlike task history. Keep tracking them
@@ -4083,10 +4180,14 @@ private:
             } else if (!space.open) label = "Empty";
             const auto &tab = space.preview;
             const auto tabId = tab["id"].toString();
+            if (branchHints.contains(id) && RailList::previewTab(row) != tabId) clearBranch(id);
+            const auto hint = branchHints.value(id);
+            const auto detail = hint.isEmpty() ? QString() : "\nPreview branch · " + hint;
+            if (!hint.isEmpty()) label += "\n" + hint;
             list->preview(row, name + " · " + label, tabId, tab["revision"].toString());
-            row->setToolTip(("Local · " + name + " · " + summary + "\nSpace " + id).toHtmlEscaped());
+            row->setToolTip(("Local · " + name + " · " + summary + "\nSpace " + id + detail).toHtmlEscaped());
             row->setData(Qt::AccessibleDescriptionRole, QString("%1Space %2 of %3 · Local · %4 · ID %5")
-                .arg(id == currentSpace ? "Active · " : "").arg(position + 1).arg(list->count()).arg(summary, id));
+                .arg(id == currentSpace ? "Active · " : "").arg(position + 1).arg(list->count()).arg(summary, id) + detail);
             if (space.open) {
                 const auto *page = byId.value(tabId, cached.value(tabId));
                 row->setIcon(page && page->button ? page->button->icon() : Page::diagram(pages->window()->palette(), tab, detailed, page));
@@ -4810,6 +4911,11 @@ private:
                 active() && active()->id == receipt.tab())
                 cells = active()->silhouette();
             const auto anchorSeat = launch.split.anchor.isEmpty() ? Ticket{} : locate(snapshot["layout"].toObject(), launch.split.anchor);
+            if (!branchHints.isEmpty() && (snapshot["layout"].toObject()["revision"] != layout["revision"] ||
+                                            snapshot["layout"].toObject()["instance"] != layout["instance"])) {
+                if (branchRead) clearBranch(checkingSpace);
+                branchHints.clear();
+            }
             snapshot = data;
             if (!ready || args[0] == "reconnect")
                 pressure->follow(layout["instance"].toObject());
@@ -5140,8 +5246,15 @@ private:
                         page->setFocus();
                     }
                     lastTab[currentSpace] = id;
-                    if (auto *row = rows.value(currentSpace))
-                        row->setIcon(page->button->icon());
+                    if (auto *row = rows.value(currentSpace)) {
+                        if (RailList::previewTab(row) != id && branchHints.contains(currentSpace)) {
+                            clearBranch(currentSpace);
+                            updateRail();
+                        } else {
+                            list->preview(row, row->text(), id, page->revision);
+                            row->setIcon(page->button->icon());
+                        }
+                    }
                 });
             }
             const bool revised = !page->revision.isEmpty() && tab["revision"] != page->revision;
@@ -5336,6 +5449,9 @@ private:
     QString currentSpace;
     QHash<QString, QString> lastTab;
     QString railRenames;
+    QHash<QString, QString> branchHints;
+    QString checkingSpace;
+    QObject *branchRead = nullptr;
     QHash<QString, quint64> lastEntered;
     quint64 spaceVisit = 0;
     QHash<QString, QListWidgetItem *> rows;

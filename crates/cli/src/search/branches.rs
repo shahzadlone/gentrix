@@ -24,6 +24,8 @@ struct Report<'a> {
     instance: Instance,
     revision: Revision,
     space: Option<SpaceId>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tab: Option<TabId>,
     eligible: usize,
     named: usize,
     detached: usize,
@@ -44,6 +46,13 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
         }
         _ => (None, args),
     };
+    let (selected, args) = match args {
+        [flag, value, rest @ ..] if flag == "--tab" => (
+            Some(value.parse::<TabId>().map_err(io::Error::other)?),
+            rest,
+        ),
+        _ => (None, args),
+    };
     let revision = spaces::layout_pin(args)?;
     if !client.supports("project.inspect") || !client.supports("tab.inspect") {
         return print_outcome(Outcome::Refused(Refusal::Unsupported));
@@ -60,7 +69,18 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
     let bindings: HashMap<_, _> = layout.tasks.iter().map(|b| (b.run, b)).collect();
     let mut grouped = HashMap::<ProjectId, Vec<Member>>::new();
     let mut order = Vec::new();
-    for tab in &layout.tabs {
+    let tabs = if let Some(id) = selected {
+        let Some(tab) = layout.tabs.iter().find(|tab| tab.id == id) else {
+            return print_outcome(Outcome::Refused(Refusal::Missing));
+        };
+        if space.is_some_and(|s| s != tab.space.unwrap_or(layout.space)) {
+            return print_outcome(Outcome::Refused(Refusal::Stale));
+        }
+        std::slice::from_ref(tab)
+    } else {
+        layout.tabs.as_slice()
+    };
+    for tab in tabs {
         let place = tab.space.unwrap_or(layout.space);
         if space.is_some_and(|s| s != place) {
             continue;
@@ -87,6 +107,7 @@ pub(crate) fn branches(client: &mut Client, args: &[String]) -> io::Result<()> {
         instance: layout.instance,
         revision: layout.revision,
         space,
+        tab: selected,
         eligible: order.len(),
         named: 0,
         detached: 0,

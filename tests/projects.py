@@ -635,6 +635,15 @@ class Projects(LocalDesk):
         self.assertEqual((row['branch'], row['project'], row['root']), ('topic/slash', project, str(main)))
         self.assertEqual({m['target']['pane'] for m in row['tasks']}, {first, split, twin})
         self.assertEqual([m['task'] for m in row['tasks'] if m['parked']], [address['task']])
+        members = {m['target']['pane']: m for m in row['tasks']}
+        tab = members[first]['tab']
+        exact = scan('--space', home, '--tab', tab, '--layout', before['revision'])
+        self.assertEqual((exact['tab'], exact['eligible'], exact['plain'], exact['detached']), (tab, 1, 0, 0))
+        self.assertEqual(exact['results'], [dict(row, tasks=[members[first], members[split]])])
+        self.assertEqual(scan('--tab', address['tab'])['results'], [dict(row, tasks=[members[twin]])])
+        self.assertFalse(trace.exists())
+        self.cli('search-branches', '--space', group, '--tab', tab, *guard, failure='Stale')
+        self.cli('search-branches', '--tab', 'f' * 32, *guard, failure='Missing')
         del self.env['GIT_TRACE']
         self.git(link, 'switch', '-q', '-c', 'new/work')
         scoped = scan('--branch', 'W/WOR', '--space', group)
@@ -649,6 +658,7 @@ class Projects(LocalDesk):
         address = json.loads(self.cli('address', first))
         self.cli('move', address['tab'], address['tabRevision'], home, group, before['revision'])
         self.cli('search-branches', '--layout', before['revision'], *guard, failure='Stale')
+        self.cli('search-branches', '--tab', tab, '--layout', before['revision'], *guard, failure='Stale')
         self.assertFalse(scan('--space', home)['results'])
         row, = scan('--branch', 'slash', '--space', group)['results']
         self.assertEqual({m['target']['pane'] for m in row['tasks']}, {first, split, twin})
@@ -700,6 +710,35 @@ class Projects(LocalDesk):
         directory = (base / '.git').rename(base / 'metadata')
         (base / '.git').symlink_to(directory)
         omitted()
+
+    def test_space_preview_branch_reads_only_its_worktree_without_a_visit_or_writer(self):
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Studio')
+        main, link = self.root / 'main', self.root / 'linked'
+        main.mkdir()
+        self.git(main, 'init', '-q', '-b', 'private/sibling')
+        self.git(main, 'fast-import', '--quiet', data=b'commit refs/heads/private/sibling\n'
+                 b'committer Test <test@example.invalid> 1000000000 +0000\ndata 4\nbase\n\ndone\n')
+        self.git(main, 'worktree', 'add', '-q', '-b', 'topic/ui', link)
+        head = self.git(link, 'rev-parse', '--absolute-git-dir') + '/HEAD'
+        peers = [self.cli('project-open', self.add(folder), group) for folder in (link, main)]
+        tab = json.loads(self.cli('address', peers[0]))['tab']
+        before = self.layout()
+        trace = self.root / 'git-trace'
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen', GIT_TRACE=str(trace))
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--space-branch', origin, group, tab, head],
+               env=env, cwd=self.root, timeout=25, check=True)
+        self.assertFalse(trace.exists())
+        after = self.layout()
+        self.assertEqual(after['tabs'], before['tabs'])
+        self.assertEqual(after['tasks'], before['tasks'])
+        self.assertEqual([s['name'] for s in after['spaces']], ['Studio', 'Elsewhere'])
+        self.assertEqual(self.cli('capture', origin), 'draft-kept')
+        self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
+        for pane in peers:
+            self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
     def test_branch_search_dialog_rechecks_twins_and_returns_to_the_original_draft(self):
         origin = self.cli('open', '--', '/bin/cat')
