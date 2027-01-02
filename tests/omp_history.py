@@ -389,6 +389,75 @@ class ProtectedHistory(HistoryDesk):
         self.assertEqual(json.loads(self.cli('tabs'))['interrupted'], cold['interrupted'])
         self.assertEqual(json.loads(self.cli('list')), [])
 
+    def test_torn_tail_never_promotes_a_prefix_to_a_complete_scan_or_changes_the_saved_leaf(self):
+        records = [message(n, n - 1, f'line {n}') for n in range(1, 28)]
+        intact = line(self.header) + b''.join(map(line, records))
+        self.path.write_bytes(intact)
+        source = self.scan(self.path)['source']
+        proposal = self.review(self.first, source, 27)
+        saved = self.apply(*proposal)
+        request = dict(scope=self.first, revision=saved['revision'])
+        strict = dict(source=source, leaf=eid(27))
+        expected = self.omp('read', strict)
+        self.omp('read-prefix', request, failure='Conflict')
+        complete = intact + line(message(28, 27, 'newer work')) + line(message(29, 1, 'other branch'))
+        partial = b'{"type":"message","id":"0000001e","message":{"role":"user","content":"private fragment \xe2\x82'
+        damaged = complete + partial
+        self.path.write_bytes(damaged)
+        before = self.store.read_bytes()
+        self.omp('scan', dict(path=str(self.path)), failure='Invalid')
+        self.omp('read', strict, failure='Invalid')
+        self.omp('link-review', dict(request, **strict), *self.instance(), failure='Invalid')
+        self.omp('check', request, failure='Gap')
+        self.omp('read-prefix', dict(request, leaf=eid(28)), failure='Invalid')
+        self.omp('read-prefix', dict(request, revision='b' * 32), failure='Stale')
+        stop(self.node)
+        stop(self.keeper)
+        page = self.omp('read-prefix', request)
+        version = 'sha256:' + hashlib.sha256(damaged).hexdigest()
+        self.assertEqual(page, dict(expected, **request, tailBytes=len(partial), source=dict(source, version=version)))
+        cursor = dict(request, before=page['earlier'])
+        self.omp('read-prefix', cursor, failure='Invalid')
+        older = self.omp('read-prefix', dict(cursor, version=version))
+        self.assertEqual(older, dict(page, earlier=None, items=[item(n, 'user', f'line {n}', False) for n in range(1, 4)]))
+        self.omp('read-prefix', dict(request, before=eid(29), version=version), failure='Stale')
+        self.assertEqual(self.path.read_bytes(), damaged)
+        self.path.write_bytes(damaged + b'\xac')
+        self.omp('read-prefix', dict(cursor, version=version), failure='Stale')
+        self.path.write_bytes(complete)
+        self.omp('read-prefix', dict(cursor, version=version), failure='Stale')
+        self.omp('read-prefix', request, failure='Conflict')
+        self.assertEqual(self.omp('check', request)['link']['cut'], expected['cut'])
+        self.assertEqual(self.store.read_bytes(), before)
+
+    def test_only_one_incomplete_final_object_after_an_intact_saved_cut_is_recoverable(self):
+        saved = self.apply(*self.review(self.first, self.source, 2))
+        request = dict(scope=self.first, revision=saved['revision'])
+        complete = self.path.read_bytes()
+        fragment = b'{"type":"message","id":"0000'
+        self.path.write_bytes(complete + fragment)
+        self.omp('check', request, failure='Gap')
+        self.assertEqual(self.omp('read-prefix', request)['tailBytes'], len(fragment))
+        for corrupt, failure in [
+            (complete + fragment + b'\n', 'Invalid'), (complete + b'{]', 'Invalid'),
+            (complete + b'{"invalid":}', 'Invalid'), (complete + b'{}', 'Invalid'),
+            (complete + fragment + b'\xff', 'Invalid'), (complete + b'\n' + fragment, 'Invalid'),
+            (complete + fragment + b'\n' + fragment, 'Invalid'),
+            (complete + line(message(4, 999, 'dangling')) + fragment, 'Invalid'),
+            (complete + line(message(2, 1, 'duplicate')) + fragment, 'Invalid'),
+            (line(self.header) + line(self.turns[0]) + fragment, 'Stale'),
+            (complete.replace(b'private prompt', b'changed prompt') + fragment, 'Stale'),
+        ]:
+            with self.subTest(tail=corrupt[-56:]):
+                self.path.write_bytes(corrupt)
+                for verb in ('check', 'read-prefix'):
+                    self.omp(verb, request, failure=failure)
+                self.assertEqual(self.path.read_bytes(), corrupt)
+        self.path.rename(self.sessions / 'detached')
+        self.path.write_bytes(complete + fragment)
+        self.omp('check', request, failure='Stale')
+        self.omp('read-prefix', request, failure='Stale')
+
     def test_exact_review_but_append_safe_check_and_offline_removal(self):
         request, plan = self.review(self.first, self.source, 2)
         with self.path.open('ab') as f:

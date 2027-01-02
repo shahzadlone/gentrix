@@ -107,6 +107,11 @@ class OmpDesktop(HistoryDesk):
         self.assertNotEqual(desk['layout']['instance'], scope['target']['instance'])
         self.assertEqual(desk['interrupted']['layout']['instance'], scope['target']['instance'])
         desktop()  # Fresh client: only the original task ID, no file or leaf.
+        partial = b'{"type":"message","id":"55ef55ef","message":{"content":"unconfirmed tail'
+        with path.open('ab') as stream:
+            stream.write(partial)
+        history += partial
+        desktop('--incomplete')
         self.assertEqual(json.loads(self.cli('list')), [])
         self.assertEqual(linked(), saved)
 

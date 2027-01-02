@@ -175,10 +175,34 @@ impl Entry<'_> {
 
 pub(super) struct Transcript<'a> {
     pub source: Source,
+    pub tail_bytes: usize,
     header: &'a str,
     entries: Vec<Entry<'a>>,
     ids: HashMap<&'a str, usize>,
     active: Option<&'a str>,
+}
+
+// Only a final object that runs out of input before LF qualifies. A complete
+// object (even without LF), bad syntax and an invalid middle line must go
+// through ordinary validation. A write may have stopped within a UTF-8 scalar.
+fn fragment(bytes: &[u8]) -> usize {
+    let Some(start) = bytes.iter().rposition(|&b| b == b'\n') else {
+        return 0;
+    };
+    let tail = &bytes[start + 1..];
+    if !tail.starts_with(b"{") || tail.iter().any(|&b| b < b' ' && b != b'\t') {
+        return 0;
+    }
+    let text = match std::str::from_utf8(tail) {
+        Ok(text) => text,
+        Err(e) if e.error_len().is_none() => std::str::from_utf8(&tail[..e.valid_up_to()]).unwrap(),
+        Err(_) => return 0,
+    };
+    if serde_json::from_str::<&RawValue>(text).is_err_and(|e| e.is_eof()) {
+        tail.len()
+    } else {
+        0
+    }
 }
 
 impl<'a> Transcript<'a> {
@@ -188,8 +212,12 @@ impl<'a> Transcript<'a> {
         dev: u64,
         ino: u64,
         birth: (u64, u32),
+        saved_branch: bool,
     ) -> Result<Self, Refusal> {
-        let text = std::str::from_utf8(bytes).map_err(|_| Refusal::Invalid)?;
+        // Version below always covers the entire file including omitted bytes.
+        let tail_bytes = if saved_branch { fragment(bytes) } else { 0 };
+        let text = std::str::from_utf8(&bytes[..bytes.len() - tail_bytes])
+            .map_err(|_| Refusal::Invalid)?;
         let mut lines = text.split_terminator('\n');
         let mut header = lines.next().ok_or(Refusal::Invalid)?;
         if object::<Tag>(header)?.r#type == "title" {
@@ -281,6 +309,7 @@ impl<'a> Transcript<'a> {
         }
         let parsed = Self {
             source,
+            tail_bytes,
             header,
             entries,
             ids,
@@ -324,9 +353,12 @@ impl<'a> Transcript<'a> {
         Ok((head, format!("sha256:{:x}", cut.finalize())))
     }
 
-    pub fn read(&self, leaf: &str, before: Option<&str>) -> Result<Value, Refusal> {
-        let (head, cut) = self.select(leaf)?;
-        let mut chain = self.chain(leaf)?.peekable();
+    pub fn page(
+        &self,
+        (head, cut): (Head, String),
+        before: Option<&str>,
+    ) -> Result<Value, Refusal> {
+        let mut chain = self.chain(&head.leaf)?.peekable();
         if let Some(id) = before {
             chain.find(|entry| entry.id == id).ok_or(Refusal::Stale)?;
         }

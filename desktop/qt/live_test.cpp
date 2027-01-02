@@ -13855,7 +13855,8 @@ private slots:
 
     void ompHistory()
     {
-        const bool cold = panes.size() == 2;
+        const bool incomplete = panes.value(2) == "--incomplete";
+        const bool cold = panes.size() == 2 || incomplete;
         const auto task = "task:" + panes[1];
         auto desk = makeDesk({}, true);
         desk->resize(1200, 700);
@@ -13900,8 +13901,16 @@ private slots:
         QTRY_VERIFY2(lookup->isEnabled(), qPrintable(status->text()));
         QCOMPARE(saved->isEnabled(), cold);
         QVERIFY(!text->toPlainText().contains("signing manifest"));
+        auto *prefix = dialog->findChild<QPushButton *>("ompPrefix");
+        auto *gap = dialog->findChild<QLabel *>("ompGap");
+        QVERIFY(prefix && !prefix->isVisible() && gap && !gap->isVisible());
         if (cold) {
             QTest::keyClick(saved, Qt::Key_Space);
+            if (incomplete) {
+                QTRY_VERIFY2(prefix->isVisible() && prefix->isEnabled(), qPrintable(status->text()));
+                QVERIFY(gap->isVisible() && text->toPlainText().isEmpty());
+                QTest::keyClick(prefix, Qt::Key_Space);
+            }
         } else {
             path->setText(panes[2]);
             auto *scan = dialog->findChild<QPushButton *>("ompScan");
@@ -13924,8 +13933,11 @@ private slots:
         QVERIFY(!transcript.contains("private-reasoning"));
         if (cold) {
             QVERIFY(!dialog->findChild<QPushButton *>("ompSave")->isEnabled());
+            QCOMPARE(gap->isVisible(), incomplete);
+            QVERIFY(!prefix->isVisible() && !transcript.contains("unconfirmed tail"));
+            if (incomplete) QVERIFY(gap->text().contains("Excluded") && gap->text().contains("bytes"));
             if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
-                QVERIFY(dialog->grab().save(capture + ".omp-history.png", "PNG"));
+                QVERIFY(dialog->grab().save(capture + (incomplete ? ".omp-prefix.png" : ".omp-history.png"), "PNG"));
         } else {
             auto *save = dialog->findChild<QPushButton *>("ompSave");
             QVERIFY(save && save->isEnabled());
@@ -45956,7 +45968,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
     if (test.panes.size() == 3 && test.panes.first() == "--omp-references")
         return QTest::qExec(&test, QStringList{app.applicationName(), "offlineOmpReferences"});
-    if ((test.panes.size() == 2 || test.panes.size() == 4) && test.panes.first() == "--omp-history")
+    if ((test.panes.size() == 2 || test.panes.size() == 4 ||
+         (test.panes.size() == 3 && test.panes[2] == "--incomplete")) && test.panes.first() == "--omp-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "ompHistory"});
     if (test.panes.size() == 3 && test.panes.first() == "--linked-continuation")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedContinuation"});

@@ -67,6 +67,15 @@ struct Saved {
     revision: OperationId,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Prefix {
+    scope: Scope,
+    revision: OperationId,
+    version: Option<String>,
+    before: Option<String>,
+}
+
 fn pin(path: &CString) -> Result<File, Refusal> {
     gentrix_local::pin_absolute(path).map_err(|e| match e.raw_os_error() {
         Some(libc::ENOENT | libc::ENOTDIR) => Refusal::Missing,
@@ -78,6 +87,7 @@ fn pin(path: &CString) -> Result<File, Refusal> {
 
 fn inspect<T>(
     path: &str,
+    saved_branch: bool,
     read: impl FnOnce(&Transcript<'_>) -> Result<T, Refusal>,
 ) -> Result<T, Refusal> {
     if path.len() > 4095
@@ -104,6 +114,7 @@ fn inspect<T>(
         meta.dev(),
         meta.ino(),
         (birth.as_secs(), birth.subsec_nanos()),
+        saved_branch,
     )?;
     let result = read(&book)?;
     // Detect rename-over and appends during parsing, even when the first
@@ -116,7 +127,7 @@ fn inspect<T>(
 }
 
 fn selected(source: &Source, leaf: &str) -> Result<Link, Refusal> {
-    inspect(&source.path, |doc| {
+    inspect(&source.path, false, |doc| {
         if &doc.source != source {
             return Err(Refusal::Stale);
         }
@@ -130,8 +141,11 @@ fn selected(source: &Source, leaf: &str) -> Result<Link, Refusal> {
 }
 
 impl Link {
-    fn check(&self) -> Result<Self, Refusal> {
-        inspect(&self.source.path, |doc| {
+    fn inspect<T>(
+        &self,
+        read: impl FnOnce(&Transcript<'_>, (Head, String)) -> Result<T, Refusal>,
+    ) -> Result<T, Refusal> {
+        inspect(&self.source.path, true, |doc| {
             // Title changes, appends and late writes to other branches do
             // not move the saved end point. Never substitute the new head.
             if doc.source.identity != self.source.identity {
@@ -143,6 +157,15 @@ impl Link {
             })?;
             if head != self.head || cut != self.cut {
                 return Err(Refusal::Stale);
+            }
+            read(doc, (head, cut))
+        })
+    }
+
+    fn check(&self) -> Result<Self, Refusal> {
+        self.inspect(|doc, (head, cut)| {
+            if doc.tail_bytes != 0 {
+                return Err(Refusal::Gap);
             }
             Ok(Self {
                 source: doc.source.clone(),
@@ -287,7 +310,7 @@ fn local(args: &[String]) -> Result<Value, Refusal> {
     match args {
         [verb] if verb == "scan" => {
             let Scan { path } = request()?;
-            inspect(&path, |doc| doc.scan())
+            inspect(&path, false, |doc| doc.scan())
         }
         [verb] if verb == "read" => {
             let Page {
@@ -295,11 +318,11 @@ fn local(args: &[String]) -> Result<Value, Refusal> {
                 leaf,
                 before,
             } = request()?;
-            inspect(&source.path, |doc| {
+            inspect(&source.path, false, |doc| {
                 if doc.source != source {
                     return Err(Refusal::Stale);
                 }
-                doc.read(&leaf, before.as_deref())
+                doc.page(doc.select(&leaf)?, before.as_deref())
             })
         }
         [verb] if verb == "references" => {
@@ -317,6 +340,36 @@ fn local(args: &[String]) -> Result<Value, Refusal> {
             let checked = links.get().ok_or(Refusal::Missing)?.check()?;
             links.book.current()?;
             Ok(links.response(Some(&checked)))
+        }
+        [verb] if verb == "read-prefix" => {
+            let Prefix {
+                scope,
+                revision,
+                version,
+                before,
+            } = request()?;
+            if before.is_some() && version.is_none() {
+                return Err(Refusal::Invalid);
+            }
+            let links = Links::current(scope, Some(revision))?;
+            let mut page = links
+                .get()
+                .ok_or(Refusal::Missing)?
+                .inspect(|doc, selected| {
+                    if version.as_ref().is_some_and(|v| v != &doc.source.version) {
+                        return Err(Refusal::Stale);
+                    }
+                    if doc.tail_bytes == 0 {
+                        return Err(Refusal::Conflict);
+                    }
+                    let mut page = doc.page(selected, before.as_deref())?;
+                    page["tailBytes"] = doc.tail_bytes.into();
+                    Ok(page)
+                })?;
+            links.book.current()?;
+            page["scope"] = json!(scope);
+            page["revision"] = json!(revision);
+            Ok(page)
         }
         [verb] if verb == "unlink-review" => unlink(None),
         [verb, token] if verb == "unlink" => unlink(Some(token)),

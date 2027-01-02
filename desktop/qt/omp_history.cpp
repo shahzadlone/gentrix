@@ -129,6 +129,12 @@ public:
         auto *notice = new QLabel("Only inline user and assistant text. Tools, commands, hidden reasoning, attachments and other non-message content are omitted.");
         notice->setWordWrap(true);
         box->addWidget(notice);
+        auto *interruption = new QHBoxLayout;
+        gapNotice->setObjectName("ompGap");
+        gapNotice->setWordWrap(true);
+        interruption->addWidget(gapNotice, 1);
+        interruption->addWidget(prefix);
+        box->addLayout(interruption);
         pages->addWidget(text);
         pages->addWidget(review);
         box->addWidget(pages, 1);
@@ -176,6 +182,7 @@ public:
         activation.bind(later, [this] { readPage(cursors.at(cursors.size() - 2)); });
         activation.bind(lookup, [this] { if (library) loadReferences(); else lookupReference(); });
         activation.bind(check, [this] { checkReference(); });
+        activation.bind(prefix, [this] { readPage({}); });
         activation.bind(save, [this] { reviewChange(false); });
         activation.bind(unlink, [this] { reviewChange(true); });
         activation.bind(cancel, [this] { cancelChange(); });
@@ -255,8 +262,14 @@ private:
         later->setEnabled(ready && cursors.size() > 1);
         lookup->setEnabled(ready);
         check->setEnabled(ready && saved.isObject());
+        gapNotice->setVisible(gap);
+        if (gap) gapNotice->setText(tailBytes
+            ? "Incomplete history · Excluded " + QString::number(tailBytes) + " bytes of the final record. Later work is unknown."
+            : QStringLiteral("Incomplete final record. The saved branch still matches. Later work is unknown."));
+        prefix->setVisible(gap && !tailBytes && !reviewing);
+        prefix->setEnabled(gap && !tailBytes && ready && !reviewing);
         save->setText(saved.isObject() ? "Review replacement…" : "Review save…");
-        save->setEnabled(!library && ready && !saved.isUndefined() && !candidate.isEmpty() && !matchesSaved(candidate));
+        save->setEnabled(!library && !gap && ready && !saved.isUndefined() && !candidate.isEmpty() && !matchesSaved(candidate));
         unlink->setEnabled(ready && saved.isObject());
         pages->setCurrentWidget(reviewing ? review : text);
         apply->setVisible(reviewing);
@@ -269,6 +282,8 @@ private:
 
     void clearPage()
     {
+        gap = false;
+        tailBytes = 0;
         previous.clear();
         cursors.clear();
         candidate = {};
@@ -323,8 +338,18 @@ private:
             if (!dispatched && (!isVisible() || QApplication::activeModalWidget() != this)) return cancelChange();
             if (!result.isEmpty() && !result.contains("refused") && receive(result)) return;
             QString message = refusal(result["refused"].toString());
-            if (verb == "check" || verb == "read") {
+            if (verb == "check" || verb == "read" || verb == "read-prefix") {
                 clearSource();
+                if (verb == "check" && result["refused"] == "gap") {
+                    gap = true;
+                    showState("Nothing opened. Read only the saved branch or recheck after the file is complete.");
+                    return;
+                }
+                if (verb == "read-prefix") {
+                    showState((result["refused"] == "conflict" ? QString("No incomplete final record found.") : message) +
+                              " Check the saved branch again.");
+                    return;
+                }
                 if (library) message += " Reload references to check for changes. Unlinking does not require the file.";
                 else message += saved.isObject() ? " Scan a verified file to review a replacement, or unlink the reference."
                                                  : " Scan the file again and choose a branch.";
@@ -332,6 +357,7 @@ private:
                 clearLibrary();
                 message += dispatched ? " Reload references to verify the outcome." : " Reload references to try again.";
             } else if (verb != "scan") {
+                if (gap) clearSource();
                 saved = QJsonValue::Undefined;
                 showMetadata();
                 message += dispatched ? " Look up the saved reference to verify the outcome." : " Look up the saved reference again.";
@@ -368,10 +394,19 @@ private:
 
     void readPage(const QString &before, const QString &expectedCut = {})
     {
-        QJsonObject body{{"source", source}, {"leaf", branch->currentData().toString()}};
+        QJsonObject body = gap ? referenceRequest() : QJsonObject{{"source", source}, {"leaf", branch->currentData().toString()}};
+        if (gap && !source.isEmpty()) body.insert("version", source["version"]);
         if (!before.isEmpty()) body.insert("before", before);
         const auto cut = expectedCut.isEmpty() ? candidate.value("cut").toString() : expectedCut;
-        request("read", body, "Reading the selected branch…", [this, before, cut](const QJsonObject &result) {
+        request(gap ? "read-prefix" : "read", body, "Reading the selected branch…", [this, before, cut](const QJsonObject &result) {
+            if (gap) {
+                const auto skipped = result["tailBytes"].toInt();
+                const QJsonObject link{{"source", result["source"]}, {"head", result["head"]}, {"cut", result["cut"]}};
+                if (result["scope"] != scope || result["revision"] != revision || !matchesSaved(link) ||
+                    skipped <= 0 || (tailBytes && tailBytes != skipped)) return false;
+                if (!tailBytes) selectSaved(link);
+                tailBytes = skipped;
+            }
             if (result["source"] != source || result["head"] != head() || result["cut"].toString().isEmpty() ||
                 (!cut.isEmpty() && result["cut"] != cut) || !result["items"].isArray()) return false;
             candidate = {{"source", source}, {"head", head()}, {"cut", result["cut"]}};
@@ -435,6 +470,7 @@ private:
 
     void lookupReference()
     {
+        if (gap) clearSource();
         saved = QJsonValue::Undefined;
         showMetadata();
         request("linked", scope, "Looking up this run’s private reference…", [this](const QJsonObject &result) {
@@ -450,6 +486,14 @@ private:
 
     QJsonObject referenceRequest() const { return {{"scope", scope}, {"revision", revision}}; }
 
+    void selectSaved(const QJsonObject &link)
+    {
+        source = link["source"].toObject();
+        const QSignalBlocker block(branch);
+        addHead(link["head"].toObject(), " · Saved");
+        branch->setCurrentIndex(0);
+    }
+
     void checkReference()
     {
         clearSource();
@@ -457,12 +501,8 @@ private:
         path->setText(saved["source"]["path"].toString());
         request("check", referenceRequest(), "Checking the saved file and branch…", [this](const QJsonObject &result) {
             const auto link = result["link"].toObject();
-            const auto file = link["source"].toObject();
             if (result["scope"] != scope || result["revision"] != revision || !matchesSaved(link)) return false;
-            source = file;
-            const QSignalBlocker block(branch);
-            addHead(link["head"].toObject(), " · Saved");
-            branch->setCurrentIndex(0);
+            selectSaved(link);
             showMetadata();
             readPage({}, link["cut"].toString());
             return true;
@@ -510,6 +550,7 @@ private:
                 clearLibrary();
                 showState("Reference removed. The history file is unchanged. Reload references to see the remaining list.");
             } else {
+                if (gap) clearSource();
                 saved = result["link"];
                 revision = result["revision"];
                 showMetadata(true);
@@ -527,6 +568,10 @@ private:
     QString previous;
     QObject *pending = nullptr;
     bool writing = false;
+    bool gap = false;
+    int tailBytes = 0;
+    QLabel *gapNotice = new QLabel;
+    QPushButton *prefix = button("ompPrefix", "Read saved branch only");
     LocalField *path = new LocalField;
     QPushButton *browse = button("ompBrowse", "Browse…"), *scan = button("ompScan", "Scan");
     QComboBox *branch = new QComboBox;
