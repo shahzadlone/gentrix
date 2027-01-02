@@ -91,16 +91,26 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.cli('capture', peer), '')
 
     def test_saved_address_focus_identifies_the_exact_occupant_without_announcing_private_ids(self):
-        first = self.cli('open', '--purpose', 'private-purpose', '--', '/bin/cat')
+        original = self.root / 'private-volume'
+        original.mkdir()
+        (original / '.envrc').write_text('touch unexpected\n')
+        first = self.cli('open', '--cwd', original, '--purpose', 'private-purpose', '--', '/bin/cat')
         second = self.cli('split', first, 'right', '1', '--', '/bin/cat')
         places = [json.loads(self.cli('address', pane)) for pane in (first, second)]
+        target = places[0]['target']
+        owner = target['instance']
+        guard = ('--instance', owner['boot'], owner['keeper'])
+        plan = json.loads(self.cli('recovery-folder', 'review', 'task:' + places[0]['task'], '--target', json.dumps(target), *guard))
+        self.cli('recovery-folder', 'save', plan['review'], *guard, data=json.dumps(plan['request']).encode())
         stop(self.node)
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
         self.node = self.service('gentrix-node')
-        before = self.cli('saved')
+        original.rename(self.root / 'unmounted')
+        before = self.cli('saved'), self.cli('journal')
         run_reader(self, 'checkpoint', json.dumps(places))
-        self.assertEqual(self.cli('saved'), before)
+        self.assertEqual((self.cli('saved'), self.cli('journal')), before)
+        self.assertEqual([p.name for p in original.iterdir()], ['.envrc'])
         self.assertEqual(self.cli('list'), '[]')
 
     def test_docked_path_for_an_unnamed_split_survives_filtering_without_entering_it(self):
@@ -1205,6 +1215,37 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         assert '1 saved pane' in messages and all('private-purpose' not in m and
             not any(p['target']['pane'][:8] in m or p['task'][:8] in m for p in (first, second)) for m in messages), messages
         capture_desktop(screen, '.saved-address.png')
+        press('Check recovery evidence…')
+        card = focus_window(screen, 'Recovery evidence · Local')
+        press('Recovery folder…')
+        focus_window(screen, 'Recovery folder · Local host')
+        location = find('Private recovery folder and original task')
+        find('Check now')
+        assert first['task'] in read_node(bus, location).text and 'private-volume' in read_node(bus, location).text
+        events.drain()
+        events.announcements.clear()
+        folder = Path('private-volume')
+        missing = 'Folder missing. Check the mount, then check again. No directory created.'
+        wrong = 'Different directory at the saved path. No substitute selected.'
+        matched = 'Matches the saved location. Nothing started.'
+        type_keys(screen, ['F5'])
+        expect([missing])
+        assert not folder.exists()
+        folder.mkdir()
+        press('Check now')
+        expect([missing, wrong])
+        assert not any(n.showing and n.name == 'Check one file…' for n in scan(bus)[0].values())
+        folder.rmdir()
+        Path('unmounted').rename(folder)
+        type_keys(screen, ['F5'])
+        expect([missing, wrong, matched])
+        find('Check one file…')
+        capture_desktop(screen, '.verified-folder.png')
+        type_keys(screen, ['Escape'])
+        card.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        type_keys(screen, ['Escape'])
+        focus_window(screen, 'Interrupted layout')
         type_keys(screen, ['Escape'])
         wait_for(lambda: not read_node(bus, query).text, 'address cleared before close')
         assert 'Choose a saved item' in read_node(bus, preview).text

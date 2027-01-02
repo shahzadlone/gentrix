@@ -1,4 +1,5 @@
 #include "recovery.h"
+#include "announce.h"
 #include "card_report.h"
 #include "fetch.h"
 #include "list_activation.h"
@@ -9,6 +10,7 @@
 #include <QLabel>
 #include <QPlainTextEdit>
 #include <QPushButton>
+#include <QShortcut>
 #include <QVBoxLayout>
 
 namespace {
@@ -18,6 +20,7 @@ QString observation(const QString &state)
     if (state == "missing") return "Folder missing. Check the mount, then check again. No directory created.";
     if (state == "filesystem_changed") return "Different filesystem at the saved path. Restore the original mount.";
     if (state == "machine_changed") return "Different host installation. The saved path was not opened.";
+    if (state == "machine_unavailable") return "Cannot verify this host installation. The saved path was not opened.";
     if (state == "directory_changed") return "Different directory at the saved path. No substitute selected.";
     if (state == "checkout_changed") return "The Git checkout or its HEAD changed. No files were reset.";
     if (state == "checkout_unavailable") return "Cannot verify the Git checkout. No files were reset.";
@@ -52,6 +55,11 @@ public:
         box->addWidget(status);
         auto *bar = new QHBoxLayout;
         check->setObjectName("checkFolderNow");
+        check->setToolTip("Check this saved location again · F5");
+        check->setAccessibleDescription(check->toolTip());
+        auto *retry = new QShortcut(QKeySequence(Qt::Key_F5), this, [this] { check->click(); });
+        retry->setAutoRepeat(false);
+        retry->setContext(Qt::WidgetWithChildrenShortcut);
         review->setObjectName("reviewFolderNow");
         save->setObjectName("saveRecoveryFolder");
         for (auto *button : {review, save, check}) {
@@ -92,14 +100,12 @@ public:
             fetch(this, command("check"), [this, onCard, inspect](const QJsonObject &data) {
                 check->setEnabled(true);
                 if (data["request"] != record || data["state"].toString().isEmpty()) {
-                    status->setText("The original reference is no longer available. No substitute selected.");
+                    showResult("The original reference is no longer available. No substitute selected.");
                     return;
                 }
                 if (inspect) inspect->setVisible(data["state"] == "available");
-                const auto text = observation(data["state"].toString()) + "\nChecked: " +
-                                  QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs);
-                status->setText(text);
-                if (onCard) onCard->setObservation("Past folder check · Not refreshed with launch evidence\n" + text +
+                showResult(observation(data["state"].toString()));
+                if (onCard) onCard->setObservation("Past folder check · Not refreshed with launch evidence\n" + status->text() +
                                                  "\n" + facts->toPlainText());
             });
         });
@@ -125,6 +131,14 @@ public:
 
 private:
     void reject() override { if (!writing) QDialog::reject(); }
+
+    void showResult(const QString &message)
+    {
+        status->setText(message + "\nChecked: " + QDateTime::currentDateTimeUtc().toString(Qt::ISODateWithMs));
+        // Keep the path, task and machine identifiers out of unsolicited speech.
+        if (QApplication::activeModalWidget() == this && QApplication::activeWindow() == this)
+            announce(status, message);
+    }
 
     QStringList command(const QString &verb) const
     {
