@@ -95,6 +95,7 @@ impl Remote {
                         | Action::History { .. }
                         | Action::Link(_)
                         | Action::Reports { .. }
+                        | Action::ReportTimeline { .. }
                         | Action::BlockedReports { .. }
                         | Action::Marked { .. }
                         | Action::Controls { .. }

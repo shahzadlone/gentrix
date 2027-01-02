@@ -657,12 +657,29 @@ impl Terminal {
         self.replies.bells
     }
 
-    pub(super) fn inherit_bells(&mut self, previous: &Self) {
+    pub(super) fn inherit_lifetime(&mut self, previous: &Self) {
         self.replies.bells = previous.bells();
+        self.replies
+            .reports
+            .inherit_lifetime(&previous.replies.reports);
     }
 
     pub(super) fn end_reports(&mut self) {
         self.replies.reports.end();
+    }
+
+    pub(super) fn has_transient_reports(&self) -> bool {
+        self.replies.reports.has_transients()
+    }
+
+    pub(super) fn release_foreground_reports(&mut self) {
+        self.replies
+            .reports
+            .release(gentrix_protocol::ReportChange::Foreground);
+    }
+
+    pub(super) fn report_timeline(&self) -> (Vec<gentrix_protocol::ReportStep>, bool) {
+        self.replies.reports.timeline()
     }
 
     pub(super) fn blocked_reports(&self) -> (usize, Option<u64>, bool) {

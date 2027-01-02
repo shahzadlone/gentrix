@@ -4176,8 +4176,12 @@ with open('gate') as f:
         os.mkfifo(self.root / 'handoff')
         self.addCleanup(os.close, os.open(self.root / 'handoff', os.O_RDWR | os.O_NONBLOCK))
         watched = self.cli('open', '--space', space, '--', '/bin/sh', '-i', '-c',
-                           r'''printf '\033]7501;state=idle:app=builder\007\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007'
-/bin/sh -c 'printf child-ready; read step < handoff'
+                           r'''/bin/sh -c '
+printf "\033]7501;state=working\007\033]7501;state=blocked:kind=auth\007\033]7501;state=working\007"
+printf "\033]7501;state=done\007\033]7501;state=done\007\033]7501;state=idle:app=builder\007"
+printf "\033]7501;state=blocked:kind=permission:id=review/test:progress=30:title=UmV2aWV3IGJ1aWxk:msg=PGI+Q29udGludWU/PC9iPuKArg==\007"
+printf child-ready
+read step < handoff'
 read original
 printf 'returned:%s\n' "$original"
 read rest''')

@@ -112,6 +112,8 @@ class Upgrade(runtime.LocalDesk):
         self.assertNotIn('events.follow', names)
         self.assertNotIn('events.review_due', names)
         self.assertNotIn('program.reports', names)
+        self.assertNotIn('program.timeline', names)
+        self.assertEqual(json.loads(self.cli('reports', pane, '--timeline', failure='Unsupported')), {'refused': 'unsupported'})
         self.assertNotIn('program.blocked', names)
         self.assertEqual(json.loads(self.cli('search-blocked', 'a' * 32, failure='Unsupported')), {'refused': 'unsupported'})
         self.assertEqual(json.loads(self.cli('search-blocked', '--open', failure='Unsupported')), {'refused': 'unsupported'})

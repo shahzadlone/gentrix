@@ -227,6 +227,147 @@ private:
     QPushButton *check = new QPushButton("Check again");
 };
 
+QString reportProgress(const QJsonObject &report)
+{
+    const auto progress = report["progress"];
+    return progress.isDouble() ? QString::number(progress.toInt()) + "%" : QString();
+}
+
+QString reportAge(const QJsonObject &report)
+{
+    const auto age = report["ageMs"].toInteger();
+    return age < 1000 ? "<1 s" : QString::number(age / 1000) + " s";
+}
+
+// A separate read of root changes, never a history built from the current
+// records. The newest change may belong to a different snapshot from them.
+class ReportTimeline final : public QDialog {
+public:
+    ReportTimeline(QWidget *parent, const Ticket &source) : QDialog(parent), ticket(source)
+    {
+        setAttribute(Qt::WA_DeleteOnClose);
+        setObjectName("reportTimeline");
+        setWindowTitle("Turn timeline · Local");
+        resize(820, 440);
+        auto *layout = new QVBoxLayout(this);
+        auto *origin = new QLabel("task:" + ticket.task + " · Run: " + ticket.target["run"].toString());
+        origin->setTextFormat(Qt::PlainText);
+        origin->setWordWrap(true);
+        layout->addWidget(origin);
+        auto *note = new QLabel("Any terminal writer can send these unverified OSC 7501 root reports. "
+            "They are not approval requests or proof of identity or success.\n"
+            "Turn shows the sequence of the first working or blocked report, not an agent’s own turn ID. "
+            "Idle keeps a turn open. Done, error or a boundary closes it. Repeated states show the first report.");
+        note->setWordWrap(true);
+        layout->addWidget(note);
+        summary->setObjectName("timelineStatus");
+        summary->setTextFormat(Qt::PlainText);
+        summary->setWordWrap(true);
+        layout->addWidget(summary);
+        rows->setObjectName("timelineSteps");
+        rows->setAccessibleName("Root reports and boundaries, newest first");
+        rows->setRootIsDecorated(false);
+        rows->setUniformRowHeights(true);
+        rows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+        rows->setHeaderLabels({"Change", "Turn", "Needs", "Progress", "Sequence", "Age at read"});
+        rows->header()->setStretchLastSection(false);
+        rows->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
+        rows->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+        layout->addWidget(rows, 1);
+        auto *bar = new QHBoxLayout;
+        bar->addWidget(new QLabel("Snapshot only · F5 to refresh"));
+        bar->addStretch();
+        refresh->setObjectName("timelineRefresh");
+        refresh->setAutoDefault(false);
+        bar->addWidget(refresh);
+        auto *close = new QPushButton("Close");
+        bar->addWidget(close);
+        layout->addLayout(bar);
+        connect(close, &QPushButton::clicked, this, &QDialog::reject);
+        connect(refresh, &QPushButton::clicked, this, &ReportTimeline::read);
+        open();
+        rows->setFocus();
+        read();
+    }
+
+private:
+    void keyPressEvent(QKeyEvent *key) override
+    {
+        if (key->key() == Qt::Key_F5 && !key->modifiers() && !layoutCommit(*key)) {
+            if (!key->isAutoRepeat()) refresh->click();
+            return;
+        }
+        QDialog::keyPressEvent(key);
+    }
+
+    static QString changeLabel(const QString &change)
+    {
+        if (change == "foreground") return "Boundary · Foreground changed";
+        if (change == "app_changed") return "Boundary · App changed";
+        if (change == "prompt") return "Boundary · Prompt";
+        if (change == "clear") return "Boundary · Reports cleared";
+        if (change == "ended") return "Boundary · Leader exit or output drain";
+        return "Reported · " + change;
+    }
+
+    void read()
+    {
+        refresh->setEnabled(false);
+        summary->setText(snapshot.isEmpty() ? "Reading this run…" : "Refreshing · Previous snapshot only\n" + snapshot);
+        fetch(this, {"reports", "task:" + ticket.task, "--timeline", "--target",
+                     QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact))},
+              [this](const QJsonObject &sample) {
+            refresh->setEnabled(true);
+            if (sample["target"] != ticket.target || !sample["steps"].isArray()) {
+                QString reason = sample["refused"] == "unsupported"
+                    ? "This host does not support the turn timeline."
+                    : "Could not verify the original run. Refresh Activity before choosing another run.";
+                if (!snapshot.isEmpty()) reason += " Previous snapshot only.\n" + snapshot;
+                summary->setText(reason);
+            } else {
+                publish(sample);
+            }
+            announce(summary, summary->text());
+        });
+    }
+
+    void publish(const QJsonObject &sample)
+    {
+        // Capture at publication, so browsing during a refresh wins too.
+        const auto place = TreePlace::capture(rows);
+        const auto *current = rows->currentItem();
+        const auto selected = current && current->isSelected() ? current->data(0, Qt::UserRole).toString() : QString();
+        const auto steps = sample["steps"].toArray();
+        const QSignalBlocker block(rows);
+        rows->clear();
+        QTreeWidgetItem *match = nullptr;
+        for (const auto &value : steps) {
+            const auto step = value.toObject();
+            const auto sequence = step["sequence"].toString();
+            auto *item = new QTreeWidgetItem(rows, {changeLabel(step["change"].toString()), step["turn"].toString(),
+                step["kind"].toString(), reportProgress(step), sequence, reportAge(step)});
+            item->setData(0, Qt::UserRole, sequence);
+            if (sequence == selected || (snapshot.isEmpty() && !match)) match = item;
+        }
+        rows->setCurrentItem(match);
+        snapshot = leaderResult(sample["exit"]) + (sample["eof"].toBool() ? " · Output drained" : " · Output open") +
+            " · Frame " + sample["frame"].toString();
+        snapshot += steps.isEmpty() ? QString("\nNo root reports observed. Turn status unknown.")
+                                    : QString(" · %1 changes, newest first").arg(steps.size());
+        if (sample["evicted"].toBool()) snapshot += "\nOlder changes were evicted. Turn starts may be missing.";
+        if (!selected.isEmpty() && !match) snapshot += "\nThe selected change is no longer retained.";
+        summary->setText(snapshot);
+        place.restore(rows);
+    }
+
+    const Ticket ticket;
+    QString snapshot;
+    QLabel *summary = new QLabel;
+    QTreeWidget *rows = new QTreeWidget;
+    QPushButton *refresh = new QPushButton("Refresh");
+};
+
 // Keep guest messages out of the desk-wide activity snapshot and away
 // from its stop controls. Read only for the explicitly selected run.
 class Reports final : public QDialog {
@@ -264,6 +405,12 @@ public:
         detail->setAccessibleName("Unverified program title and message");
         layout->addWidget(detail, 1);
         auto *actions = new QHBoxLayout;
+        auto *timeline = new QPushButton("Turn timeline…");
+        timeline->setObjectName("reportTurns");
+        timeline->setAutoDefault(false);
+        timeline->setToolTip("Read this run’s recent root reports and boundaries separately, without messages or child records.");
+        actions->addWidget(timeline);
+        connect(timeline, &QPushButton::clicked, this, [this] { new ReportTimeline(this, ticket); });
         auto *jobs = new QPushButton("Check foreground…");
         jobs->setObjectName("reportForeground");
         jobs->setAutoDefault(false);
@@ -329,12 +476,9 @@ private:
             QTreeWidgetItem *match = nullptr;
             for (const auto &value : records) {
                 const auto r = value.toObject();
-                const auto progress = r["progress"];
-                const auto age = r["ageMs"].toInteger();
                 const auto id = path(r["id"].toString());
                 auto *item = new QTreeWidgetItem(rows, {r["state"].toString(), r["kind"].toString(),
-                    progress.isDouble() ? QString::number(progress.toInt()) + "%" : QString(),
-                    id, r["app"].toString(), age < 1000 ? "<1 s" : QString::number(age / 1000) + " s"});
+                    reportProgress(r), id, r["app"].toString(), reportAge(r)});
                 item->setData(0, Qt::UserRole, r);
                 if (selected == id || (selected.isEmpty() && !match))
                     match = item;

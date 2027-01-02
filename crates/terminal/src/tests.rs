@@ -162,6 +162,196 @@ fn program_reports_bound_retention_by_last_update_and_surface_loss() -> io::Resu
     Ok(())
 }
 
+fn observed_steps(vt: &Terminal) -> Vec<(u64, Option<u64>, gentrix_protocol::ReportChange)> {
+    vt.report_timeline()
+        .0
+        .into_iter()
+        .map(|s| (s.sequence.0, s.turn.map(|t| t.0), s.change))
+        .collect()
+}
+
+#[test]
+fn program_reports_timeline_coalesces_states_and_pairs_only_observed_turns() -> io::Result<()> {
+    use gentrix_protocol::{ReportChange::*, ReportedNeed};
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]7501;state=idle\x07\x1b]7501;state=done\x07")?;
+    for &byte in b"\x1b]7501;state=working:progress=0\x07\x1b]7501;state=working:progress=100\x07" {
+        vt.feed(&[byte])?;
+    }
+    assert_eq!(vt.reports().0[0].progress, Some(100));
+    vt.feed(b"\x1b]7501;state=blocked:kind=auth\x07\x1b]7501;state=blocked:kind=permission\x07")?;
+    let (steps, lost) = vt.report_timeline();
+    assert!(!lost);
+    assert_eq!(steps[0].kind, Some(ReportedNeed::Auth));
+    assert_eq!(steps[1].progress, Some(0));
+    assert_eq!(vt.reports().0[0].kind, Some(ReportedNeed::Permission));
+    vt.feed(b"\x1b]7501;state=idle\x07\x1b]7501;state=working\x07")?;
+    vt.feed(b"\x1b]7501;state=done\x07\x1b]7501;state=done\x07\x1b]7501;state=error\x07")?;
+    vt.feed(b"\x1b]7501;state=blocked\x07\x1b]7501;state=error\x07")?;
+    assert_eq!(
+        observed_steps(&vt),
+        [
+            (10, Some(9), Error),
+            (9, Some(9), Blocked),
+            (8, None, Error),
+            (7, Some(3), Done),
+            (6, Some(3), Working),
+            (5, Some(3), Idle),
+            (4, Some(3), Blocked),
+            (3, Some(3), Working),
+            (2, None, Done),
+            (1, None, Idle),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn program_reports_timeline_releases_without_inferring_outcomes() -> io::Result<()> {
+    use gentrix_protocol::ReportChange::*;
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]133;A\x07\x1b]7501;state=clear\x07")?;
+    vt.release_foreground_reports();
+    vt.feed(b"\x1b]7501;state=working:app=one\x07\x1b]7501;state=working\x07")?;
+    vt.feed(b"\x1b]7501;state=done:app=two\x07\x1b]7501;state=working:app=two\x07")?;
+    vt.feed(b"\x1b]7501;state=done:id=final\x07\x1b]7501;state=idle:id=helper\x07")?;
+    assert!(vt.has_transient_reports());
+    vt.release_foreground_reports();
+    assert!(!vt.has_transient_reports());
+    let records = vt.reports().0;
+    assert_eq!(records.len(), 1);
+    assert_eq!(records[0].id, "final");
+    vt.feed(b"\x1b]133;A\x07\x1b]7501;state=working:app=one\x07\x1b]133;A\x07")?;
+    assert!(!vt.has_transient_reports());
+    vt.feed(b"\x1b]7501;state=blocked:kind=auth:progress=40\x07\x1b]7501;state=clear\x07")?;
+    assert!(vt.reports().0.is_empty());
+    assert!(!vt.has_transient_reports());
+    let steps = vt.report_timeline().0;
+    assert_eq!((steps[0].kind, steps[0].progress), (None, None));
+    assert_eq!(
+        observed_steps(&vt),
+        [
+            (9, Some(8), Clear),
+            (8, Some(8), Blocked),
+            (7, Some(6), Prompt),
+            (6, Some(6), Working),
+            (5, Some(4), Foreground),
+            (4, Some(4), Working),
+            (3, None, Done),
+            (2, Some(1), AppChanged),
+            (1, Some(1), Working),
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn program_reports_timeline_ignores_helper_traffic_and_subtree_clear() -> io::Result<()> {
+    use gentrix_protocol::ReportChange::*;
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]7501;state=idle:id=a\x07")?;
+    assert!(vt.has_transient_reports());
+    vt.feed(b"\x1b]7501;state=done:id=a\x07")?;
+    assert!(!vt.has_transient_reports());
+    vt.feed(b"\x1b]7501;state=blocked:id=a/b\x07\x1b]7501;state=clear:id=a\x07")?;
+    assert!(!vt.has_transient_reports());
+    vt.feed(b"\x1b]7501;state=working:id=helper\x07")?;
+    vt.release_foreground_reports();
+    assert!(vt.reports().0.is_empty());
+    assert!(observed_steps(&vt).is_empty());
+    vt.feed(b"\x1b]7501;state=working:app=one\x07\x1b]7501;state=error:id=a/b:app=two\x07")?;
+    vt.feed(b"\x1b]7501;state=clear:id=a\x07\x1b]7501;state=done:app=one\x07")?;
+    assert_eq!(
+        observed_steps(&vt),
+        [(2, Some(1), Done), (1, Some(1), Working)]
+    );
+    Ok(())
+}
+
+#[test]
+fn program_reports_release_even_when_final_helpers_displaced_the_active_root() -> io::Result<()> {
+    use gentrix_protocol::{REPORT_LIMIT, ReportChange::*};
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]7501;state=working\x07")?;
+    for id in 0..REPORT_LIMIT {
+        vt.feed(format!("\x1b]7501;state=done:id={id}\x07").as_bytes())?;
+    }
+    assert!(vt.reports().1);
+    assert!(vt.has_transient_reports());
+    vt.release_foreground_reports();
+    assert!(!vt.has_transient_reports());
+    vt.feed(b"\x1b]7501;state=done\x07")?;
+    assert_eq!(
+        observed_steps(&vt),
+        [
+            (3, None, Done),
+            (2, Some(1), Foreground),
+            (1, Some(1), Working)
+        ]
+    );
+    Ok(())
+}
+
+#[test]
+fn program_reports_timeline_exit_is_once_even_with_late_results_and_reset() -> io::Result<()> {
+    use gentrix_protocol::{ReportChange::*, ReportedState};
+    let mut vt = Terminal::new(20, 3)?;
+    vt.feed(b"\x1b]7501;state=blocked\x07\x1b]7501;state=working:id=helper\x07")?;
+    vt.end_reports();
+    assert!(vt.reports().0.is_empty());
+    vt.feed(b"\x1b]7501;state=done\x07\x1b]7501;state=working\x07")?;
+    vt.end_reports();
+    assert_eq!(vt.reports().0[0].state, ReportedState::Done);
+    assert_eq!(
+        observed_steps(&vt),
+        [(3, None, Done), (2, Some(1), Ended), (1, Some(1), Blocked)]
+    );
+    vt.reset()?;
+    vt.feed(b"\x1b]7501;state=idle\x07\x1b]7501;state=blocked:id=helper\x07")?;
+    assert!(vt.reports().0.is_empty());
+    assert!(observed_steps(&vt).is_empty());
+    assert!(vt.report_timeline().1);
+    vt.feed(b"\x1b]7501;state=error\x07")?;
+    assert_eq!(observed_steps(&vt), [(4, None, Error)]);
+    Ok(())
+}
+
+#[test]
+fn program_reports_timeline_bounds_history_independently_of_current_records() -> io::Result<()> {
+    use gentrix_protocol::{REPORT_LIMIT, ReportChange::*};
+    let mut vt = Terminal::new(20, 3)?;
+    for i in 0..=REPORT_LIMIT {
+        let state = if i % 2 == 0 { "working" } else { "blocked" };
+        vt.feed(format!("\x1b]7501;state={state}\x07").as_bytes())?;
+    }
+    assert!(!vt.reports().1);
+    assert!(vt.report_timeline().1);
+    let steps = observed_steps(&vt);
+    assert_eq!(steps.len(), REPORT_LIMIT);
+    assert_eq!(steps[REPORT_LIMIT - 1], (2, Some(1), Blocked));
+    let newest = REPORT_LIMIT as u64 + 1;
+    assert_eq!(steps[0], (newest, Some(1), Working));
+    for id in 0..REPORT_LIMIT {
+        vt.feed(format!("\x1b]7501;state=done:id={id}\x07").as_bytes())?;
+    }
+    let (current, lost) = vt.reports();
+    assert!(lost);
+    assert!(current.iter().all(|r| !r.id.is_empty()));
+    assert_eq!(observed_steps(&vt), steps);
+    vt.feed(b"\x1b]7501;state=clear\x07")?;
+    assert_eq!(observed_steps(&vt)[0], (newest + 1, Some(1), Clear));
+    assert!(!vt.reports().1);
+    assert!(vt.report_timeline().1);
+    vt.reset()?;
+    vt.feed(b"\x1b]7501;state=working\x07")?;
+    assert_eq!(
+        observed_steps(&vt),
+        [(newest + 2, Some(newest + 2), Working)]
+    );
+    assert!(vt.report_timeline().1);
+    Ok(())
+}
+
 #[test]
 fn display_maintenance_never_finishes_a_guest_sequence() -> io::Result<()> {
     let mut vt = Terminal::with_cell_pixels(12, 2, Some((9, 17)))?;

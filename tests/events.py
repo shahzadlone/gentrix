@@ -242,7 +242,7 @@ if select.select([gate], [], [], 20)[0]:
         examples = sample['examples']
         self.assertTrue({'tab.inspect','pane.transfer','program.wait','program.exit','run.processes','task.resolve',
                          'storage.stage','storage.capacity','journal.status','layout.folder','gents.link',
-                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','task.references',
+                         'pane.history','pane.retention','events.subscribe','output.wait','program.reports','program.timeline','task.references',
                          'terminal.controls', 'output.bells'} <= examples.keys())
         self.assertTrue({'terminal.input','terminal.resize','tab.end','pane.close','run.open','run.stop',
                          'viewport.release'}.isdisjoint(examples))
@@ -1962,6 +1962,105 @@ raise SystemExit(13)
         final = json.loads(self.cli('reports', task, *pin))
         self.assertEqual((final['exit'], final['eof']), (13, True))
         self.assertEqual([(r['state'], r['id']) for r in final['osc7501']], [('done', 'other')])
+
+    def test_turn_timeline_is_separate_private_evidence_and_never_a_completion_receipt(self):
+        other = self.cli('open', '--', '/bin/cat')
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os, tty
+tty.setraw(0)
+def report(text):
+    os.write(1, b'\x1b]7501;' + text + b'\x07')
+report(b'state=idle:app=private-name:title=SGVsbG8=')
+report(b'state=blocked:id=private-child:kind=permission')
+report(b'state=done:id=private-child')
+os.write(1, b'prepared')
+os.read(0, 1)
+for text in (b'working:progress=1', b'working:progress=60', b'idle', b'working',
+             b'blocked:kind=auth:msg=U2VjcmV0', b'working', b'done', b'done'):
+    report(b'state=' + text)
+os.write(1, b'finished')
+os.read(0, 1)
+report(b'state=working')
+report(b'state=clear')
+report(b'state=blocked')
+os.write(1, b'\x1b]133;A\x07at-prompt')
+os.read(0, 1)
+report(b'state=working')
+os.write(1, b'exiting')
+os.read(0, 1)
+os._exit(12)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'prepared')
+        address = json.loads(self.cli('address', pane))
+        target = address['target']
+        args = ('reports', 'task:' + address['task'], '--timeline', '--target', json.dumps(target))
+        self.cli('reports', other, *args[2:], failure='Stale')
+        self.assertEqual(json.loads(self.cli('reports', other, '--timeline'))['steps'], [])
+        rpc = self.connect(['program.timeline'])
+        with self.assertRaises(EOFError):
+            self.connect(['program.reports'])(report_timeline=dict(target=target))
+        with self.assertRaises(EOFError):
+            self.connect(['program.timeline'])(reports=dict(target=target))
+        self.assertEqual(rpc(report_timeline=dict(target=dict(target, occupant='2'))), {'refused':'stale'})
+        first = rpc(report_timeline=dict(target=target))['report_timeline']
+        self.assertEqual(first['target'], target)
+        self.assertNotIn('private', json.dumps(first))
+        initial, = first['steps']
+        self.assertEqual((initial['change'], initial['turn']), ('idle', None))
+        self.assertFalse(first['evicted'])
+        cursor = self.events()['resume']
+        self.cli('send', pane, data=b'a')
+        self.cli('wait-output', pane, '3', '--screen', 'finished')
+        before = self.status(pane)
+        report = json.loads(self.cli(*args))
+        self.assertEqual((report['frame'], report['target']), (before['frame'], target))
+        steps = report['steps'][::-1]
+        self.assertEqual([s['change'] for s in steps], ['idle', 'working', 'idle', 'working', 'blocked', 'working', 'done'])
+        self.assertEqual([s['turn'] for s in steps], [None] + [steps[1]['sequence']] * 6)
+        self.assertEqual((steps[1]['progress'], steps[4]['kind']), (1, 'auth'))
+        self.assertEqual([int(s['sequence']) for s in steps], list(range(1, 8)))
+        self.assertTrue(all(a['ageMs'] >= b['ageMs'] for a, b in zip(steps, steps[1:])))
+        for step in steps:
+            self.assertEqual(set(step), {'sequence', 'turn', 'change', 'kind', 'progress', 'ageMs'})
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(self.events('--after', cursor)['events'], [])
+        self.cli('send', pane, data=b'b')
+        self.cli('wait-output', pane, '3', '--screen', 'at-prompt')
+        rows = json.loads(self.cli(*args))['steps']
+        self.assertEqual([(s['change'],s['turn']) for s in rows[:4]],
+                         [('prompt','10'),('blocked','10'),('clear','8'),('working','8')])
+        self.assertEqual(json.loads(self.cli('reports', pane))['osc7501'], [])
+        self.cli('send', pane, data=b'c')
+        self.cli('wait-output', pane, '3', '--screen', 'exiting')
+        self.cli('send', pane, data=b'd')
+        self.cli('wait', pane, '3')
+        after = json.loads(self.cli(*args))
+        self.assertEqual((after['exit'], after['eof']), (12, True))
+        self.assertEqual([(s['change'], s['turn']) for s in after['steps'][:2]], [('ended','12'), ('working','12')])
+        self.assertNotIn('private', json.dumps(after))
+        self.assertNotIn('Secret', json.dumps(after))
+
+    def test_timeline_loss_is_independent_of_report_eviction_and_survives_node_reconnect(self):
+        pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
+import os
+for i in range(80):
+    os.write(1, b'\x1b]7501;state=' + (b'idle' if i % 2 else b'working') + b'\x07')
+os.write(1, b'ready')
+os.read(0, 1)
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'ready')
+        target = self.status(pane)['target']
+        def timeline():
+            return json.loads(self.cli('reports', pane, '--timeline', '--target', json.dumps(target)))
+        self.assertFalse(json.loads(self.cli('reports', pane))['evicted'])
+        report = timeline()
+        self.assertTrue(report['evicted'])
+        self.assertEqual([int(s['sequence']) for s in report['steps']], list(range(80, 16, -1)))
+        self.assertEqual({s['turn'] for s in report['steps']}, {'1'})
+        stop(self.node)
+        self.node = self.service('gentrix-node')
+        self.assertEqual([s['sequence'] for s in timeline()['steps']], [s['sequence'] for s in report['steps']])
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '0')
 
     def test_open_block_scan_limits_reads_before_counting_coverage(self):
         group = self.cli('space-new', 'Private workspace')

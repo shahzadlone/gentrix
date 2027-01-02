@@ -927,6 +927,9 @@ pub enum Action {
     Reports {
         target: Target,
     },
+    ReportTimeline {
+        target: Target,
+    },
     BlockedReports {
         target: Target,
     },
@@ -1155,6 +1158,7 @@ pub enum Outcome {
         build: OperationId,
     },
     Reports(Box<ProgramReports>),
+    ReportTimeline(Box<ReportTimeline>),
     BlockedReports(BlockedReports),
     Viewport(Box<Viewport>),
     Snapshot {

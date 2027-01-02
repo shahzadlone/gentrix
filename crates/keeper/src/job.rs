@@ -434,6 +434,7 @@ struct Owner {
     feed: Option<Reporter>,
     pty: Pty,
     terminal: Terminal,
+    report_group: Option<i32>,
     projection: crate::viewport::Projection,
     pointer: mouse::Pointer,
     paste: crate::paste::Paste,
@@ -480,6 +481,7 @@ impl Owner {
             feed,
             pty,
             terminal,
+            report_group: None,
             projection: crate::viewport::Projection::default(),
             pointer: mouse::Pointer::default(),
             paste: crate::paste::Paste::default(),
@@ -513,13 +515,15 @@ impl Owner {
             None => (),
         }
     }
-    fn status(&self) -> Status {
+    fn status(&mut self) -> Status {
+        let foreground = self.pty.foreground().ok();
+        self.observe_report_group(foreground);
         Status {
             target: self.target,
             size: self.size,
             grants: self.control.grants(),
             pid: self.pty.pid(),
-            foreground: self.pty.foreground().ok(),
+            foreground,
             exit: self.exit,
             eof: self.eof,
             frame: self.frame,
@@ -623,6 +627,7 @@ impl Owner {
                                         | Action::Marked { .. }
                                         | Action::Link(_)
                                         | Action::Reports { .. }
+                                        | Action::ReportTimeline { .. }
                                         | Action::BlockedReports { .. }
                                 )
                         )
@@ -682,14 +687,17 @@ impl Owner {
         }
         let result = match cmd.order {
             Order::Client(action) => self.apply(action, &cmd.bytes),
-            Order::Viewport { after, pixels } => self.projection.render(
-                &self.terminal,
-                self.status(),
-                after,
-                self.mouse_route(),
-                self.pty.canonical_echo(),
-                pixels,
-            ),
+            Order::Viewport { after, pixels } => {
+                let status = self.status();
+                self.projection.render(
+                    &self.terminal,
+                    status,
+                    after,
+                    self.mouse_route(),
+                    self.pty.canonical_echo(),
+                    pixels,
+                )
+            }
             Order::CheckPark => {
                 let grants = self.control.grants();
                 if grants.writer.owner.is_some()
@@ -708,14 +716,14 @@ impl Owner {
         let _ = cmd.reply.send(result);
     }
 
-    fn stop(&self, expected: crate::end::Evidence) -> Result<Outcome, Refusal> {
-        let fd = self.pidfd.as_ref().ok_or(Refusal::Stale)?;
+    fn stop(&mut self, expected: crate::end::Evidence) -> Result<Outcome, Refusal> {
         if self.sync_until.is_some()
             || !self.replies.is_empty()
             || crate::end::Evidence::observe(self.status())? != expected
         {
             return Err(Refusal::Stale);
         }
+        let fd = self.pidfd.as_ref().ok_or(Refusal::Stale)?;
         // SAFETY: signal only our original pidfd, never a numeric PID or
         // mutable foreground group. Continue parsing and waiting on success.
         if unsafe {
@@ -746,6 +754,29 @@ impl Owner {
         }
         Ok(())
     }
+    // A positive TIOCGPGRP change is a boundary, not attribution. A
+    // missing observation cannot release a report or replace its baseline.
+    fn observe_report_group(&mut self, foreground: Option<i32>) {
+        if !self.terminal.has_transient_reports() {
+            self.report_group = None;
+        } else if let Some(group) = foreground {
+            if self.report_group.is_some_and(|last| group != last) {
+                self.terminal.release_foreground_reports();
+                self.report_group = None;
+            } else {
+                self.report_group = Some(group);
+            }
+        }
+    }
+
+    fn check_report_group(&mut self) {
+        if self.terminal.has_transient_reports() {
+            self.observe_report_group(self.pty.foreground().ok());
+        } else {
+            self.report_group = None;
+        }
+    }
+
     fn drain(&mut self, buf: &mut [u8]) -> io::Result<()> {
         for _ in 0..4 {
             match self.pty.read(buf) {
@@ -759,6 +790,11 @@ impl Owner {
                     break;
                 }
                 Ok(n) => {
+                    // Retire old claims *before* parsing any replacement. No
+                    // additional ioctl on the ordinary non-reporting path.
+                    if self.report_group.is_some() {
+                        self.check_report_group();
+                    }
                     // The parser consumed the entire fragment even when its reply
                     // outbox filled. Mark the gap; never kill or re-feed the job.
                     if let Err(e) = self.terminal.feed(&buf[..n]) {
@@ -766,6 +802,9 @@ impl Owner {
                             return Err(e);
                         }
                         self.reply_gap = true;
+                    }
+                    if self.report_group.is_none() {
+                        self.check_report_group();
                     }
                     self.sync_mouse(false);
                     self.projection.parsed.0 += n as u64;
@@ -873,7 +912,20 @@ impl Owner {
                 }
                 self.paste.acknowledge(generation)
             }
+            Action::ReportTimeline { .. } => {
+                self.check_report_group();
+                let (steps, evicted) = self.terminal.report_timeline();
+                Ok(Outcome::ReportTimeline(Box::new(ReportTimeline {
+                    target: self.target,
+                    frame: self.frame,
+                    exit: self.exit,
+                    eof: self.eof,
+                    evicted,
+                    steps,
+                })))
+            }
             Action::BlockedReports { .. } => {
+                self.check_report_group();
                 let (count, newest_age_ms, evicted) = self.terminal.blocked_reports();
                 Ok(Outcome::BlockedReports(BlockedReports {
                     target: self.target,
@@ -884,6 +936,7 @@ impl Owner {
                 }))
             }
             Action::Reports { .. } => {
+                self.check_report_group();
                 let (osc7501, evicted) = self.terminal.reports();
                 Ok(Outcome::Reports(Box::new(ProgramReports {
                     target: self.target,

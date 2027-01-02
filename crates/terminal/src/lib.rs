@@ -318,7 +318,7 @@ impl Terminal {
         let (cols, rows) = self.vt.size()?;
         let pixels = (self.cell_pixels != (0, 0)).then_some(self.cell_pixels);
         let mut fresh = Self::with_cell_pixels(cols, rows, pixels)?;
-        fresh.vt.inherit_bells(&self.vt);
+        fresh.vt.inherit_lifetime(&self.vt);
         fresh.reset_gap = true;
         *self = fresh;
         Ok(())
@@ -371,6 +371,22 @@ impl Terminal {
     /// result reports can still arrive while the PTY is draining.
     pub fn end_reports(&mut self) {
         self.vt.end_reports();
+    }
+
+    /// Whether any retained root or helper claims idle, working or blocked.
+    pub fn has_transient_reports(&self) -> bool {
+        self.vt.has_transient_reports()
+    }
+
+    /// Expire transient claims on an observed foreground process group change.
+    pub fn release_foreground_reports(&mut self) {
+        self.vt.release_foreground_reports();
+    }
+
+    /// Reported root transitions, newest first, and whether earlier steps
+    /// were lost. Turns group observations, not verified work or identity.
+    pub fn report_timeline(&self) -> (Vec<gentrix_protocol::ReportStep>, bool) {
+        self.vt.report_timeline()
     }
 
     /// Count retained blocked claims, newest age (ms) and evidence loss.

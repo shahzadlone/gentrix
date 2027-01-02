@@ -575,6 +575,9 @@ time.sleep(15)
         self.cli('wait-output', pane, '3', '--screen', 'ready')
         self.cli('open', '--', '/bin/cat')
         target = self.status(pane)['target']
+        timeline = ('reports', pane, '--timeline', '--target', json.dumps(target))
+        step, = json.loads(self.cli(*timeline))['steps']
+        self.assertEqual((step['change'], step['turn']), ('blocked', step['sequence']))
         observed = json.loads(self.cli('search-blocked', group))
         self.assertEqual((observed['scanned'], observed['unavailable']), (2, 0))
         self.assertEqual([r['target'] for r in observed['results']], [target])
@@ -583,6 +586,7 @@ time.sleep(15)
         self.kill_unit('owner', target, [owner])
         lost, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
         self.assertIn('ownerLoss', lost['activity']['program'])
+        self.cli(*timeline, failure='Offline')
         missing = json.loads(self.cli('search-blocked', group))
         self.assertEqual((missing['scanned'], missing['unavailable'], missing['results']), (1, 1, []))
         opened = json.loads(self.cli('search-blocked', '--open', '--project', 'unbound'))

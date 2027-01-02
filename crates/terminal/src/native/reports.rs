@@ -1,6 +1,8 @@
 use super::{Replies, c_void, slice};
-use gentrix_protocol::{ProgramReport, REPORT_LIMIT, ReportedNeed, ReportedState};
-use std::time::Instant;
+use gentrix_protocol::{
+    ProgramReport, REPORT_LIMIT, ReportChange, ReportStep, ReportedNeed, ReportedState, Revision,
+};
+use std::{collections::VecDeque, time::Instant};
 
 #[repr(C)]
 struct Text {
@@ -30,37 +32,189 @@ struct Record {
     message: String,
 }
 
+fn transient(state: ReportedState) -> bool {
+    !matches!(state, ReportedState::Done | ReportedState::Error)
+}
+
+struct Observation {
+    at: Instant,
+    step: ReportStep,
+}
+
+#[derive(Default)]
+struct Root {
+    // Only the last explicit name since release, never copied into a step.
+    app: String,
+    state: Option<ReportedState>,
+    turn: Option<Revision>,
+    sequence: Revision,
+    steps: VecDeque<Observation>,
+    evicted: bool,
+}
+
+impl Root {
+    fn observe(&mut self, record: &Record) {
+        if !record.app.is_empty() && self.app != record.app {
+            if !self.app.is_empty() {
+                self.state = None;
+                self.push(record.updated, ReportChange::AppChanged, None, None);
+            }
+            self.app.clone_from(&record.app);
+        }
+        // Current records still refresh on repeats, but keep the time, kind
+        // and progress at which we first observed this state.
+        if self.state.replace(record.state) == Some(record.state) {
+            return;
+        }
+        let change = match record.state {
+            ReportedState::Idle => ReportChange::Idle,
+            ReportedState::Working => ReportChange::Working,
+            ReportedState::Blocked => ReportChange::Blocked,
+            ReportedState::Done => ReportChange::Done,
+            ReportedState::Error => ReportChange::Error,
+        };
+        self.push(record.updated, change, record.kind, record.progress);
+    }
+
+    fn release(&mut self, change: ReportChange) {
+        // Helper-only traffic and repeated boundaries are not observations.
+        if self.state.take().is_some() {
+            self.app.clear();
+            self.push(Instant::now(), change, None, None);
+        }
+    }
+
+    fn push(
+        &mut self,
+        at: Instant,
+        change: ReportChange,
+        kind: Option<ReportedNeed>,
+        progress: Option<u8>,
+    ) {
+        let Ok(sequence) = self.sequence.next() else {
+            self.evicted = true;
+            return;
+        };
+        self.sequence = sequence;
+        // A turn is just the opening observation's sequence. Idle preserves
+        // it; a result or boundary carries it once and then closes it.
+        let turn = match change {
+            ReportChange::Working | ReportChange::Blocked => {
+                Some(*self.turn.get_or_insert(sequence))
+            }
+            ReportChange::Idle => self.turn,
+            _ => self.turn.take(),
+        };
+        if self.steps.len() == REPORT_LIMIT {
+            self.steps.pop_front();
+            self.evicted = true;
+        }
+        self.steps.push_back(Observation {
+            at,
+            step: ReportStep {
+                sequence,
+                turn,
+                change,
+                kind,
+                progress,
+                age_ms: 0,
+            },
+        });
+    }
+
+    fn timeline(&self) -> (Vec<ReportStep>, bool) {
+        let now = Instant::now();
+        let steps = self
+            .steps
+            .iter()
+            .rev()
+            .map(|s| ReportStep {
+                age_ms: now.duration_since(s.at).as_millis() as u64,
+                ..s.step
+            })
+            .collect();
+        (steps, self.evicted)
+    }
+}
+
 // Oldest first. The cap bounds even a complete subtree operation. No heap
 // storage or extra parsing for programs that don't send reports.
 #[derive(Default)]
 pub(super) struct Reports {
     records: Vec<Record>,
+    transients: usize,
     evicted: bool,
     ended: bool,
+    root: Root,
 }
 
 impl Reports {
+    pub(super) fn inherit_lifetime(&mut self, previous: &Self) {
+        self.ended = previous.ended;
+        self.root.sequence = previous.root.sequence;
+        self.root.evicted = self.root.sequence.0 != 0;
+    }
+
+    pub(super) fn timeline(&self) -> (Vec<ReportStep>, bool) {
+        self.root.timeline()
+    }
+
+    pub(super) fn has_transients(&self) -> bool {
+        // Helper traffic can displace the root from the current table
+        // without closing its episode in the independent timeline.
+        self.transients != 0 || self.root.state.is_some_and(transient)
+    }
+
     fn clear(&mut self, id: &str) {
         if id.is_empty() {
+            self.root.release(ReportChange::Clear);
             self.records.clear();
+            self.transients = 0;
             self.evicted = false;
         } else {
             self.records.retain(|r| {
-                !r.id
-                    .strip_prefix(id)
-                    .is_some_and(|s| s.is_empty() || s.starts_with('/'))
+                let remove =
+                    r.id.strip_prefix(id)
+                        .is_some_and(|s| s.is_empty() || s.starts_with('/'));
+                if remove && transient(r.state) {
+                    self.transients -= 1;
+                }
+                !remove
             });
         }
     }
 
-    fn prompt(&mut self) {
-        self.records
-            .retain(|r| matches!(r.state, ReportedState::Done | ReportedState::Error));
+    pub(super) fn release(&mut self, change: ReportChange) {
+        self.root.release(change);
+        if self.has_transients() {
+            self.records.retain(|r| !transient(r.state));
+            self.transients = 0;
+        }
     }
 
     pub(super) fn end(&mut self) {
-        self.prompt();
-        self.ended = true;
+        if !self.ended {
+            self.release(ReportChange::Ended);
+            self.ended = true;
+        }
+    }
+
+    fn remove(&mut self, index: usize) {
+        self.transients -= usize::from(transient(self.records.remove(index).state));
+    }
+
+    fn update(&mut self, record: Record) {
+        if record.id.is_empty() {
+            self.root.observe(&record);
+        }
+        if let Some(index) = self.records.iter().rposition(|r| r.id == record.id) {
+            self.remove(index);
+        } else if self.records.len() == REPORT_LIMIT {
+            self.evicted = true;
+            self.remove(0);
+        }
+        self.transients += usize::from(transient(record.state));
+        self.records.push(record);
     }
 
     fn app<'a>(&'a self, record: &'a Record) -> Option<&'a Record> {
@@ -146,7 +300,9 @@ fn display(text: &str) -> String {
 #[unsafe(no_mangle)]
 unsafe extern "C" fn gentrix_vt_prompt(context: *mut c_void) {
     // SAFETY: exclusive synchronous borrow, as for gentrix_vt_marker.
-    unsafe { &mut *context.cast::<Replies>() }.reports.prompt();
+    unsafe { &mut *context.cast::<Replies>() }
+        .reports
+        .release(ReportChange::Prompt);
 }
 
 #[unsafe(no_mangle)]
@@ -179,22 +335,14 @@ unsafe extern "C" fn gentrix_vt_report(
         3 => Some(ReportedNeed::Auth),
         _ => None,
     };
-    let records = &mut reports.records;
-    if let Some(index) = records.iter().rposition(|r| r.id == id) {
-        records.remove(index);
-    }
-    // The pidfd may become readable before the final PTY fragment. Keep
-    // final results but never resurrect a transient state after leader exit.
-    if reports.ended && !matches!(state, ReportedState::Done | ReportedState::Error) {
+    // Ignore late transients before replacing anything: a final result for
+    // the same ID may already have arrived while the PTY was draining.
+    if reports.ended && transient(state) {
         return;
-    }
-    if records.len() == REPORT_LIMIT {
-        reports.evicted = true;
-        records.remove(0);
     }
     // SAFETY: consume the remaining callback strings before returning.
     let (app, title, message) = unsafe { (app.read(), title.read(), message.read()) };
-    records.push(Record {
+    reports.update(Record {
         updated: Instant::now(),
         id: id.into(),
         state,

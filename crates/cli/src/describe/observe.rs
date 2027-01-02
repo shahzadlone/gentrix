@@ -334,6 +334,12 @@ const TASK: &[Route] = &[
         "May expose private, unverified program messages. No approval or acknowledgment.",
     ),
     Route(
+        "program.timeline",
+        "reports",
+        "--timeline",
+        "Private root transitions. Not verified turns, approvals or notifications.",
+    ),
+    Route(
         "pane.retention",
         "retention",
         "",

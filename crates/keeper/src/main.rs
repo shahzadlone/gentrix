@@ -636,6 +636,7 @@ impl Keeper {
             | Action::AcknowledgePaste { target, .. }
             | Action::Capture { target }
             | Action::Reports { target }
+            | Action::ReportTimeline { target }
             | Action::BlockedReports { target }
             | Action::Link(LinkCell { target, .. })
             | Action::Marked { target, .. }

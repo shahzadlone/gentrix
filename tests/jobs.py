@@ -800,17 +800,22 @@ input()
         self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
 
 
-    def test_foreground_follows_the_pipeline_not_the_retained_app_claim(self):
+    def test_foreground_pipeline_releases_the_old_claim_without_inventing_a_result(self):
         os.mkfifo(self.root / 'handoff')
         gate = open(self.root / 'handoff', 'r+b', buffering=0)
         self.addCleanup(gate.close)
         pane = self.cli('open', '--', '/bin/sh', '-i', '-c', r'''
-printf '\033]7501;state=idle:app=gents\007'
+printf '\033]7501;state=idle:app=gents\007\033]7501;state=blocked:id=helper\007waiting-for-start\n'
+read start
 /bin/cat < handoff | /bin/cat
 printf 'returned-to-leader\n'
 read answer
 ''')
+        self.cli('wait-output', pane, '3', '--screen', 'waiting-for-start')
         leader = self.status(pane)['pid']
+        claims = json.loads(self.cli('reports', pane))['osc7501']
+        self.assertEqual([(r['state'], r['app']) for r in claims], [('blocked','gents'), ('idle','gents')])
+        self.cli('send', pane, data=b'start\n')
         gate.write(b'pipeline-ready\n')
         self.cli('wait-output', pane, '3', '--screen', 'pipeline-ready')
         def focus():
@@ -828,8 +833,34 @@ read answer
         after = focus()
         self.assertEqual(after['status']['foreground'], leader)
         self.assertEqual([p['pid'] for p in after['processes']], [leader])
-        claim, = json.loads(self.cli('reports', pane))['osc7501']
-        self.assertEqual((claim['state'], claim['app']), ('idle', 'gents'))
+        self.assertEqual(json.loads(self.cli('reports', pane))['osc7501'], [])
+        steps = json.loads(self.cli('reports', pane, '--timeline'))['steps']
+        self.assertEqual([(s['change'], s['turn']) for s in steps], [('foreground', None), ('idle', None)])
+
+    def test_foreground_release_precedes_replacement_reports_even_without_new_prompt(self):
+        returned = self.fifo('back-at-shell')
+        pane = self.cli('open', '--', '/bin/sh', '-i', '-c', r'''
+printf '\033]7501;state=working:app=first\007\033]7501;state=blocked:id=helper\007waiting-shell\n'
+read start
+/bin/sh -c 'printf "\033]7501;state=working:app=other\007second-ready\n"; read again'
+printf returned > back-at-shell
+read finish
+''')
+        self.cli('wait-output', pane, '3', '--screen', 'waiting-shell')
+        before = json.loads(self.cli('reports', pane, '--timeline'))['steps']
+        self.assertEqual([s['change'] for s in before], ['working'])
+        self.cli('send', pane, data=b'next\n')
+        self.cli('wait-output', pane, '3', '--screen', 'second-ready')
+        current, = json.loads(self.cli('reports', pane))['osc7501']
+        self.assertEqual((current['app'], current['state']), ('other', 'working'))
+        steps = json.loads(self.cli('reports', pane, '--timeline'))['steps']
+        self.assertEqual([(s['change'], s['turn']) for s in steps],
+                         [('working','3'), ('foreground','1'), ('working','1')])
+        self.cli('send', pane, data=b'back\n')
+        until(returned, b'returned')
+        self.assertEqual(json.loads(self.cli('reports', pane))['osc7501'], [])
+        last = json.loads(self.cli('reports', pane, '--timeline'))['steps'][0]
+        self.assertEqual((last['change'], last['turn']), ('foreground','3'))
 
     def test_reaped_leader_is_not_proof_of_an_empty_pty(self):
         release = self.fifo('release')

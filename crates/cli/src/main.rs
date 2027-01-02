@@ -324,6 +324,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix paste-status PANE [--target JSON]\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
+  gentrix reports PANE --timeline [--target JSON]  (private root transitions, not native turn receipts)\n\
   gentrix history PANE [FRAME START COUNT] [--target JSON] [--cells]\n\
   gentrix link PANE FRAME ROW COLUMN [--target JSON]  (inspect only; row -1 is the latest history row)\n\
   gentrix terminal PANE clear|clear-above|purge|reset  (shared effect; interactive review)\n\
@@ -1630,14 +1631,35 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
                     println!("{}", serde_json::to_string(&tree)?);
                 }
                 ("reports", args) => {
-                    if !pinned(target, args)?.is_empty() {
-                        return Err(invalid());
-                    }
-                    match client.request(Action::Reports { target })? {
+                    let action = match pinned(target, args)? {
+                        [] => Action::Reports { target },
+                        [flag] if flag == "--timeline" => Action::ReportTimeline { target },
+                        _ => return Err(invalid()),
+                    };
+                    let timeline = matches!(action, Action::ReportTimeline { .. });
+                    match client.request(action)? {
                         Outcome::Reports(sample)
-                            if sample.target == target && sample.osc7501.len() <= REPORT_LIMIT =>
+                            if !timeline
+                                && sample.target == target
+                                && sample.osc7501.len() <= REPORT_LIMIT =>
                         {
-                            println!("{}", serde_json::to_string(&sample)?);
+                            print_private(&sample)?;
+                        }
+                        Outcome::ReportTimeline(sample)
+                            if timeline
+                                && sample.target == target
+                                && sample.steps.len() <= REPORT_LIMIT
+                                && sample.steps.iter().all(|step| {
+                                    step.sequence.0 != 0
+                                        && step.turn.is_none_or(|t| t.0 > 0 && t <= step.sequence)
+                                        && step.progress.is_none_or(|p| p <= 100)
+                                })
+                                && sample.steps.windows(2).all(|pair| {
+                                    pair[0].sequence > pair[1].sequence
+                                        && pair[0].age_ms <= pair[1].age_ms
+                                }) =>
+                        {
+                            print_private(&sample)?;
                         }
                         Outcome::Refused(reason) => print_outcome(Outcome::Refused(reason))?,
                         _ => return Err(invalid()),
