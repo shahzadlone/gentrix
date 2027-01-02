@@ -32,6 +32,8 @@ impl Pin {
 struct Match {
     #[serde(flatten)]
     placement: TaskPlacement,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    owner_unavailable: bool,
     pin: Pin,
     prompt_start: usize,
     prompt_end: usize,
@@ -155,6 +157,7 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
                 if let Some(hit) = hit {
                     report.results.push(Match {
                         placement,
+                        owner_unavailable: false,
                         pin: Pin::new(binding, hit.digest),
                         prompt_start: hit.start,
                         prompt_end: hit.start + units,
@@ -171,9 +174,14 @@ pub(crate) fn scan(client: &mut Client, args: &[String]) -> io::Result<()> {
         Ok(())
     })?;
     report.documents = seen.len();
-    let (after, _) = tabs::tabs(client)?;
+    let (after, _, lost) = tabs::snapshot(client)?;
     if after.instance != layout.instance || after.revision != layout.revision {
         return print_outcome(Outcome::Refused(Refusal::Stale));
+    }
+    // A terminal can disappear during the issuer read without changing the
+    // layout. Its saved prompt is still a match, not an unavailable read.
+    for hit in &mut report.results {
+        hit.owner_unavailable = lost.iter().any(|p| p.target == hit.placement.target);
     }
     print_private(&report)
 }

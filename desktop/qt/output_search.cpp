@@ -5,6 +5,7 @@
 #include "keys.h"
 #include "local_field.h"
 #include "palette.h"
+#include "recovery.h"
 #include "visible_choice.h"
 #include "visible_message.h"
 
@@ -30,7 +31,9 @@ public:
     Match(QTreeWidget *parent, const QJsonObject &record, const QJsonObject &hit, const QString &field, int start, int end)
         : QTreeWidgetItem(parent), ticket{hit["space"].toString(), hit["tab"].toString(), hit["task"].toString(),
                                          hit["target"].toObject(), hit["tabRevision"].toString()},
-          field(field), rangeStart(start), rangeEnd(end), active(hit["state"] == "open")
+          field(field), rangeStart(start), rangeEnd(end),
+          interrupted(record["ownerUnavailable"].toBool() || hit["ownerUnavailable"].toBool()),
+          active(!interrupted && hit["state"] == "open")
     {
         const auto point = [](const QJsonObject &p) { return QPoint(p["column"].toInt(), p["row"].toInt()); };
         anchor.frame = hit["frame"].toString();
@@ -42,7 +45,8 @@ public:
         }
         setText(0, record["purpose"].toString("Terminal"));
         setText(1, record["spaceName"].toString());
-        setText(2, active ? "Open" : hit["state"] == "ended" ? "Ended" : "Parked");
+        const QString state = hit["state"] == "open" ? "Open" : hit["state"] == "ended" ? "Ended" : "Parked";
+        setText(2, interrupted ? state + " · Owner unavailable" : state);
         setText(3, !pin.isEmpty() ? "Linked prompt" : !field.isEmpty() ? "Last " + field : anchor.start.y() < 0 ? QString("History %1").arg(anchor.start.y()) :
             QString(hit["alternate"].toBool() ? "Alternate %1" : "Screen %1").arg(anchor.start.y() + 1));
         setText(4, ticket.task.left(10));
@@ -67,7 +71,7 @@ public:
     QJsonObject pin;
     QString field;
     int rangeStart, rangeEnd;
-    bool active;
+    bool interrupted, active;
 };
 
 // Offsets into verified text, never screen coordinates. No fallback to a
@@ -222,6 +226,7 @@ public:
         rows->setRootIsDecorated(false);
         rows->setHeaderLabels({"Purpose", "Space", "State", "First row", "Task"});
         rows->header()->setSectionResizeMode(QHeaderView::Stretch);
+        rows->header()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
         box->addWidget(rows, 1);
         installListKeys(query, rows, keys, ListEntry::FirstIfEmpty);
         query->installEventFilter(this);
@@ -238,8 +243,9 @@ public:
         actions->addWidget(hint, 1);
         read->setObjectName("outputRead");
         go->setObjectName("outputJump");
+        recovery->setObjectName("outputRecovery");
         auto *close = new QPushButton("Back to Search");
-        for (auto *button : {read, go, close}) {
+        for (auto *button : {read, go, recovery, close}) {
             button->setAutoDefault(false);
             actions->addWidget(button);
         }
@@ -268,6 +274,7 @@ public:
             if (!m->field.isEmpty()) readPrivateMatch(this, *m, query->text(), instance);
             else showEvidence(this, m->ticket, "Output match · Frame " + m->anchor.frame + " · No job started.", m->anchor);
         });
+        choice.bind(recovery, hint, [this] { inspectOwnerLoss(this, current()->ticket); });
         choice.bind(go, hint, [this, jump = std::move(jump)] {
             const auto ticket = current()->ticket;
             if (acceptLayer(this, qobject_cast<QDialog *>(parentWidget()))) jump(ticket);
@@ -305,16 +312,22 @@ private:
     {
         activation.cancel();
         const auto *m = current();
-        if ((!m && read->hasFocus()) || ((!m || !m->active) && go->hasFocus())) query->setFocus();
+        const bool lost = m && m->interrupted;
+        if ((!m && read->hasFocus()) || ((!m || !m->active) && go->hasFocus()) || (!lost && recovery->hasFocus()))
+            query->setFocus();
         read->setEnabled(m);
         go->setEnabled(m && m->active);
+        go->setVisible(!lost);
+        recovery->setVisible(lost);
+        recovery->setEnabled(lost);
         if (!m) {
             if (prompts() && rows->topLevelItemCount()) details->setText("Press Down to choose a task. No prompt selected.");
             else details->clear();
             return;
         }
         details->setText("task:" + m->ticket.task + (prompts() ? QString(" · Linked request") : " · Frame " + m->anchor.frame) +
-            "\nPane: " + m->ticket.pane() + (!m->active ? QString(" · Read only. No recovery or restart.") : prompts() ?
+            "\nPane: " + m->ticket.pane() + (lost ? QString(" · Owner unavailable. Read only. Nothing restarted.") :
+                !m->active ? QString(" · Read only. No recovery or restart.") : prompts() ?
                 QString(" · Jump focuses the terminal, not the conversation.") : QString(" · Jump opens the current task, not the old frame.")));
     }
 
@@ -414,7 +427,9 @@ private:
                 .arg(data["scanned"].toInt()).arg(data["eligible"].toInt());
             if (data["limited"].toBool()) summary += " · Scan limit reached. Narrow the scope.";
             if (prompts()) {
-                summary += QString(" · %1 unlinked · %2 unavailable").arg(data["unlinked"].toInt()).arg(data["unavailable"].toInt());
+                summary += QString(" · %1 unlinked").arg(data["unlinked"].toInt());
+                if (const int missing = data["unavailable"].toInt())
+                    summary += QString(" · %1 %2 unavailable").arg(missing).arg(missing == 1 ? "prompt" : "prompts");
                 if (!rows->currentItem()) select();
                 const auto issues = data["issues"].toArray();
                 if (!issues.isEmpty()) summary += "\n" + gentsRepair(issues.first().toString());
@@ -447,6 +462,7 @@ private:
     QTreeWidget *rows = new QTreeWidget;
     QLabel *status = new QLabel, *details = new QLabel;
     QPushButton *scan = new QPushButton("Scan"), *read = new QPushButton("Read match…"), *go = new QPushButton("Jump");
+    QPushButton *recovery = new QPushButton("Recovery details…");
     ListActivation activation{this, rows, read};
     VisibleChoice choice{rows, activation};
     QObject *pending = nullptr;

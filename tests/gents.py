@@ -389,6 +389,55 @@ class Gents(runtime.LocalDesk):
         self.assertEqual((last['tab'], last['documents'], last['eligible'], last['limited']), (location['tab'], 1, 1, False))
         self.assertEqual(last['results'], narrowed['results'])
 
+    @unittest.skipUnless(os.environ.get('GENTRIX_TEST_SYSTEMD') == '1', 'needs a live user systemd manager')
+    def test_linked_prompt_survives_owner_loss_after_opening_search(self):
+        from managed import Managed
+        Managed.start_managed_keeper(self)
+        del self.env['DBUS_SESSION_BUS_ADDRESS']
+        self.env.update(GENTRIX_GENTS_RC8=CLI, GENTRIX_GENTS_HOME=str(self.runtime))
+        self.node = self.service('gentrix-node')
+        origin = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Other')
+        pane = Managed.launch(self, '--space', group, '--purpose', 'Twin', '--', '/bin/cat')
+        link = json.loads(self.cli('address', pane))
+        owner = json.loads(self.cli('memory', pane))['managed']['ownerPid']
+        instance = link['target']['instance']
+        guard = ['--instance', instance['boot'], instance['keeper']]
+        def submit(text):
+            self.query('utils', 'debug', 'request', 'submit', '--content', text, '--no-wait', '--session-id', 'lost')
+        submit('saved privatephrase')
+        session, = json.loads(self.cli('gents', 'list'))['sessions']
+        entry, = json.loads(self.cli('gents', 'updates', json.dumps(session['scope'])))['requests']
+        key = dict(scope=session['scope'], requestId=entry['requestId'], createdAt=entry['createdAt'],
+                   documentId=entry['update']['documentId'])
+        self.link_task(link, key, guard)
+        submit('never use this newer prompt')
+        before = json.loads(self.cli('tabs'))['layout']
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([self.bin / 'gentrix-qt-test', '--linked-owner', origin, link['task'], entry['requestId']],
+                      cwd=self.root, env=env, stdout=sp.PIPE)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'linked-reviewed')
+        cursor = json.loads(self.cli('events'))['resume']
+        Managed.kill_unit(self, 'owner', link['target'], [owner])
+        event, = json.loads(self.cli('events', '--after', cursor, '--wait', '3000'))['events']
+        self.assertIn('ownerLoss', event['activity']['program'])
+        report = json.loads(self.cli('gents', 'search-linked', '--tab', link['tab'], '--layout', before['revision'],
+                                     *guard, data=b'privatephrase'))
+        self.assertEqual((report['scanned'], report['unavailable']), (1, 0))
+        hit, = report['results']
+        self.assertEqual(hit['target'], link['target'])
+        self.assertTrue(hit['ownerUnavailable'])
+        (self.root / 'loss-observed').touch()
+        output = ui.communicate(timeout=25)[0]
+        self.assertEqual(ui.returncode, 0, output.decode())
+        self.assertEqual(self.cli('capture', origin), 'draft-intact')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        self.assertEqual(self.query('sessions', 'show', 'lost')['request_count'], 2)
+        self.assertFalse((self.root / 'state/gentrix-desktop/request-reads').exists())
+
     def test_linked_prompt_search_is_scoped_private_deduplicated_and_never_follows_latest(self):
         self.configure(CLI)
         origin = self.cli('open', '--', '/bin/cat')

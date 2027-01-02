@@ -128,6 +128,10 @@ def leaf(pid):
 class Managed(LocalDesk):
     def setUp(self):
         super().setUp()
+        self.start_managed_keeper()
+        self.node = self.service('gentrix-node')
+
+    def start_managed_keeper(self):
         manager = self.root / 'systemd'
         manager.mkdir(mode=0o700)
         (manager / 'private').symlink_to(Path(os.environ['XDG_RUNTIME_DIR']) / 'systemd/private')
@@ -135,7 +139,6 @@ class Managed(LocalDesk):
         stop(self.node)
         stop(self.keeper)
         self.keeper = self.service('gentrix-keeper')
-        self.node = self.service('gentrix-node')
 
     def launch(self, *args):
         return self.cli('managed', '64', '96', '0', *args)

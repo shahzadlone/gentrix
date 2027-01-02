@@ -28195,6 +28195,89 @@ private slots:
         desk->resize(1000, 640);
     }
 
+    void linkedOwner()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        auto desk = makeDesk({}, false);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto modal = [] { return QApplication::activeModalWidget(); };
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "draft");
+        QTRY_VERIFY(origin->toPlainText().contains("draft"));
+        desk->findChild<QPushButton *>("searchTasks")->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "taskSearch");
+        auto *search = modal();
+        auto *output = search->findChild<QPushButton *>("searchOutput");
+        QTRY_VERIFY(output->isEnabled());
+        output->click();
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "outputSearch");
+        dialog->findChild<QComboBox *>("outputSource")->setCurrentText("Linked Gents prompts");
+        auto *query = dialog->findChild<QLineEdit *>("outputQuery");
+        query->setText("privatephrase");
+        puts("linked-reviewed");
+        fflush(stdout);
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("loss-observed"), 12000);
+        QTest::keyClick(query, Qt::Key_Return);
+        auto *rows = dialog->findChild<QTreeWidget *>("outputMatches");
+        QTRY_VERIFY_WITH_TIMEOUT(rows->currentItem(), 9000);
+        auto *match = rows->currentItem();
+        QCOMPARE(match->text(2), "Open · Owner unavailable");
+        const auto spoken = match->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(spoken.contains(panes[2]) && spoken.contains("Owner unavailable") && !spoken.contains(panes[3]));
+        auto *review = dialog->findChild<QPushButton *>("outputRecovery");
+        QVERIFY(review->isVisible() && review->isEnabled() && !dialog->findChild<QPushButton *>("outputJump")->isEnabled());
+        if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".linked-owner.png", "PNG"));
+        QTest::keyClick(query, Qt::Key_Down);
+        QTest::keyClick(rows, Qt::Key_Return);
+        QTRY_VERIFY(modal() && modal()->objectName() == "promptMatch");
+        auto *text = modal()->findChild<QPlainTextEdit *>("promptText");
+        QTRY_COMPARE_WITH_TIMEOUT(text->toPlainText(), "saved privatephrase", 9000);
+        QVERIFY(text->isReadOnly());
+        modal()->close();
+        QTRY_COMPARE(modal(), dialog);
+        coverConfirmation(dialog, review);
+        QCOMPARE(modal(), dialog);
+        QTest::keyClick(review, Qt::Key_Space);
+        QTRY_VERIFY(modal() && modal()->objectName() == "ownerRecovery");
+        auto *card = modal();
+        auto *history = card->findChild<QPushButton *>("linkedHistory");
+        QTRY_VERIFY(history->isEnabled());
+        QVERIFY(card->findChild<QPlainTextEdit *>("ownerEvidence")->toPlainText().contains(panes[2]));
+        history->click();
+        QTRY_VERIFY(modal() && modal()->objectName() == "gentsLinked");
+        auto *check = modal()->findChild<QPushButton *>("gentsCheckRequest");
+        auto *show = modal()->findChild<QPushButton *>("showRequestEvidence");
+        QTRY_VERIFY(check->isEnabled());
+        check->click();
+        QTRY_VERIFY_WITH_TIMEOUT(show->isEnabled(), 9000);
+        show->click();
+        QTRY_COMPARE(modal(), card);
+        const auto saved = card->findChild<QPlainTextEdit *>("recoveryRequestObservation")->toPlainText();
+        QVERIFY(saved.contains(panes[3]) && saved.contains("Request: pending") && !saved.contains("privatephrase"));
+        if (!capture.isEmpty()) QVERIFY(card->grab().save(capture + ".linked-owner-check.png", "PNG"));
+        card->close();
+        QTRY_COMPARE(modal(), dialog);
+        QCOMPARE(rows->currentItem(), match);
+        QCOMPARE(query->text(), "privatephrase");
+        QTest::mousePress(review, Qt::LeftButton);
+        query->clear();
+        QTest::mouseRelease(review, Qt::LeftButton);
+        QVERIFY(modal() == dialog && !review->isVisible() && !rows->currentItem());
+        dialog->close();
+        QTRY_COMPARE(modal(), search);
+        search->close();
+        QTRY_VERIFY(!modal());
+        desk->activateWindow();
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-intact");
+        QTRY_VERIFY(origin->toPlainText().contains("draft-intact"));
+    }
+
     void linkedSearch()
     {
         auto desk = makeDesk({}, false);
@@ -39572,6 +39655,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "buildResources"});
     if (test.panes.size() == 6 && test.panes.first() == "--resource-overview")
         return QTest::qExec(&test, QStringList{app.applicationName(), "memoryEvidence", "pressureEpisodes", "resourceComparison"});
+    if (test.panes.size() == 4 && test.panes.first() == "--linked-owner")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "linkedOwner"});
     if (test.panes.size() == 5 && test.panes.first() == "--linked-search")
         return QTest::qExec(&test, QStringList{app.applicationName(), "linkedSearch"});
     if (test.panes.size() == 4 && test.panes.first() == "--marked-search")
