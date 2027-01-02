@@ -46,6 +46,12 @@ pub(super) const ALL: &[Effect] = &[
         detail: "Terminal cells can resize. Check the local face and size in This window.",
     },
     Effect {
+        paths: &["appearance.ligatures"],
+        owner: "Desktop",
+        when: "On reload",
+        detail: "Optional operator shapes depend on the terminal font and Qt version. Text and PTY cells do not change.",
+    },
+    Effect {
         paths: &["appearance.padding"],
         owner: "Desktop",
         when: "On reload",

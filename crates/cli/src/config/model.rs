@@ -145,6 +145,7 @@ const APPEARANCE: Fields = &[
             max: 32,
         },
     ),
+    ("ligatures", OptionalChoice(&["font", "on", "off"])),
     ("density", Choice(&["Roomy", "Compact"])),
     ("motion", Choice(&["Expressive", "Subtle", "Still"])),
     ("pointer_shadow", Flag(true)),

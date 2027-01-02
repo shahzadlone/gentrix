@@ -1461,7 +1461,7 @@ assert os.read(0, 64) == b'fresh'
 import os, signal, tty
 tty.setraw(0)
 signal.signal(signal.SIGWINCH, lambda *_: os._exit(33))
-os.write(1, b'x' * 236 + b'tail')
+os.write(1, b'!= ->' + b'x' * 231 + b'tail')
 assert os.read(0, 64) == b'!'
 assert os.get_terminal_size(0) == (240, 32)
 os.write(1, b'\r\nconfirmed')
@@ -1477,7 +1477,7 @@ os.write(1, b'\r\nconfirmed')
         self.assertEqual(final['grants']['size'], initial['grants']['size'])
         self.assertEqual(final['grants']['writer']['generation'], '1')
         self.assertEqual((config / 'gentrix/gentrix.toml').read_text(),
-                         "schema=1\n[appearance]\nsize=18\npadding=32\n[navigation]\ntabs='detailed_maps'\n")
+                         "schema=1\n[appearance]\nsize=18\npadding=32\nligatures='on'\n[navigation]\ntabs='detailed_maps'\n")
 
     def test_smallest_viewer_fit_is_a_single_controller_resize_with_explicit_live_participants(self):
         pane = self.cli('open', '--', '/usr/bin/python3', '-c', r'''
@@ -2940,7 +2940,7 @@ search_next = "ctrl+j"
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('config', 'desktop'))['appearance'],
                          dict(theme='Custom', background='Contours', motion='Still', intensity=154, speed=72,
-                              pointer_shadow=False, caret_echo=True, density='Compact', finish='Glass', padding=18,
+                              pointer_shadow=False, caret_echo=True, density='Compact', finish='Glass', padding=18, ligatures='off',
                               custom=dict(base='#e8edf5', panel='#fafbff', accent='#344aae', secondary='#fafbff')))
         raw = profile.read_bytes()
         self.assertIn(b'font = "My Mono" # unchanged', raw)
@@ -2957,7 +2957,7 @@ search_next = "ctrl+j"
         profile.parent.mkdir(parents=True)
         profile.write_text('schema=1\n[appearance]\ntheme="Iris"\nmotion="Still"\nfont="Private"\n')
         pane = self.cli('open', '--', '/bin/sh', '-c',
-                        r"printf '\033[38;2;12;12;22mRGB\033[0m \033[7mREVERSE\033[0m '; exec /bin/cat")
+                        r"printf '\033[38;2;12;12;22mRGB\033[0m \033[7mREVERSE\033[0m != -> '; exec /bin/cat")
         initial = json.loads(self.cli('tabs'))
         self.assertNotIn('Private', str(initial))
         self.assertEqual(initial['appearance']['theme'], 'Iris')
@@ -2966,7 +2966,7 @@ search_next = "ctrl+j"
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--appearance', pane], env=env, cwd=self.root, timeout=40, check=True)
-        self.assertEqual(self.cli('capture', pane), 'RGB REVERSE beforeafter')
+        self.assertEqual(self.cli('capture', pane), 'RGB REVERSE != -> beforeafter')
         self.assertEqual(self.status(pane)['grants']['size']['generation'], '0')
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
         self.assertEqual(json.loads(self.cli('tabs'))['appearance']['theme'], 'Source')

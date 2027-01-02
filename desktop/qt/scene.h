@@ -55,7 +55,7 @@ private:
     void renderFrame();
 
     TerminalType resolved;
-    QString requestedFamily;
+    QString requestedFamily, requestedLigatures;
     int requestedSize = 0;
     QString background = QStringLiteral("Matrix");
     QString finish = QStringLiteral("Outline");

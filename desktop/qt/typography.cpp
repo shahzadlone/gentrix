@@ -167,11 +167,30 @@ TerminalType terminalType(const QJsonObject &appearance)
         warnings << "System fixed font has unequal advances. Check alignment.";
     if (size != pixels)
         warnings << QString("Requested %1 px; displaying %2 px.").arg(size).arg(pixels);
-    return {font, warnings.join(' '), appearance["padding"].toInt(TerminalType::DefaultPadding)};
+    auto ligatures = appearance["ligatures"].toString(QStringLiteral("font"));
+    if (ligatures != "font") {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        const bool on = ligatures == "on";
+        // Leave required shaping (including rlig and ccmp) alone. Commit
+        // Mono draws comparisons and arrows with two face-specific sets.
+        font.setFeature(QFont::Tag("liga"), on);
+        font.setFeature(QFont::Tag("clig"), on);
+        font.setFeature(QFont::Tag("calt"), on);
+        if (!on) font.setFeature(QFont::Tag("dlig"), 0);
+        if (requested == bundled && !name.isEmpty() && QFontInfo(font).family() == name) {
+            font.setFeature(QFont::Tag("ss01"), on);
+            font.setFeature(QFont::Tag("ss02"), on);
+        }
+#else
+        warnings << "Ligature controls require Qt 6.7 or newer. Using the font default.";
+        ligatures = QStringLiteral("font");
+#endif
+    }
+    return {font, warnings.join(' '), appearance["padding"].toInt(TerminalType::DefaultPadding), ligatures};
 }
 
 void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette &palette,
-                 std::function<void(const QString &, int, int)> choose)
+                 std::function<void(const QString &, int, int, const QString &)> choose)
 {
     auto *dialog = new QDialog(parent);
     dialog->setAttribute(Qt::WA_DeleteOnClose);
@@ -221,6 +240,22 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     reset->setObjectName("typeReset");
     bar->addWidget(reset);
     box->addLayout(bar);
+    auto *operators = new QHBoxLayout;
+    auto *ligatures = new QComboBox;
+    ligatures->setObjectName("typeLigatures");
+    ligatures->setAccessibleName("Terminal ligatures");
+    ligatures->addItem("Font default", "font");
+    ligatures->addItem("On", "on");
+    ligatures->addItem("Off", "off");
+    ligatures->setCurrentIndex(ligatures->findData(appearance["ligatures"].toString("font")));
+    auto *shaping = note("Ligatures");
+    shaping->setBuddy(ligatures);
+    operators->addWidget(shaping);
+    operators->addWidget(ligatures);
+    auto *explain = note("Compare != and -> below. The font decides which shapes are available.");
+    ligatures->setAccessibleDescription(explain->text());
+    operators->addWidget(explain, 1);
+    box->addLayout(operators);
     auto *metrics = note(), *warning = note();
     metrics->setObjectName("typeMetrics");
     warning->setObjectName("typeWarning");
@@ -236,7 +271,7 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     sample->setAccessibleName("Isolated input method and glyph sample");
     sample->setLineWrapMode(QPlainTextEdit::NoWrap);
     sample->setTabChangesFocus(true);
-    sample->setPlainText("Local   0123456789  |  il1 O0 Wm  |  != ->\nCafé · Cafe\u0301 · 山道 · انتظار\nWaiting for review\n");
+    sample->setPlainText("!= -> == =>  |  il1 O0 Wm  |  0123456789\nCafé · Cafe\u0301 · 山道 · انتظار\nWaiting for review\n");
     sample->moveCursor(QTextCursor::End);
     box->addWidget(sample, 1);
     box->addWidget(rendered);
@@ -255,7 +290,8 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
     buttons->addWidget(use);
     box->addLayout(buttons);
     const auto update = [=] {
-        const auto type = terminalType({{"font", family->currentText()}, {"size", size->value()}});
+        const auto type = terminalType({{"font", family->currentText()}, {"size", size->value()},
+                                        {"ligatures", ligatures->currentData().toString()}});
         sample->setFont(type.font);
         sample->measure();
         const QFontMetricsF fm(type.font, sample->viewport());
@@ -267,6 +303,7 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
         warning->setVisible(!type.warning.isEmpty());
     };
     QObject::connect(family, &QComboBox::currentIndexChanged, dialog, update);
+    QObject::connect(ligatures, &QComboBox::currentIndexChanged, dialog, update);
     QObject::connect(size, &QSpinBox::valueChanged, dialog, update);
     sample->document()->setDocumentMargin(padding->value());
     QObject::connect(padding, &QSpinBox::valueChanged, dialog, [sample](int pixels) {
@@ -277,10 +314,11 @@ void previewType(QWidget *parent, const QJsonObject &appearance, const QPalette 
         family->setCurrentIndex(0);
         size->setValue(14);
         padding->setValue(TerminalType::DefaultPadding);
+        ligatures->setCurrentIndex(0);
     });
     QObject::connect(cancel, &QPushButton::clicked, dialog, &QDialog::reject);
     QObject::connect(use, &QPushButton::clicked, dialog, [=] {
-        choose(family->currentText(), size->value(), padding->value());
+        choose(family->currentText(), size->value(), padding->value(), ligatures->currentData().toString());
         dialog->accept();
     });
     QObject::connect(license, &QPushButton::clicked, dialog, [dialog] {

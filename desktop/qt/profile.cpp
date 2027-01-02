@@ -193,8 +193,9 @@ QString localReadiness(const QJsonObject &appearance, const QJsonArray &notes)
     if (!type.warning.isEmpty()) lines << type.warning;
     if (appearance["theme"] == "Custom" && deskContrastAdjusted(appearance))
         lines << "Custom colors adjusted for contrast.";
-    lines << QString("Local terminal face: %1 at %2 px. Inner padding: %3 px.")
-                 .arg(QFontInfo(type.font).family()).arg(type.font.pixelSize()).arg(type.padding);
+    lines << QString("Local terminal face: %1 at %2 px. Inner padding: %3 px. Ligatures: %4.")
+                 .arg(QFontInfo(type.font).family()).arg(type.font.pixelSize()).arg(type.padding)
+                 .arg(type.ligatures == "font" ? QStringLiteral("font default") : type.ligatures);
     for (const auto &item : notes) lines << item.toString();
     return lines.join('\n');
 }

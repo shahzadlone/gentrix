@@ -91,9 +91,10 @@ fn assignment(editor: Editor, key: &str, raw: &str, index: usize) -> io::Result<
             }
             Ok(raw.to_ascii_lowercase().into())
         }
-        (Editor::Appearance, "theme" | "background" | "motion" | "density" | "finish") => {
-            choice(raw)
-        }
+        (
+            Editor::Appearance,
+            "theme" | "background" | "motion" | "density" | "finish" | "ligatures",
+        ) => choice(raw),
         (Editor::Appearance, "font") if super::model::font_name(raw) => Ok(raw.into()),
         (Editor::Appearance, "font") => Err(invalid("a font family, not a path")),
         (Editor::Appearance, "pointer_shadow" | "caret_echo") => raw

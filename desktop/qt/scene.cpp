@@ -231,8 +231,10 @@ void DeskScene::configure(const QJsonObject &appearance)
     const auto family = appearance["font"].toString("bundled-mono-1");
     const int pixels = appearance["size"].toInt(14);
     const int padding = appearance["padding"].toInt(TerminalType::DefaultPadding);
-    if (family != requestedFamily || pixels != requestedSize) {
+    const auto ligatures = appearance["ligatures"].toString(QStringLiteral("font"));
+    if (family != requestedFamily || pixels != requestedSize || ligatures != requestedLigatures) {
         requestedFamily = family;
+        requestedLigatures = ligatures;
         requestedSize = pixels;
         resolved = terminalType(appearance);
         emit typeChanged();

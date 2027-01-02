@@ -36,6 +36,7 @@
 #include <QFile>
 #include <QFileDialog>
 #include <QFontInfo>
+#include <QGlyphRun>
 #include <QDir>
 #include <QSaveFile>
 #include <QJsonArray>
@@ -63,6 +64,7 @@
 #include <QSplitter>
 #include <QTabWidget>
 #include <QTextBlock>
+#include <QTextLayout>
 #include <QTextEdit>
 #include <fcntl.h>
 #include <poll.h>
@@ -5864,6 +5866,17 @@ private slots:
         QVERIFY(!apply->isVisible());
     }
 
+    static QList<quint32> operatorGlyphs(QPlainTextEdit *view)
+    {
+        const auto block = view->document()->firstBlock();
+        const int at = block.text().indexOf("!= ->");
+        if (at < 0) return {};
+        view->cursorRect(QTextCursor(block)); // Lay out this block even in a panned or held view.
+        QList<quint32> glyphs;
+        for (const auto &run : block.layout()->glyphRuns(at, 5)) glyphs.append(run.glyphIndexes());
+        return glyphs;
+    }
+
     void viewTextSize()
     {
         auto desk = makeDesk({}, false);
@@ -5996,7 +6009,9 @@ private slots:
         QVERIFY(QDir().mkpath(dir));
         QSaveFile profile(dir + "/gentrix.toml");
         QVERIFY(profile.open(QIODevice::WriteOnly));
-        const QByteArray changed = "schema=1\n[appearance]\nsize=18\npadding=32\n[navigation]\ntabs='detailed_maps'\n";
+        const auto beforeGlyphs = operatorGlyphs(term);
+        QCOMPARE(beforeGlyphs.size(), 5);
+        const QByteArray changed = "schema=1\n[appearance]\nsize=18\npadding=32\nligatures='on'\n[navigation]\ntabs='detailed_maps'\n";
         QCOMPARE(profile.write(changed), changed.size());
         QVERIFY(profile.commit());
         auto *tab = desk->findChild<QWidget *>("tabs")->findChild<QPushButton *>();
@@ -6005,6 +6020,12 @@ private slots:
         QTRY_COMPARE(term->document()->documentMargin(), 32.);
         QTRY_COMPARE(other->document()->documentMargin(), 32.);
         QCOMPARE(other->font().pixelSize(), 15);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        const auto joined = operatorGlyphs(term);
+        QCOMPARE(joined.size(), 5);
+        QVERIFY(joined.first() != beforeGlyphs.first() && joined.last() != beforeGlyphs.last());
+        QCOMPARE(operatorGlyphs(other), joined);
+#endif
         QTRY_VERIFY2(qAbs(leftColumn() - original) <= 1,
                      qPrintable(QString("Column %1 became %2 at scroll %3 of %4")
                                     .arg(original).arg(leftColumn()).arg(pan->value()).arg(pan->maximum())));
@@ -16476,6 +16497,20 @@ private slots:
         QCOMPARE(row("density")->text(1), "Roomy");
         QCOMPARE(row("density")->text(2), "Compact");
         close();
+        auto operators = adapted;
+        operators.replace("speed=128", "speed=128\nligatures='off'");
+        plan(operators);
+        inspect();
+        QCOMPARE(hashes[0], hashes[2]);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        QVERIFY(hashes[1] != hashes[3]);
+        QCOMPARE(row("ligatures")->text(1), "font");
+        QCOMPARE(row("ligatures")->text(2), "off");
+#else
+        QCOMPARE(hashes[1], hashes[3]);
+        QVERIFY(view->findChild<QLabel *>("projectionNotes")->text().contains("Qt 6.7"));
+#endif
+        close();
         auto inset = adapted;
         inset.replace("speed=128", "speed=128\npadding=0");
         plan(inset);
@@ -17264,6 +17299,8 @@ private slots:
             auto *font = type->findChild<QComboBox *>("typeFamily");
             auto *pixels = type->findChild<QSpinBox *>("typeSize");
             auto *padding = type->findChild<QSpinBox *>("typePadding");
+            auto *ligatures = type->findChild<QComboBox *>("typeLigatures");
+            QVERIFY(ligatures && ligatures->isVisible() && ligatures->currentData() == "font");
             QVERIFY(padding && padding->isVisible() && padding->accessibleName().contains("padding"));
             QCOMPARE(padding->value(), 4);
             auto *warning = type->findChild<QLabel *>("typeWarning");
@@ -17291,13 +17328,36 @@ private slots:
                 type->resize(initialSize + QSize(300, 80));
                 QTRY_VERIFY(columns() > large);
                 type->resize(initialSize);
+                ligatures->setCurrentIndex(ligatures->findData("off"));
                 type->findChild<QPushButton *>("typeReset")->click();
+                QCOMPARE(ligatures->currentData().toString(), "font");
                 QCOMPARE(font->currentText(), QString("bundled-mono-1"));
                 QCOMPARE(padding->value(), 4);
                 padding->setValue(12);
                 pixels->setValue(28);
                 QVERIFY2(metrics->text().contains("Commit"), qPrintable(metrics->text() + warning->text()));
                 QVERIFY(warning->isHidden());
+                const auto plain = operatorGlyphs(sampleText);
+                QCOMPARE(plain.size(), 5);
+                const auto line = sampleText->document()->firstBlock();
+                QTextCursor endOfLine(line);
+                endOfLine.movePosition(QTextCursor::EndOfBlock);
+                const auto edge = sampleText->cursorRect(endOfLine);
+                ligatures->setFocus();
+                QTest::keyClick(ligatures, Qt::Key_Down);
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+                const auto joined = operatorGlyphs(sampleText);
+                QCOMPARE(joined.size(), 5);
+                QVERIFY(joined.mid(0, 2) != plain.mid(0, 2) && joined.mid(3) != plain.mid(3));
+                QCOMPARE(sampleText->cursorRect(endOfLine), edge);
+                QVERIFY(sampleText->toPlainText().contains("!= ->"));
+                if (!capture.isEmpty()) QVERIFY(type->grab().save(capture + ".ligatures.png", "PNG"));
+#else
+                QVERIFY(warning->isVisible() && warning->text().contains("Qt 6.7"));
+                QCOMPARE(sampleText->cursorRect(endOfLine), edge);
+#endif
+                QTest::keyClick(ligatures, Qt::Key_Down);
+                QCOMPARE(operatorGlyphs(sampleText), plain);
                 auto *rendered = type->findChild<QLabel *>("typeRendered");
                 QVERIFY(rendered);
                 sampleText->setFocus();
@@ -17340,6 +17400,7 @@ private slots:
                 QTest::keyClick(type, Qt::Key_Escape);
             } else {
                 pixels->setValue(22);
+                ligatures->setCurrentIndex(ligatures->findData("off"));
                 padding->setFocus();
                 QTest::keyClick(padding, Qt::Key_A, Qt::ControlModifier);
                 QTest::keyClicks(padding, "18");
@@ -17360,6 +17421,7 @@ private slots:
         QVERIFY(draft->toPlainText().contains("# newer edit"));
         QCOMPARE(terminal->palette().base().color(), QColor("#0b0b0b"));
         QVERIFY(draft->toPlainText().contains("padding = 18"));
+        QVERIFY(draft->toPlainText().contains("ligatures = \"off\""));
         QCOMPARE(terminal->document()->documentMargin(), 4.);
         apply->click();
         QTRY_COMPARE(terminal->palette().base().color(), QColor("#e8edf5"));
@@ -17471,6 +17533,23 @@ private slots:
         QCOMPARE(terminal->font().pixelSize(), 28);
         QCOMPARE(terminal->document()->defaultFont().pixelSize(), 28);
         QVERIFY(!desk->findChild<QLabel *>("typeFallback")->isVisible());
+#if QT_VERSION >= QT_VERSION_CHECK(6, 7, 0)
+        const auto plain = operatorGlyphs(terminal);
+        QCOMPARE(plain.size(), 5);
+        save(light + "ligatures='on'\n");
+        QTRY_VERIFY(operatorGlyphs(terminal) != plain);
+        const auto joined = operatorGlyphs(terminal);
+        QCOMPARE(joined.size(), 5);
+        QCOMPARE(terminal->textCursor().selectedText(), "RGB");
+        QCOMPARE(terminal->toPlainText(), cut);
+        save(light + "ligatures='invalid'\n");
+        QTRY_VERIFY(warning->isVisible());
+        QCOMPARE(operatorGlyphs(terminal), joined);
+        save(light + "ligatures='off'\n");
+        QTRY_COMPARE(operatorGlyphs(terminal), plain);
+        QTRY_VERIFY(!warning->isVisible());
+        QCOMPARE(terminal->textCursor().selectedText(), "RGB");
+#endif
         if (!capture.isEmpty())
             QVERIFY(desk->grab().save(capture + ".light.png", "PNG"));
         save(light + "speed=201\n");

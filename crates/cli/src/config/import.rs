@@ -107,19 +107,29 @@ impl Incoming {
                     });
                 }
             }
-            // A whole look resets an existing inset even when the donor
-            // predates padding. Never materialize it in two implicit profiles.
-            if id == "appearance"
-                && available
-                && !self.profile.origins.contains_key("appearance.padding")
-                && let Some(before) = current.intent["appearance"].get("padding")
-                && before != 4
-            {
-                changes.push(Setting {
-                    key: "appearance.padding",
-                    before: Some(before.clone()),
-                    after: Cow::Owned(4.into()),
-                });
+            // A whole look resets optional choices missing from an older
+            // donor. Do not add new intent when both profiles omit them.
+            if id == "appearance" && available {
+                for key in ["appearance.padding", "appearance.ligatures"] {
+                    if self.profile.origins.contains_key(key) {
+                        continue;
+                    }
+                    let Some(before) = get(&current.intent, key) else {
+                        continue;
+                    };
+                    let default: Value = if key == "appearance.padding" {
+                        4.into()
+                    } else {
+                        "font".into()
+                    };
+                    if before != &default {
+                        changes.push(Setting {
+                            key,
+                            before: Some(before.clone()),
+                            after: Cow::Owned(default),
+                        });
+                    }
+                }
             }
             let selected = chosen.contains(id);
             if available {

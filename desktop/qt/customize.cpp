@@ -510,14 +510,18 @@ public:
         action("sampleLeft", "←", "Move left or show before", [this] { sample->advance(-1); });
         action("sampleRight", "→", "Move right or show after", [this] { sample->advance(1); });
         actions->addStretch();
-        action("previewType", "Type…", "Preview terminal font, padding, cell metrics and input methods", [this] {
-            previewType(this, look, palette, [this](const QString &family, int size, int padding) {
+        action("previewType", "Type…", "Preview terminal font, ligatures, padding, cell metrics and input methods", [this] {
+            previewType(this, look, palette, [this](const QString &family, int size, int padding, const QString &ligatures) {
                 look["font"] = family;
                 look["size"] = size;
                 if (padding == TerminalType::DefaultPadding && !original.contains("padding"))
                     look.remove("padding");
                 else
                     look["padding"] = padding;
+                if (ligatures == "font" && !original.contains("ligatures"))
+                    look.remove("ligatures");
+                else
+                    look["ligatures"] = ligatures;
                 display();
             });
         });
@@ -761,7 +765,7 @@ private:
     {
         QStringList changes;
         for (auto key : {"theme", "background", "speed", "intensity", "motion", "density", "finish",
-                         "pointer_shadow", "caret_echo", "font", "size", "padding"})
+                         "pointer_shadow", "caret_echo", "font", "size", "padding", "ligatures"})
             if (look[key] != original[key])
                 changes << QString(key) + '=' + look[key].toVariant().toString();
         const auto custom = look["custom"].toObject();

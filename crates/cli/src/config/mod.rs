@@ -127,8 +127,10 @@ fn desktop(resolved: &Resolved, local_font: bool) -> Value {
         appearance["font"] = look["font"].clone();
         appearance["size"] = look["size"].clone();
     }
-    if let Some(padding) = look.get("padding") {
-        appearance["padding"] = padding.clone();
+    for key in ["padding", "ligatures"] {
+        if let Some(value) = look.get(key) {
+            appearance[key] = value.clone();
+        }
     }
     if look["theme"] == "Custom" {
         appearance["custom"] = look["custom"].clone();

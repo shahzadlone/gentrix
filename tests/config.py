@@ -1999,6 +1999,36 @@ layout="PrivateLayout"
         self.assertEqual(self.stage_import(source.decode(), edited.decode(), 'appearance')['appearance']['padding'], 32)
         self.assertEqual(self.path.read_bytes(), edited)
 
+    def test_operator_ligatures_are_optional_and_import_without_disclosing_the_font(self):
+        source = b"schema=1\r\n[appearance]\r\nfont='Private Mono' # keep\r\n"
+        old = self.config('check', '--strict', '-', data=source)
+        self.assertNotIn('ligatures', old['intent']['appearance'])
+        for mode in ('font', 'off', 'on'):
+            edited = self.config('appearance', 'ligatures=' + mode, data=source)['source'].encode()
+            self.assertEqual(edited, source.replace(b'font=', f'ligatures = "{mode}"\r\nfont='.encode()))
+            report = self.apply(edited)
+            self.assertNotEqual(report['fingerprint'], old['fingerprint'])
+            self.assertEqual(report['origins']['appearance.ligatures'], 'profile')
+            self.assertEqual(self.config('desktop')['appearance']['ligatures'], mode)
+            self.assertNotIn('Private Mono', str(self.config('desktop')))
+            self.assertEqual(self.config('desktop', '--local-font')['appearance']['ligatures'], mode)
+            exported = self.invoke('export', '--exact')
+            self.assertEqual(self.config('check', '--strict', '-', data=exported.stdout)['intent'], report['intent'])
+        effect, = self.config('explain', 'appearance.ligatures')['effects']
+        self.assertEqual((effect['owner'], effect['when']), ('Desktop', 'On reload'))
+        for bad in ('true', '1', 'unknown', 'on\nmotion=Still', ''):
+            self.assertNotEqual(self.invoke('appearance', 'ligatures=' + bad, data=source).returncode, 0)
+        for bad in ('true', '1', '"unknown"'):
+            self.config('check', '-', data=source + ('ligatures=' + bad).encode(), failure='gentrix:')
+        donor = 'schema=1\nappearance.theme="Tide"\nnavigation.park_seconds=40'
+        self.assertEqual(self.stage_import(edited.decode(), donor, 'navigation')['appearance']['ligatures'], 'on')
+        reset = self.stage_import(edited.decode(), donor, 'appearance')
+        self.assertEqual(reset['appearance']['ligatures'], 'font')
+        self.assertIn(dict(key='appearance.ligatures', before='on', after='font'), reset['groups'][0]['changes'])
+        self.assertNotIn('ligatures', self.stage_import(source.decode(), donor, 'appearance')['appearance'])
+        self.assertEqual(self.stage_import(source.decode(), edited.decode(), 'appearance')['appearance']['ligatures'], 'on')
+        self.assertEqual(self.path.read_bytes(), edited)
+
     def test_cursor_choices_survive_palette_changes_and_still_motion(self):
         raw = b'schema=1\r\n[appearance]\r\npointer_shadow=true # pointer\r\nmotion="Still"'
         draft = self.config('appearance', 'pointer_shadow=false', data=raw)
