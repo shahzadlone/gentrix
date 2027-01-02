@@ -160,6 +160,17 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.cli('capture', other), '')
         self.assertEqual(self.status(other)['grants'], before['grants'])
 
+    def test_bell_reader_can_mark_and_check_without_opening_output_or_taking_input(self):
+        source = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Other')
+        pane = self.cli('open', '--space', group, '--', '/bin/sh', '-c', r'printf "\007private-output"; read line')
+        self.cli('wait-output', pane, '3', '--screen', 'private-output')
+        before = self.status(pane)
+        run_reader(self, 'bell-wait', source, json.dumps([json.loads(self.cli('address', pane))]))
+        self.assertEqual(self.status(pane), before)
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.cli('capture', pane), 'private-output')
+
     def test_watch_tab_reader_knows_the_subscription_before_opening_the_first_event(self):
         self._read_watch('watch-tab', 1)
 
@@ -737,9 +748,31 @@ def actions_journey(screen, desk, bus, events, source, journey, locations, cli):
     type_keys(screen, ['Return'])
     focus_window(screen, 'Activity · Local')
     query = focused('Filter local program activity')
-    if journey in ('watch', 'watch-tab'):
+    if journey in ('watch', 'watch-tab', 'bell-wait'):
         wait_for(lambda: 'Program 1 of' in description(read_node(bus, query)), 'published Activity snapshot')
-        watch_journey(screen, bus, events, cli, locations, focused, journey == 'watch-tab')
+        if journey == 'bell-wait':
+            type_keys(screen, [*'pane', 'Shift_L+semicolon', *locations[0]['target']['pane']])
+            def tab_to(name):
+                for _ in range(16):
+                    type_keys(screen, ['Tab'])
+                    if any(n.name == name and n.focused for n in scan(bus)[0].values()):
+                        return
+                raise AssertionError(name)
+            tab_to('Wait…')
+            type_keys(screen, ['space'])
+            focus_window(screen, 'Wait · Local activity')
+            type_keys(screen, ['Home', *['Down'] * 5, 'Tab'])
+            mark = focused('Mark bells')
+            assert 'without playing a sound' in description(read_node(bus, mark))
+            type_keys(screen, ['space'])
+            wait_for(lambda: 'Bell count at mark: 1.' in description(read_node(bus, mark)), 'count at mark')
+            tab_to('Check now')
+            type_keys(screen, ['space'])
+            wait_for(lambda: any(n.showing and 'Not observed at this check' in n.name for n in scan(bus)[0].values()), 'quiet after mark')
+            assert not any(n.showing and 'private-output' in n.name for n in scan(bus)[0].values())
+            capture_desktop(screen, '.wait-bells.png')
+        else:
+            watch_journey(screen, bus, events, cli, locations, focused, journey == 'watch-tab')
         type_keys(screen, ['Escape'])
         desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
         screen.conn.sync()
@@ -1834,7 +1867,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return group_journey(screen, window, bus, source, tab, other)
             if journey == 'search':
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
-            if journey in ('activity', 'methods', 'tools', 'watch', 'watch-tab'):
+            if journey in ('activity', 'methods', 'tools', 'watch', 'watch-tab', 'bell-wait'):
                 return actions_journey(screen, window, bus, events, source, journey, json.loads(tab) if tab else None, other)
             if journey in ('settings', 'alternate'):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')

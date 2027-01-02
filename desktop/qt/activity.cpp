@@ -1059,7 +1059,7 @@ private:
             "Select a program in a verified snapshot to watch its tab.");
         watchTab->setAccessibleDescription(watchTab->toolTip());
         wait->setToolTip(lost ? "Owner unavailable. Only pane removal and original tab End can be checked." :
-                              "Check leader exit, drained output, new bytes, pane removal or original tab End without taking control");
+                              "Check leader exit, drained output, new bytes, bells, text, pane removal or original tab End without taking control");
         wait->setAccessibleDescription(wait->toolTip());
         // Saved references survive the terminal owner. They do not attest
         // to the identity of a program that wrote to this terminal.

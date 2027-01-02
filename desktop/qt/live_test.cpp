@@ -26321,6 +26321,27 @@ private slots:
         QVERIFY(result->text().contains("cancelled") && mark->isEnabled());
         QTRY_VERIFY(!holdClient(qApp, "wait-output"));
         limit->setValue(0);
+        condition->setCurrentIndex(condition->findData("bells"));
+        QVERIFY(mark->isVisible() && mark->text() == "Mark bells");
+        QVERIFY(!start->isEnabled() && !copy->isEnabled() && !json->isEnabled());
+        QTest::keyClick(mark, Qt::Key_Space);
+        QTRY_VERIFY2(start->isEnabled() && result->text().contains("Bell count marked"), qPrintable(result->text()));
+        QVERIFY(mark->accessibleDescription().contains("Bell count at mark: 0."));
+        saveRead("read-bells");
+        copy->click();
+        QFile bellCommand("bell-command");
+        QVERIFY(bellCommand.open(QFile::WriteOnly));
+        bellCommand.write(QApplication::clipboard()->text().toUtf8());
+        bellCommand.close();
+        start->click();
+        QTRY_VERIFY(result->text().contains("Not observed"));
+        limit->setValue(20);
+        start->click();
+        QVERIFY(!mark->isEnabled() && cancel->isEnabled());
+        cancel->click();
+        QVERIFY(result->text().contains("cancelled") && mark->isEnabled());
+        QTRY_VERIFY(!holdClient(qApp, "wait-output"));
+        limit->setValue(0);
         condition->setCurrentIndex(0);
         if (panes[0] == "--activity-retire") {
             condition->setCurrentIndex(2);
@@ -26344,9 +26365,12 @@ private slots:
             start->click();
             QTRY_VERIFY(result->text().contains("Not observed") && result->text().contains(panes[4]));
             QVERIFY(address->toPlainText().contains(panes[3]));
-            condition->setCurrentIndex(condition->findData("bytes"));
-            start->click();
-            QTRY_VERIFY(result->text().contains("Not observed"));
+            for (const auto *kind : {"bytes", "bells"}) {
+                condition->setCurrentIndex(condition->findData(kind));
+                QVERIFY(start->isEnabled());
+                start->click();
+                QTRY_VERIFY(result->text().contains("Not observed"));
+            }
             wait->close();
             QTRY_VERIFY(!wait);
             return;
@@ -26410,7 +26434,7 @@ private slots:
         condition->setCurrentIndex(condition->findData("bytes"));
         limit->setValue(0);
         start->click();
-        QTRY_VERIFY(result->text().contains("12 new bytes") && result->text().contains("Output closed"));
+        QTRY_VERIFY(result->text().contains("14 new bytes") && result->text().contains("Output closed"));
         QVERIFY(!result->text().contains("last bytes"));
         if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-bytes.png", "PNG"));
         mark->click();
@@ -26418,6 +26442,17 @@ private slots:
         start->click();
         QTRY_VERIFY(result->text().contains("closed without new bytes"));
         saveRead("read-eof");
+        condition->setCurrentIndex(condition->findData("bells"));
+        QVERIFY(start->isEnabled());
+        start->click();
+        QTRY_VERIFY(result->text().contains("2 new bells") && result->text().contains("Output closed"));
+        if (!capture.isEmpty()) QVERIFY(wait->grab().save(capture + ".wait-bells.png", "PNG"));
+        mark->click();
+        QTRY_VERIFY(result->text().contains("Marked after output closed"));
+        QVERIFY(mark->accessibleDescription().contains("Bell count at mark: 2."));
+        start->click();
+        QTRY_VERIFY(result->text().contains("closed without new bells"));
+        saveRead("read-bells-eof");
         condition->setCurrentIndex(condition->findData("screen"));
         saveRead("read-screen");
         auto *literal = wait->findChild<QLineEdit *>("waitLiteral");

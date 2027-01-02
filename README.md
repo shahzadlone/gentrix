@@ -535,6 +535,8 @@ Use `gentrix wait-output --observe task:ID SECONDS` with any of the same conditi
 
 In **Activity → Wait… → New output since a mark**, choose **Mark output** to take a byte counter without opening terminal text. Check now or wait for a change. Checks and moves keep the original mark until you replace it or close the window. **Copy command** includes the exact cursor, task, target and keeper. It does not request control or copy a pattern.
 
+For **Next bell since a mark**, choose **Mark bells**, then **Check now** or set a time limit and **Start wait**. The result counts every bell since the mark, including bells that arrived before you started the wait. To wait for another bell, mark again. Switching conditions keeps byte and bell marks separate. **Copy request** and **Copy command** use the selected mark without running the wait.
+
 To keep a search pattern out of process arguments, pipe it to `gentrix wait-output --observe task:ID 10 --stdin --screen` or replace `--screen` with `--recent 32`. Supply 1–4096 UTF-8 bytes with no controls or trailing newline, then close stdin. Spaces count. The observation timeout starts after the pattern is read. Use a private input source, not a secret entered in shell history. In the original argument form `--screen --stdin` still searches for the literal text `--stdin`.
 
 **Activity → Wait… → Text appears on screen** uses this private input form. Choose **Text appears on screen or in recent history** to include up to 64 preceding rows. Set **Whole line** or **Physical rows** before checking. The local client reads terminal output, but the pattern is not sent to the program or Gentrix services. **Copy command** omits it; supply it separately on stdin. Results report the checked frame, not its contents.

@@ -17,6 +17,7 @@
 #include <QVBoxLayout>
 #include <algorithm>
 #include <climits>
+#include <optional>
 
 // Independent of Activity refresh and the desk's current input owner. A wait
 // follows one occupant, except for End, which follows one original tab.
@@ -54,13 +55,13 @@ public:
         condition->addItem("Original tab ends", "tab");
         if (!interrupted) {
             condition->addItem("New output since a mark", "bytes");
+            condition->addItem("Next bell since a mark", "bells");
             condition->addItem("Text appears on screen", "screen");
             condition->addItem("Text appears on screen or in recent history", "recent");
         }
         form->addRow("&Wait until", condition);
         mark->setObjectName("waitMark");
         mark->setAutoDefault(false);
-        mark->setToolTip("Read only the current output counter. A new mark replaces the previous baseline.");
         form->addRow(mark);
         activation.bind(mark, [this] { begin(true); });
         auto *options = new QVBoxLayout(match);
@@ -136,21 +137,7 @@ public:
         activation.bind(start, [this] { begin(); });
         activation.bind(stop, [this] { cancel("Wait cancelled. Nothing was stopped."); });
         activation.bind(copyRequest, [this] {
-            const auto until = condition->currentData().toString();
-            const auto method = until == "exit" ? "program.exit" : until == "drain" ? "program.wait" :
-                                (until == "bytes" || textWait()) ? "output.wait" : "events.subscribe";
-            QJsonObject wait{{"until", until}, {"seconds", seconds->value()}};
-            if (until == "bytes") wait["after"] = cursor;
-            if (textWait()) {
-                QJsonObject options{{"line", line->isChecked()}, {"physical", physical->isChecked()}};
-                if (until == "recent") options["rows"] = recent->value();
-                wait["stdin"] = options;
-            }
-            const QJsonObject scope = until == "tab"
-                ? QJsonObject{{"tab", QJsonObject{{"instance", owner}, {"id", ticket.tab}}}}
-                : QJsonObject{{"task", QJsonObject{{"id", ticket.task}, {"target", ticket.target}}}};
-            const QJsonObject read{{"version", 1}, {"capability", method}, {"scope", scope}, {"wait", wait}};
-            QApplication::clipboard()->setText(QString::fromUtf8(QJsonDocument(read).toJson(QJsonDocument::Compact)));
+            QApplication::clipboard()->setText(QString::fromUtf8(readRequest(false)));
             announce(result, textWait() ? "Request copied without the pattern. Use gentrix observe --file PATH --pattern-stdin."
                                         : "Request copied for gentrix observe. Not run.");
         });
@@ -177,6 +164,37 @@ private:
         return value == "screen" || value == "recent";
     }
 
+    struct Counter {
+        QString cursor;
+        quint64 count = 0;
+    };
+
+    bool bellWait() const { return condition->currentData() == "bells"; }
+    bool counterWait() const { return bellWait() || condition->currentData() == "bytes"; }
+    const Counter &baseline() const { return bellWait() ? bellMark : byteMark; }
+
+    QByteArray readRequest(bool marking) const
+    {
+        const auto until = condition->currentData().toString();
+        const auto method = until == "exit" ? "program.exit" : until == "drain" ? "program.wait" :
+                            bellWait() ? "output.bells" : (until == "bytes" || textWait()) ? "output.wait" : "events.subscribe";
+        const QJsonObject scope = until == "tab"
+            ? QJsonObject{{"tab", QJsonObject{{"instance", owner}, {"id", ticket.tab}}}}
+            : QJsonObject{{"task", QJsonObject{{"id", ticket.task}, {"target", ticket.target}}}};
+        QJsonObject read{{"version", 1}, {"capability", method}, {"scope", scope}};
+        if (!marking) {
+            QJsonObject wait{{"until", until}, {"seconds", seconds->value()}};
+            if (counterWait()) wait["after"] = baseline().cursor;
+            if (textWait()) {
+                QJsonObject options{{"line", line->isChecked()}, {"physical", physical->isChecked()}};
+                if (until == "recent") options["rows"] = recent->value();
+                wait["stdin"] = options;
+            }
+            read["wait"] = wait;
+        }
+        return QJsonDocument(read).toJson(QJsonDocument::Compact);
+    }
+
     void clearReceipt()
     {
         receipt->hide();
@@ -190,9 +208,10 @@ private:
         recovery->setVisible(interrupted);
         start->setText(seconds->value() ? "Start wait" : "Check now");
         const auto until = condition->currentData().toString();
-        mark->setVisible(until == "bytes");
+        mark->setVisible(counterWait());
+        mark->setText(bellWait() ? "Mark bells" : "Mark output");
         match->setVisible(textWait());
-        copyRequest->setEnabled(until != "bytes" || !cursor.isEmpty());
+        copyRequest->setEnabled(!counterWait() || !baseline().cursor.isEmpty());
         recent->setVisible(until == "recent");
         if (textWait()) {
             const auto text = literal->text();
@@ -206,11 +225,20 @@ private:
                 "Read-only. The pattern goes to the local client on stdin, not the task or clipboard.");
             return;
         }
-        start->setEnabled(until != "bytes" || !cursor.isEmpty());
+        start->setEnabled(copyRequest->isEnabled());
         copy->setEnabled(start->isEnabled());
-        if (until == "bytes") {
-            const QString from = cursor.isEmpty() ? "Mark the current output counter first." : "Since byte " + QString::number(baseline) + ". Checks keep this mark.";
-            explanation->setText(from + " Counts echo and invisible controls, not resizes. New bytes don’t prove readiness or success.");
+        if (counterWait()) {
+            const auto &base = baseline();
+            QString from;
+            if (bellWait()) {
+                from = base.cursor.isEmpty() ? "Mark the current bell count first." : QString("Bell count at mark: %1. Checks keep this mark.").arg(base.count);
+                explanation->setText(from + " Counts new terminal bells without playing a sound or reading text. A bell does not prove completion.");
+            } else {
+                from = base.cursor.isEmpty() ? "Mark the current output counter first." : QString("Since byte %1. Checks keep this mark.").arg(base.count);
+                explanation->setText(from + " Counts echo and invisible controls, not resizes. New bytes don’t prove readiness or success.");
+            }
+            mark->setToolTip(explanation->text() + " A new mark replaces this baseline.");
+            mark->setAccessibleDescription(mark->toolTip());
         } else if (until == "exit")
             explanation->setText("Check the original leader. Descendants may still be writing after it exits.");
         else if (until == "drain")
@@ -222,7 +250,7 @@ private:
         result->setText("Read-only. Cancelling or closing stops only this wait.");
     }
 
-    QStringList arguments(bool marking = false) const
+    QStringList arguments() const
     {
         const auto until = condition->currentData().toString();
         const auto limit = QString::number(seconds->value());
@@ -230,22 +258,18 @@ private:
         if (until == "tab") {
             args << "wait-close" << "--observe" << ticket.tab << limit;
         } else {
-            if (marking) args << "output-cursor";
-            else if (until == "bytes" || textWait()) args << "wait-output" << "--observe";
+            if (counterWait() || textWait()) args << "wait-output" << "--observe";
             else if (until == "pane") args << "wait-close" << "--observe" << "--pane";
             else args << "wait" << "--observe";
-            args << "task:" + ticket.task;
-            if (!marking) {
-                args << limit;
-                if (until == "exit") args << "--exit";
-                if (until == "bytes") args << "--after" << cursor;
-                if (textWait()) {
-                    args << "--stdin";
-                    if (until == "recent") args << "--recent" << QString::number(recent->value());
-                    else args << "--screen";
-                    if (line->isChecked()) args << "--line";
-                    if (physical->isChecked()) args << "--physical";
-                }
+            args << "task:" + ticket.task << limit;
+            if (until == "exit") args << "--exit";
+            if (counterWait()) args << (bellWait() ? "--after-bell" : "--after") << baseline().cursor;
+            if (textWait()) {
+                args << "--stdin";
+                if (until == "recent") args << "--recent" << QString::number(recent->value());
+                else args << "--screen";
+                if (line->isChecked()) args << "--line";
+                if (physical->isChecked()) args << "--physical";
             }
             args << "--target" << QString::fromUtf8(QJsonDocument(ticket.target).toJson(QJsonDocument::Compact));
         }
@@ -257,7 +281,7 @@ private:
     {
         clearReceipt();
         if (marking) {
-            cursor.clear();
+            (bellWait() ? bellMark : byteMark) = {};
             preview();
         }
         mark->setEnabled(false);
@@ -273,18 +297,23 @@ private:
         // The child owns the actual deadline. A stalled transport is not
         // evidence that the condition was still pending at that deadline.
         guard.start((marking ? 0 : seconds->value() * 1000) + 8000);
-        fetch(request, arguments(marking), [this, marking](const QJsonObject &data) {
+        // Use the typed read for marks so unsupported hosts report a refusal,
+        // not an empty count. Never include private pattern text in this read.
+        const auto input = marking ? readRequest(true) : textWait() ? literal->text().toUtf8() : QByteArray();
+        fetch(request, marking ? QStringList{"observe"} : arguments(), [this, marking](const QJsonObject &data) {
             std::exchange(request, nullptr)->deleteLater();
-            if (marking && data["target"] == ticket.target && data["eof"].isBool() && verifiedCounter(data)) {
-                baseline = data["parsed"].toString().toULongLong();
-                cursor = data["resume"].toString();
-                finish(data["eof"].toBool() ? "Marked after output closed. No more bytes expected." : "Output marked. No text read.");
-            } else {
-                QJsonObject read;
-                const auto message = observation(data, read);
-                finish(message, data["refused"] == "offline", read);
+            if (marking && data[bellWait() ? "newBells" : "newBytes"].isNull()) {
+                if (const auto sample = verifiedCounter(data)) {
+                    (bellWait() ? bellMark : byteMark) = *sample;
+                    if (data["eof"].toBool()) finish("Marked after output closed. No more output expected.");
+                    else finish(bellWait() ? "Bell count marked. No sound played." : "Output marked. No text read.");
+                    return;
+                }
             }
-        }, textWait() ? literal->text().toUtf8() : QByteArray(), FetchLifetime::Subscription);
+            QJsonObject read;
+            const auto message = observation(data, read);
+            finish(message, data["refused"] == "offline", read);
+        }, input, FetchLifetime::Subscription);
     }
 
     void cancel(const QString &message)
@@ -315,16 +344,21 @@ private:
         announce(result, message);
     }
 
-    bool verifiedCounter(const QJsonObject &data) const
+    std::optional<Counter> verifiedCounter(const QJsonObject &data) const
     {
+        if (data["target"] != ticket.target || !data["eof"].isBool()) return {};
         bool ok;
-        const auto parsed = data["parsed"].toString();
-        const auto value = parsed.toULongLong(&ok);
-        if (!ok || parsed != QString::number(value)) return false;
+        const auto count = data[bellWait() ? "bells" : "parsed"].toString();
+        const auto value = count.toULongLong(&ok);
+        if (!ok || count != QString::number(value)) return {};
         // The cursor can become part of a copied shell command. Accept only
-        // the canonical counter for this exact terminal, never guest text.
-        return data["resume"] == QStringList{owner["boot"].toString(), owner["keeper"].toString(), ticket.pane(),
-            ticket.target["occupant"].toString(), ticket.target["run"].toString(), ticket.target["attempt"].toString(), parsed}.join(':');
+        // the canonical counter for this exact terminal and mark kind.
+        QStringList fields{owner["boot"].toString(), owner["keeper"].toString(), ticket.pane(),
+            ticket.target["occupant"].toString(), ticket.target["run"].toString(), ticket.target["attempt"].toString(), count};
+        if (bellWait()) fields.prepend("bells");
+        const auto cursor = fields.join(':');
+        if (data["resume"] != cursor) return {};
+        return Counter{cursor, value};
     }
 
     QString observation(const QJsonObject &data, QJsonObject &read) const
@@ -334,7 +368,7 @@ private:
         if (data["refused"] == "unsupported") return "This keeper does not support the selected wait. No completion inferred.";
         if (data["refused"] == "gap") {
             if (textWait()) return "The frame or history changed before the check finished. No match inferred.";
-            return condition->currentData() == "bytes" ? "Output counter gap. Check the original task before making a new mark." : "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
+            return counterWait() ? "Output counter gap. Check the original task before making a new mark." : "Gap in activity. Closure could not be verified. Check again for a fresh snapshot.";
         }
         const QString unknown = "Could not verify the original target or result. No completion inferred. Refresh Activity.";
         const auto until = condition->currentData().toString();
@@ -364,14 +398,18 @@ private:
             if (history) state += QString(" + %1 history rows").arg(rows) + (data["historyGap"].toBool() ? " · Earlier history lost" : "");
             return state;
         }
-        if (until == "bytes") {
-            if (!verifiedCounter(data) || !data["eof"].isBool() || cursor.isEmpty()) return unknown;
-            const auto parsed = data["parsed"].toString().toULongLong();
+        if (counterWait()) {
+            const auto sample = verifiedCounter(data);
+            const auto &base = baseline();
+            if (!sample || base.cursor.isEmpty() || sample->count < base.count) return unknown;
+            const auto delta = sample->count - base.count;
             const bool eof = data["eof"].toBool();
-            if (parsed < baseline || data["newBytes"] != QString::number(parsed - baseline) || observed != (parsed > baseline) ||
+            if (data[bellWait() ? "newBells" : "newBytes"] != QString::number(delta) || observed != (delta != 0) ||
                 data["outcome"] != (observed ? "match" : eof ? "eof" : "deadline")) return unknown;
-            if (!observed) return eof ? "Output closed without new bytes. This does not establish leader exit." : pending;
-            return QString("%1 new bytes since the mark.").arg(parsed - baseline) + (eof ? " Output closed." : " Output still open.");
+            if (!observed && !eof) return pending;
+            const QString unit = bellWait() ? (delta == 1 ? "bell" : "bells") : (delta == 1 ? "byte" : "bytes");
+            if (!observed) return "Output closed without new " + unit + ". This does not establish leader exit.";
+            return QString("%1 new %2 since the mark.").arg(delta).arg(unit) + (eof ? " Output closed." : " Output still open.");
         }
         if (until == "pane" || until == "tab") {
             const auto tab = data["tab"].toString();
@@ -405,14 +443,13 @@ private:
     QSpinBox *seconds = new QSpinBox;
     QLabel *explanation = new QLabel, *result = new QLabel;
     QPushButton *start = new QPushButton, *stop = new QPushButton("Cancel wait");
-    QPushButton *copy = new QPushButton("Copy command"), *mark = new QPushButton("Mark output");
+    QPushButton *copy = new QPushButton("Copy command"), *mark = new QPushButton;
     QPushButton *copyRequest = new QPushButton("Copy request");
     QWidget *match = new QWidget;
     QLineEdit *literal = new QLineEdit;
     QSpinBox *recent = new QSpinBox;
     QCheckBox *line = new QCheckBox("Whole line"), *physical = new QCheckBox("Physical rows");
-    QString cursor;
-    quint64 baseline = 0;
+    Counter byteMark, bellMark;
     ButtonActivation activation{this};
     QTimer guard;
     QObject *request = nullptr;
