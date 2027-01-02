@@ -304,6 +304,8 @@ class Reminders(LocalDesk):
         op = ticket['operation']
         plan = json.loads(self.cli('finish-review', op))
         self.assertEqual(plan['program'], '/bin/sh')
+        self.assertEqual(plan['shell'], dict(source='default', status='executable', loginRequested=False, environment='Host'))
+        self.assertEqual(plan['args'], [])
         self.env['SHELL'] = '/bin/sh'
         self.cli('finish', op, plan['review'], failure='Stale')
         self.cli('inspect', op, failure='Missing')
@@ -1231,6 +1233,8 @@ os.write(1, b'finished')
         folder = ('--cwd', self.root, *guard)
         plan = json.loads(self.cli('finish-review', op, *folder))
         self.assertEqual((plan['cwd'], plan['recoveryTask']), (str(self.root), location['task']))
+        self.assertEqual(plan['shell'], dict(source='SHELL', status='executable', loginRequested=False, environment='Host'))
+        self.assertEqual(plan['args'], [])
         command = ('finish', op, plan['review'], *folder)
         self.cli('finish', op, 'f' * 64, *folder, failure='Stale')
         self.cli('finish', op, plan['review'], '--cwd', self.state, *guard, failure='Stale')

@@ -1,6 +1,7 @@
 #include "colors.h"
 #include "confirm_choice.h"
 #include "health.h"
+#include "host_shell.h"
 #include "launch_progress.h"
 #include "recovery.h"
 #include "fetch.h"
@@ -621,7 +622,8 @@ private:
             if (operation != id->text() || plan["operation"] != operation || plan["instance"] != instance
                 || plan["space"] != ticket["space"] || plan["layout"] != ticket["layout"]
                 || plan["project"] != ticket["project"] || plan["placement"] != ticket["placement"]
-                || plan["budget"] != ticket["budget"]
+                || plan["budget"] != ticket["budget"] || hostShellMode(plan).isEmpty()
+                || !plan["args"].isArray() || !plan["args"].toArray().isEmpty() || !plan["cwd"].toString().startsWith('/')
                 || plan["recoveryTask"] != ticket["recoveryTask"] || plan["review"].toString().size() != 64) {
                 details->setPlainText(authority + "No reservation found here. The original launch could not be verified. "
                                       "Do not repeat it. Check the original desk, folder and current settings.");
@@ -642,11 +644,12 @@ private:
         const auto token = proposal["review"].toString();
         const auto quoted = [](const QJsonValue &path) {
             const auto encoded = QJsonDocument(QJsonArray{path}).toJson(QJsonDocument::Compact);
-            return QString::fromUtf8(encoded.mid(1, encoded.size() - 2));
+            return visibleMessage(QString::fromUtf8(encoded.constData() + 1, encoded.size() - 2));
         };
         const QString question = proposal["recoveryTask"].isString() ? "Start an independent local shell?" : "Start the original local host shell?";
         confirmChoice(this, "finish", "Finish request?", question + "\nOperation: " + operation + "\n" + authority +
-            "Program: " + quoted(proposal["program"]) + "\nDirectory: " + quoted(proposal["cwd"]) +
+            "Program: " + quoted(proposal["program"]) + "\n" + hostShellMode(proposal) +
+            "\nArguments: none\nDirectory: " + quoted(proposal["cwd"]) +
             "\n\nThis can run shell startup files. No previous terminal input will be sent. "
             "The new pane will not take focus. Inspect this ID if the reply is lost.",
             "Finish request", [this, operation, token, reviewed = revision] {

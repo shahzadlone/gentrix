@@ -389,8 +389,8 @@ pub(super) fn finish(
         }
     }
     let recovery = Proof::recovery(scope);
-    let (request, token) = if let Some((task, digest)) = recovery {
-        let request = recovery::finish_request(client, task, operation, digest, budget)?;
+    let (request, token, probe) = if let Some((task, digest)) = recovery {
+        let (request, probe) = recovery::finish_request(client, task, operation, digest, budget)?;
         if request.origin != proof.origin
             || request.placement != ticket.placement
             || request.layout != ticket.layout
@@ -401,7 +401,7 @@ pub(super) fn finish(
         {
             return Err(stale());
         }
-        (request, digest)
+        (request, digest, probe)
     } else {
         let expected = scope.strip_prefix(MANUAL);
         // Untagged project/directory reminders on an interrupted desk may
@@ -450,7 +450,7 @@ pub(super) fn finish(
             return Err(stale());
         }
         verify_absence(client, &request)?;
-        (request, token)
+        (request, token, probe)
     };
     if review.is_some_and(|value| value != token) {
         return Err(stale());
@@ -461,6 +461,7 @@ pub(super) fn finish(
             "origin":proof.origin, "space":ticket.space, "layout":ticket.layout,
             "placement":ticket.placement, "project":ticket.project,
             "program":request.launch.program, "cwd":request.launch.cwd,
+            "args":request.launch.args, "shell":probe.info(),
         });
         if let Some((task, _)) = recovery {
             report["recoveryTask"] = serde_json::json!(task);

@@ -34687,6 +34687,16 @@ private slots:
             auto *proof = confirm->findChild<QPlainTextEdit *>("finishProof");
             QVERIFY(proof && proof->isReadOnly() && proof->toPlainText().contains(panes[2]));
             QVERIFY(proof->toPlainText().contains("startup files") && !proof->toPlainText().contains("echo before"));
+            const auto scope = proof->toPlainText();
+            QVERIFY(scope.contains("Arguments: none"));
+            if (mode == "direct" && !folder) {
+                QVERIFY(scope.contains("SHELL unset · Gentrix default · No login flag"));
+                QVERIFY(scope.contains("Program: \"/bin/sh\""));
+            } else QVERIFY(scope.contains("From SHELL · No login flag"));
+            if (mode == "lost") {
+                QVERIFY2(scope.contains("host \\\"shell\\\"⟨U+202E⟩.sh"), qPrintable(scope));
+                QVERIFY(!scope.contains(QChar(0x202e)));
+            }
             if (folder) QVERIFY(proof->toPlainText().contains(panes[4]));
             if (mode == "managed") {
                 QVERIFY(proof->toPlainText().contains("Reclaim 64 MiB · Limit 96 MiB · Swap limit 0 MiB"));
@@ -35780,6 +35790,7 @@ private slots:
             QVERIFY(confirm && confirm->objectName() == "finishReview");
             auto *proof = confirm->findChild<QPlainTextEdit *>("finishProof");
             QVERIFY(proof && proof->toPlainText().contains("independent local shell"));
+            QVERIFY(proof->toPlainText().contains("From SHELL · No login flag\nArguments: none"));
             QVERIFY(proof->toPlainText().contains(panes[1]) && proof->toPlainText().contains("Not a resume"));
             QVERIFY(QTest::qWaitForWindowExposed(confirm));
             if (change) {

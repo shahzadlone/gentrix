@@ -258,13 +258,13 @@ pub(super) fn run(client: &mut Client, args: &[String], apply: bool) -> io::Resu
         budget,
     )? {
         Plan::Review(report) => print_private(&report),
-        Plan::Launch(request, review) => reminders::dispatch(client, *request, task, &review),
+        Plan::Launch(request, review, _) => reminders::dispatch(client, *request, task, &review),
     }
 }
 
 enum Plan {
     Review(serde_json::Value),
-    Launch(Box<Allocation>, String),
+    Launch(Box<Allocation>, String, ShellProbe),
 }
 
 // A reminder carries the original review digest and source task, not a path
@@ -275,9 +275,9 @@ pub(super) fn finish_request(
     operation: OperationId,
     review: &str,
     budget: Option<MemoryBudget>,
-) -> io::Result<Box<Allocation>> {
+) -> io::Result<(Box<Allocation>, ShellProbe)> {
     match prepare(client, task, operation, None, Some(review), budget)? {
-        Plan::Launch(request, _) => Ok(request),
+        Plan::Launch(request, _, probe) => Ok((request, probe)),
         Plan::Review(_) => Err(invalid()),
     }
 }
@@ -466,7 +466,7 @@ fn prepare(
     }
     let probe = shell_probe(Some(&request.launch.program));
     report["shell"] = probe.info();
-    let Some(file) = probe.file else {
+    let Some(file) = &probe.file else {
         report["program"] = request.launch.program.into();
         return blocked(
             report,
@@ -495,7 +495,7 @@ fn prepare(
     // owners, the available slot, directory identity and placement revision.
     reminders::verify_absence(client, &request)?;
     if confirmation.is_some() {
-        return Ok(Plan::Launch(Box::new(request), review));
+        return Ok(Plan::Launch(Box::new(request), review, probe));
     }
     if let Some(budget) = budget {
         report["budget"] = json!(budget);

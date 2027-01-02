@@ -260,6 +260,12 @@ class OperationDesk(ReceiptDesk):
 
     def finish_split(self, mode):
         pane = self.cli('open', '--', '/bin/sh', '-i')
+        if mode == 'direct':
+            del self.env['SHELL']
+        elif mode == 'lost':
+            program = self.root / 'host "shell"\u202e.sh'
+            program.symlink_to('/bin/sh')
+            self.env['SHELL'] = str(program)
         layout = json.loads(self.cli('tabs'))['layout']
         owner = layout['instance']
         ticket = interrupt_before_dispatch(self, 'allocate', owner['boot'], owner['keeper'],
