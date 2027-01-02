@@ -1552,6 +1552,8 @@ After **Go to original**, reopen **Projects** on that visit, including after **B
 
 ### Start a new tab or split in a working directory
 
+To keep working in your current tab, choose **New tab → Terminal → Background shell at Home**. For a folder, project, program or agent command, check **Open in background** before confirming. This adds a tab without requesting input or switching tabs. The separate reminder stays in **Operations**. A missing reply still needs a receipt check, not another launch. Background controls are for new tabs when you already have a tab in this space, not for splits or the empty launcher.
+
 **New tab → Terminal → Choose folder…** or **Search → Actions → New tab in folder** offers the current pane’s directory or a directory you choose. **Review folder** shows the resolved path, host shell and destination space. **Open new tab** starts a separate, unbound shell. It does not adopt a project, replay terminal input or run project setup. The shell’s own startup files still apply.
 
 **New tab → Terminal → Run program…** lets you choose an executable from Available programs, including a custom path. Supply an absolute folder and a JSON array of literal arguments such as `["--label","two words",""]`. Review the selected and resolved paths, arguments and space before opening the tab. There’s no automatic shell expansion. A program can still execute commands, read project settings, use credentials or incur charges. Do not enter secrets: arguments can be visible to other processes. The new terminal uses the keeper’s environment, not the desktop client’s shell startup files. Nothing is sent to the previous terminal.

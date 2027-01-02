@@ -154,6 +154,24 @@ class PendingShell(runtime.LocalDesk):
     def test_direct_new_tab_waits_for_the_confirmed_layout(self):
         self.launch('tab')
 
+    def test_background_shell_appends_without_changing_the_writer_or_retiring_the_receipt(self):
+        self.launch('background')
+
+    def test_background_shell_lost_reply_inspects_once_without_following(self):
+        self.launch('background-lost')
+
+    def test_background_folder_keeps_the_approved_source_and_origin_draft(self):
+        self.launch('background-folder')
+
+    def test_background_project_binds_the_new_tab_not_the_origin(self):
+        self.launch('background-project')
+
+    def test_background_program_does_not_request_input_or_replay_a_held_approval(self):
+        self.launch('background-program')
+
+    def test_background_agent_draft_uses_the_same_review_and_keeps_input(self):
+        self.launch('background-agent')
+
     def test_typing_during_new_tab_keeps_the_origin_writer(self):
         self.launch('typing')
 
@@ -186,6 +204,10 @@ class PendingShell(runtime.LocalDesk):
                            ('[workspace]\nauto_start=true\n' if space else ''))
         if mode == 'roundtrip':
             self.cli('space-new', 'Elsewhere')
+        if mode == 'background-project':
+            root = self.root / 'private project'
+            root.mkdir()
+            project = self.cli('project-add', root, json.loads(self.cli('project-review', root))['review'])
         pane = ''
         if not mode.startswith('initial'):
             pane = self.cli('open', '--purpose', 'private purpose', '--', '/bin/cat')
@@ -231,6 +253,15 @@ class PendingShell(runtime.LocalDesk):
             self.assertEqual(shell['grants']['writer']['generation'], '0')
             ticket, = reminders
             self.assertEqual(ticket['operation'], opened[0]['operation'])
+            if mode.startswith('background'):
+                self.assertEqual(tabs[0]['root'], original['target'])
+                self.assertEqual(ticket['project'], project if mode == 'background-project' else None)
+                if mode == 'background-project':
+                    self.assertEqual(json.loads(self.cli('address', shell['target']['pane']))['project'], project)
+                    self.assertNotIn('project', json.loads(self.cli('address', pane)))
+                if mode in ('background-program', 'background-agent'):
+                    self.assertNotIn('/bin/cat', str(ticket))
+                    self.assertEqual(Path('/proc', str(shell['pid']), 'exe').resolve(), Path('/bin/cat').resolve())
             if space:
                 home, created = json.loads(self.cli('spaces'))['spaces']
                 self.assertEqual((home['name'], created['name']), ('Home', 'Studio'))

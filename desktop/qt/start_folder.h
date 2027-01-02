@@ -3,6 +3,7 @@
 #include "colors.h"
 #include "host_shell.h"
 #include "list_activation.h"
+#include "tab_delivery.h"
 #include <QDialog>
 #include <QHeaderView>
 #include <QJsonArray>
@@ -18,11 +19,11 @@
 struct Ticket;
 struct SplitPlan;
 QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
-                         const QString &project, std::function<void(QStringList)> start);
+                         const QString &project, StartTab start);
 void newProjectTab(QDialog *catalog, const QJsonObject &layout, const QString &space, const QString &project,
-                   const QString &root, std::function<void(QStringList)> start);
+                   const QString &root, TabDelivery delivery, StartTab start);
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-                    std::function<void(QStringList)> start);
+                    StartTab start);
 
 // Only the CLI compares directory identities. The picker receives matching
 // targets, not a list of other processes' working directories.

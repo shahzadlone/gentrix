@@ -41044,6 +41044,58 @@ private slots:
                 open->setFocus();
                 QTest::keyClick(open, Qt::Key_Space);
                 desk->activateWindow();
+            } else if (mode.startsWith("background")) {
+                QTest::keyClick(origin, Qt::Key_T, Qt::AltModifier);
+                const auto modal = [] { return QApplication::activeModalWidget(); };
+                QVERIFY(modal() && QTest::qWaitForWindowActive(modal()));
+                QPushButton *confirm = nullptr;
+                if (mode == "background-folder") {
+                    pickTool("choose folder", "Choose folder");
+                    QVERIFY(modal() && modal()->objectName() == "newFolder");
+                    auto *review = modal()->findChild<QPushButton *>("newFolderReview");
+                    QTRY_VERIFY(review->isEnabled());
+                    review->click();
+                    confirm = modal()->findChild<QPushButton *>("newFolderCreate");
+                } else if (mode == "background-project") {
+                    pickTool("project shell", "Project shell");
+                    QVERIFY(modal() && modal()->objectName() == "projectsDialog");
+                    auto *list = modal()->findChild<QTreeWidget *>("projectList");
+                    QTRY_COMPARE(list->topLevelItemCount(), 1);
+                    list->setCurrentItem(list->topLevelItem(0));
+                    confirm = modal()->findChild<QPushButton *>("projectOpen");
+                } else if (mode == "background-program" || mode == "background-agent") {
+                    if (mode == "background-agent") pickTool("start agent", "Start agent");
+                    else pickTool("run program", "Run program");
+                    QVERIFY(modal() && modal()->objectName() == "availablePrograms");
+                    auto *command = modal()->findChild<QLineEdit *>("programCommand");
+                    auto *use = modal()->findChild<QPushButton *>("useProgram");
+                    QTRY_VERIFY(command->hasFocus());
+                    QTest::keyClicks(command, "/bin/cat");
+                    QTest::keyClick(command, Qt::Key_Return);
+                    QTRY_VERIFY(use->isEnabled());
+                    use->click();
+                    QVERIFY(modal() && modal()->objectName() == "programTab");
+                    modal()->findChild<QPushButton *>("programReview")->click();
+                    confirm = modal()->findChild<QPushButton *>("programOpen");
+                } else {
+                    pickTool("background shell", "Background shell at Home");
+                }
+                if (confirm) {
+                    auto *form = modal();
+                    auto *background = form->findChild<QCheckBox *>("backgroundTab");
+                    QVERIFY(background && background->isVisible() && !background->isChecked());
+                    QTRY_VERIFY(confirm->isEnabled());
+                    QTest::mousePress(confirm, Qt::LeftButton);
+                    background->click();
+                    QTest::mouseRelease(confirm, Qt::LeftButton);
+                    QCOMPARE(modal(), form);
+                    QVERIFY(background->isChecked() && !holdClient(qApp, "allocate"));
+                    const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                    if (!capture.isEmpty()) QVERIFY(form->grab().save(capture + "." + mode + ".png", "PNG"));
+                    confirm->setFocus();
+                    QTest::keyClick(confirm, Qt::Key_Space);
+                }
+                desk->activateWindow();
             } else {
                 QTest::keyClick(origin, Qt::Key_G, Qt::ControlModifier);
             }
@@ -41166,6 +41218,14 @@ private slots:
         auto *notice = desk->findChild<QLabel *>("workspaceNotice");
         QTRY_VERIFY2(notice->isVisible() && notice->text().contains(operation), qPrintable(notice->text()));
         if (mode == "changed") QVERIFY(!changedPane.isEmpty() && notice->text().contains(changedPane));
+        if (mode.startsWith("background")) {
+            QCOMPARE(notice->text().contains("Background tab added"), !lost);
+            QVERIFY(notice->text().contains("Input not requested"));
+            QTRY_COMPARE(pages->count(), 2);
+            QVERIFY(pages->currentWidget()->isAncestorOf(origin));
+            const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+            if (!capture.isEmpty() && mode == "background") QVERIFY(desk->grab().save(capture + ".background-tab.png", "PNG"));
+        }
         if (initial) {
             QCOMPARE(pages->count(), 1);
             auto *view = pages->currentWidget()->findChild<QPlainTextEdit *>();
@@ -41711,6 +41771,7 @@ private slots:
             auto *path = dialog->findChild<QLineEdit *>("newFolderPath");
             if (split) {
                 QCOMPARE(dialog->windowTitle(), project ? QString("Capped project shell") : QString("Split pane in folder"));
+                QVERIFY(!dialog->findChild<QCheckBox *>("backgroundTab"));
                 auto *destination = dialog->findChild<QLabel *>("folderDestination");
                 QVERIFY(destination && destination->text().contains(panes[1]) &&
                         destination->text().contains("right") && destination->text().contains("37%"));

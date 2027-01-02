@@ -2032,6 +2032,7 @@ struct LocalLaunch {
     SplitPlan split;
     bool independent = false;
     bool program = false;
+    QString backgroundSpace;
 
     // A historical opened receipt survives later edits. Only the original
     // live seat may take input or retire this window's reminder.
@@ -3034,9 +3035,9 @@ private:
         const auto access = this->readOnly || storageBlocked ? ProjectAccess::Observe :
                             hostAllowed ? ProjectAccess::Host : ProjectAccess::Catalog;
         openProjects(projects->window(), currentSpace, name, layout, std::move(route),
-            access, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal) {
+            access, referenceLog(), [this, space = currentSpace, layout, ticket](const QStringList &proposal, TabDelivery delivery) {
                 if (currentLaunch(layout, space, ticket))
-                    allocate(proposal);
+                    allocate(proposal, {}, {}, delivery);
                 else {
                     notice->setText("The original desk changed. Review the project again. Nothing started.");
                     notice->show();
@@ -3115,12 +3116,18 @@ private:
             if (current()) chooseFolder(layout, space, ticket);
         });
         terminals.detail = "Start a new Host shell or review a program and its arguments. No existing input is copied.";
+        if (!ticket.tab.isEmpty()) {
+            terminals.choices.append({"Background shell at Home", "Start one Host shell in your home directory. Keep this tab and input. Check Operations for the reminder.",
+                                      "Open in background", [this, current] {
+                if (current()) allocate({}, {}, {}, TabDelivery::Background);
+            }});
+        }
         terminals.choices.append({"Project shell…", "Choose a saved project or review a new root before opening a Host shell.",
                                   "Open Projects…", [this, current] { if (current()) projects->click(); }});
-        const auto program = [this, layout, space, current](AgentChoices *agents) {
+        const auto program = [this, layout, space, current, hasTab = !ticket.tab.isEmpty()](AgentChoices *agents) {
             if (!current()) return;
-            chooseProgram(pages->window(), layout, space, [this, current](QString operation, QString review, QByteArray body) {
-                if (current()) allocate({"--program", operation, "--review", review}, {}, body);
+            chooseProgram(pages->window(), layout, space, hasTab, [this, current](QString operation, QString review, QByteArray body, TabDelivery delivery) {
+                if (current()) allocate({"--program", operation, "--review", review}, {}, body, delivery);
             }, agents);
         };
         terminals.choices.append({"Run program…", "Choose a Host executable. Review the folder and literal arguments before opening one terminal tab.",
@@ -3165,9 +3172,9 @@ private:
     void chooseFolder(const QJsonObject &layout, const QString &space, const Ticket &ticket)
     {
         if (!currentLaunch(layout, space, ticket)) return;
-        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, layout](QStringList proposal) {
+        newTabInFolder(pages->window(), layout, space, ticket, [this, space, ticket, layout](QStringList proposal, TabDelivery delivery) {
             if (currentLaunch(layout, space, ticket))
-                allocate(proposal);
+                allocate(proposal, {}, {}, delivery);
             else {
                 notice->setText("The original desk changed. Review the folder again. Nothing started.");
                 notice->show();
@@ -3648,13 +3655,14 @@ private:
         updateRail(reordered);
     }
 
-    void allocate(const QStringList &placement, const SplitPlan &plan = {}, const QByteArray &body = {})
+    void allocate(const QStringList &placement, const SplitPlan &plan = {}, const QByteArray &body = {},
+                  TabDelivery delivery = TabDelivery::Enter)
     {
         const auto layout = snapshot["layout"].toObject();
         const auto owner = layout["instance"].toObject();
         run(QStringList{"allocate", "--announce", owner["boot"].toString(), owner["keeper"].toString(),
                         currentSpace, layout["revision"].toString()} + placement, {}, 0, {}, false, {}, {},
-                        {{}, plan, false, !body.isEmpty()}, {}, {}, body);
+                        {{}, plan, false, !body.isEmpty(), delivery == TabDelivery::Background ? currentSpace : QString()}, {}, {}, body);
     }
 
     void placement(const QString &selected)
@@ -3705,9 +3713,9 @@ private:
                 allocate({plan.anchor, plan.side, target.revision}, plan);
                 return;
             }
-            page->placement = newPaneInFolder(page, layout, target, plan, project, [this, current, plan](QStringList proposal) {
+            page->placement = newPaneInFolder(page, layout, target, plan, project, [this, current, plan](QStringList proposal, TabDelivery delivery) {
                 if (current())
-                    allocate(proposal, plan);
+                    allocate(proposal, plan, {}, delivery);
             });
         }, selected == "best" ? best : selected, *fence.keys);
     }
@@ -5346,7 +5354,8 @@ private:
                     return error("Allocation not confirmed. Check Operations before repeating the request.");
                 }
                 if (allocating)
-                    return run({"tabs"}, paneId(data["target"]), issued, {}, false, {}, {}, {data, launch.split, false, launch.program});
+                    return run({"tabs"}, paneId(data["target"]), issued, {}, false, {}, {},
+                               {data, launch.split, false, launch.program, launch.backgroundSpace});
             }
             if (!layout["tabs"].isArray()) {
                 if (!pending.operation.isEmpty()) return inspectLaunch(pending.operation, pending.instance, diagnostic, launch);
@@ -5456,11 +5465,14 @@ private:
             const auto request = startup ? data["allocation"].toObject() : launch.result;
             const auto pane = startup ? paneId(request["target"]) : select;
             const auto space = startup ? layout["space"].toString() : destination.isEmpty() ? currentSpace : destination;
-            const bool reflect = !request.isEmpty() && intent == visit && !interacting() &&
+            const bool background = !launch.backgroundSpace.isEmpty();
+            const bool appended = background && launch.seated(layout, anchorSeat, launch.backgroundSpace);
+            const bool reflect = !background && !request.isEmpty() && intent == visit && !interacting() &&
                 (startup ? LocalLaunch{request, {}} : launch).seated(layout, anchorSeat, space);
             if (launch.independent && reflect) unconfirmedLayout.clear();
             if (!request.isEmpty() && !launch.independent) {
                 if (reflect) launchWarning.clear();
+                else if (appended) launchWarning = "Background tab added · Input not requested. Check Operations for " + request["operation"].toString();
                 else launchWarning = (launch.program ? "Program recorded · Pane " : "Shell recorded · Pane ") + pane + " · Input not requested. Check Operations for " +
                                      request["operation"].toString();
             }
@@ -5518,7 +5530,8 @@ private:
             // or a different occupant must leave the original reminder intact.
             const bool delivered = reflect && active() && active()->current == pane && active()->isVisible();
             if (!request.isEmpty() && !startup) {
-                const QString summary = !delivered ? (launch.program ? "Program recorded. Check Operations." : "Shell recorded. Check Operations.") :
+                const QString summary = appended ? "Background tab added. Input not requested." :
+                    !delivered ? (launch.program ? "Program recorded. Check Operations." : "Shell recorded. Check Operations.") :
                     launch.independent ? "Independent shell placed." : !destination.isEmpty() ? "New space shell placed." :
                     launch.split.anchor.isEmpty() ? "New tab placed." : "New split placed.";
                 speakPlacement(pages, summary);

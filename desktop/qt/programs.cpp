@@ -135,10 +135,9 @@ void integration(QTreeWidgetItem *item, const QString &label)
     item->setData(0, Qt::AccessibleTextRole, item->text(0) + " · Terminal: " + item->text(1) + " · Integration: " + label);
 }
 
-using StartProgram = std::function<void(QString, QString, QByteArray)>;
-
 struct Destination {
     QString space, revision;
+    bool hasTab = false;
     StartProgram start;
     AgentChoices *agents = nullptr;
 };
@@ -201,6 +200,8 @@ public:
         status->setTextFormat(Qt::PlainText);
         status->setWordWrap(true);
         outer->addWidget(status);
+        auto *background = destination.hasTab ? new BackgroundTab(activation) : nullptr;
+        if (background) outer->addWidget(background);
         auto *buttons = new QHBoxLayout;
         auto *cancel = new QPushButton("Cancel");
         cancel->setObjectName("programCancel");
@@ -225,13 +226,14 @@ public:
             inspect();
             scroll->ensureWidgetVisible(details);
         });
-        activation.bind(create, [this, picker] {
+        activation.bind(create, [this, picker, background] {
             if (body.isEmpty() || !picker->isVisible() || !unchanged()) return invalidate();
+            const auto delivery = background ? background->delivery() : TabDelivery::Enter;
             auto start = this->destination.start;
             auto input = std::move(body);
             auto id = std::move(operation), token = std::move(proof);
             if (acceptLayer(this, picker) && acceptLayer(picker))
-                start(std::move(id), std::move(token), std::move(input));
+                start(std::move(id), std::move(token), std::move(input), delivery);
         });
         invalidate();
         open();
@@ -775,8 +777,8 @@ void showPrograms(QWidget *parent, const QJsonObject &instance)
     new Programs(parent, instance);
 }
 
-void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space,
-                   std::function<void(QString, QString, QByteArray)> start, AgentChoices *agents)
+void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
+                   StartProgram start, AgentChoices *agents)
 {
-    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), std::move(start), agents});
+    new Programs(parent, layout["instance"].toObject(), {space, layout["revision"].toString(), hasTab, std::move(start), agents});
 }

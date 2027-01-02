@@ -3,6 +3,7 @@
 #include "file_opener.h"
 #include "search.h"
 #include "review_log.h"
+#include "tab_delivery.h"
 #include <QCache>
 #include <QSet>
 #include <QString>
@@ -117,4 +118,4 @@ struct ProjectVisit {
 enum class ProjectAccess { Observe, Catalog, Host };
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell);
+                  ProjectVisit visit, ProjectAccess access, ReviewLog record, StartTab openShell);

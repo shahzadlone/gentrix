@@ -18,7 +18,8 @@ namespace {
 class NewFolder final : public QDialog {
 public:
     NewFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-              std::function<void(QStringList)> start, const SplitPlan &plan = {}, const QString &project = {}, const QString &root = {})
+              StartTab start, const SplitPlan &plan = {}, const QString &project = {}, const QString &root = {},
+              TabDelivery delivery = TabDelivery::Enter)
         : QDialog(parent), owner(layout["instance"].toObject()), revision(layout["revision"].toString()),
           space(space), project(project), root(root), origin(origin), start(std::move(start))
     {
@@ -126,6 +127,10 @@ public:
               "No terminal input or project setup is copied.");
         note->setWordWrap(true);
         box->addWidget(note);
+        auto *background = !split && !origin.tab.isEmpty() ? new BackgroundTab(activation) : nullptr;
+        if (background) outer->addWidget(background);
+        if (delivery == TabDelivery::Background)
+            outer->addWidget(new QLabel("Background tab · No input requested. Reminder stays in Operations."));
         auto *buttons = new QHBoxLayout;
         auto *cancel = new QPushButton("Cancel");
         cancel->setAutoDefault(false);
@@ -154,13 +159,14 @@ public:
         connect(browse, &QPushButton::clicked, this, [this] { browseStartingFolder(this, path); });
         connect(review, &QPushButton::clicked, this, &NewFolder::inspect);
         connect(review, &QPushButton::clicked, this, [this, scroll] { scroll->ensureWidgetVisible(details); });
-        activation.bind(create, [this] {
+        activation.bind(create, [this, background, delivery] {
             if (proposal.isEmpty())
                 return;
+            const auto choice = background ? background->delivery() : delivery;
             auto args = std::move(proposal);
             auto launch = std::move(this->start);
             auto *catalog = !this->project.isEmpty() && placement.isEmpty() ? qobject_cast<QDialog *>(parentWidget()) : nullptr;
-            if (acceptLayer(this, catalog)) launch(std::move(args));
+            if (acceptLayer(this, catalog)) launch(std::move(args), choice);
         });
         if (!project.isEmpty()) {
             limits->requireLimits();
@@ -312,7 +318,7 @@ private:
     const QJsonObject owner;
     const QString revision, space, project, root;
     const Ticket origin;
-    std::function<void(QStringList)> start;
+    StartTab start;
     QStringList placement, proposal;
     QJsonObject expected;
     quint64 generation = 0;
@@ -330,7 +336,7 @@ private:
 } // namespace
 
 QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticket &origin, const SplitPlan &plan,
-                         const QString &project, std::function<void(QStringList)> start)
+                         const QString &project, StartTab start)
 {
     auto *dialog = new NewFolder(parent->window(), layout, origin.space, origin, std::move(start), plan, project);
     QObject::connect(dialog, &QDialog::rejected, parent, [parent] { parent->setFocus(); });
@@ -338,13 +344,13 @@ QDialog *newPaneInFolder(QWidget *parent, const QJsonObject &layout, const Ticke
 }
 
 void newProjectTab(QDialog *catalog, const QJsonObject &layout, const QString &space, const QString &project,
-                   const QString &root, std::function<void(QStringList)> start)
+                   const QString &root, TabDelivery delivery, StartTab start)
 {
-    new NewFolder(catalog, layout, space, {}, std::move(start), {}, project, root);
+    new NewFolder(catalog, layout, space, {}, std::move(start), {}, project, root, delivery);
 }
 
 void newTabInFolder(QWidget *parent, const QJsonObject &layout, const QString &space, const Ticket &origin,
-                    std::function<void(QStringList)> start)
+                    StartTab start)
 {
     new NewFolder(parent, layout, space, origin, std::move(start));
 }

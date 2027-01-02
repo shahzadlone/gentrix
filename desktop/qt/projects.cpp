@@ -1031,7 +1031,7 @@ private:
 class ProjectsDialog final : public QDialog {
 public:
     ProjectsDialog(QWidget *parent, const QString &space, const QString &spaceName,
-                   const QJsonObject &layout, ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell)
+                   const QJsonObject &layout, ProjectVisit visit, ProjectAccess access, ReviewLog record, StartTab openShell)
         : QDialog(parent), space(space), writable(access != ProjectAccess::Observe), host(access == ProjectAccess::Host),
           record(std::move(record)),
           guard{"--instance", layout["instance"].toObject()["boot"].toString(), layout["instance"].toObject()["keeper"].toString()}
@@ -1079,6 +1079,7 @@ public:
         visit.jump = [this, jump = std::move(visit.jump)](ProjectReading point) {
             if (acceptLayer(this)) jump(std::move(point));
         };
+        auto *background = host && !visit.origin.tab.isEmpty() ? new BackgroundTab(activation) : nullptr;
         const auto adoption = std::move(visit.adoption);
         originals = new ProjectOriginals(this, list, guide, std::move(visit), instance, [this] {
             if (pages->currentWidget() != form && catalogAvailable) selectionChanged();
@@ -1098,6 +1099,7 @@ public:
         shells->addWidget(destination, 1);
         shells->addWidget(capped);
         items->addLayout(shells);
+        if (background) items->addWidget(background);
 
         pages->addWidget(form);
         auto *fields = new QVBoxLayout(form);
@@ -1238,20 +1240,22 @@ public:
         });
         activation.bind(save, [this] { adopt(); });
         connect(list, &QTreeWidget::currentItemChanged, this, &ProjectsDialog::selectionChanged);
-        catalogChoice.bind(capped, guide, [this, layout, openShell] {
+        const auto delivery = [background] { return background ? background->delivery() : TabDelivery::Enter; };
+        catalogChoice.bind(capped, guide, [this, layout, openShell, delivery] {
             const auto project = selectedId();
             if (!validId(project)) return;
             const auto root = list->currentItem()->text(1);
-            newProjectTab(this, layout, this->space, project, root, [this, project, root, openShell](QStringList proposal) {
+            newProjectTab(this, layout, this->space, project, root, delivery(), [this, project, root, openShell](QStringList proposal, TabDelivery choice) {
                 if (capped->isEnabled() && selectedId() == project && list->currentItem()->text(1) == root && acceptLayer(this))
-                    openShell(std::move(proposal));
+                    openShell(std::move(proposal), choice);
             });
         });
-        catalogChoice.bind(launch, guide, [this, openShell = std::move(openShell)] {
+        catalogChoice.bind(launch, guide, [this, delivery, openShell = std::move(openShell)] {
             const auto project = selectedId();
             if (!validId(project)) return;
             const auto root = list->currentItem()->text(1);
-            if (acceptLayer(this)) openShell({"--project", project, root});
+            const auto choice = delivery();
+            if (acceptLayer(this)) openShell({"--project", project, root}, choice);
         });
         const bool dropped = writable && !adoption.isEmpty();
         const auto existing = dropped ? adoption["existing"].toString() : QString();
@@ -2783,7 +2787,7 @@ void ProjectInspector::refresh()
 }
 
 void openProjects(QWidget *parent, const QString &space, const QString &spaceName, const QJsonObject &layout,
-                  ProjectVisit visit, ProjectAccess access, ReviewLog record, std::function<void(QStringList)> openShell)
+                  ProjectVisit visit, ProjectAccess access, ReviewLog record, StartTab openShell)
 {
     new ProjectsDialog(parent, space, spaceName, layout, std::move(visit), access, std::move(record), std::move(openShell));
 }

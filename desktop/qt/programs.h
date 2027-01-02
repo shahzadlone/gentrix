@@ -1,5 +1,6 @@
 #pragma once
 
+#include "tab_delivery.h"
 #include <QByteArray>
 #include <QJsonObject>
 #include <QList>
@@ -19,6 +20,6 @@ struct AgentChoices {
 };
 
 void showPrograms(QWidget *parent, const QJsonObject &instance);
-void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space,
-                   std::function<void(QString operation, QString review, QByteArray body)> start,
-                   AgentChoices *agents = nullptr);
+using StartProgram = std::function<void(QString operation, QString review, QByteArray body, TabDelivery delivery)>;
+void chooseProgram(QWidget *parent, const QJsonObject &layout, const QString &space, bool hasTab,
+                   StartProgram start, AgentChoices *agents);
