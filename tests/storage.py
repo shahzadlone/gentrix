@@ -2272,6 +2272,69 @@ while True: signal.pause()
         self.cli(*park, *pairs[2:], *pairs[:2], failure='Conflict')
         self.assertEqual(json.loads(self.cli('tabs'))['layout'], after)
 
+    def unsealed_space_rename(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        space = self.cli('space-new', 'Before')
+        saved = json.loads(self.cli('saved'))['checkpoint']['layout']
+        owner = saved['instance']
+        command = ('space-rename', owner['boot'], owner['keeper'], space)
+        stop(self.node)
+        self.restricted_node(b'rename')
+        self.cli(*command, saved['revision'], '--operation', OP, data=b'Not sealed', failure='Unknown')
+        self.blocked('full', pane)
+        live = json.loads(self.cli('tabs'))['layout']
+        self.assertEqual(live, dict(saved, revision=str(int(saved['revision']) + 1),
+                                    renames='1', spaces=[dict(id=space, name='Not sealed')]))
+        self.cli(*command, live['revision'], data=b'No dispatch', failure='StorageBlocked')
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], live)
+        self.cli('send', pane, data=b'preserved')
+        self.cli('wait-output', pane, '3', '--screen', 'preserved')
+        self.assertEqual(self.cli('capture', pane), 'preserved')
+        return command, saved, live
+
+    def test_unsealed_rename_inspection_keeps_newer_live_name_and_never_replays(self):
+        command, saved, live = self.unsealed_space_rename()
+        self.restart()
+        owner = live['instance']
+        pending = dict(operation=OP, instance=owner, sameKeeper=True)
+        receipt = ('receipt', OP, '--instance', owner['boot'], owner['keeper'])
+        self.assertEqual(json.loads(self.cli(*receipt)),
+                         dict(operation=OP, instance=owner, state='unpublished', outcome=None))
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [pending])
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint']['layout'], saved)
+        cursor = json.loads(self.cli('events'))['resume']
+        self.cli(*command, live['revision'], data=b'After')
+        current = json.loads(self.cli('saved'))['checkpoint']
+        self.assertEqual(current['layout']['spaces'], [dict(id=command[-1], name='After')])
+        expected = dict(renamed_space=dict(operation=OP, instance=owner, space=command[-1], revision=live['revision']))
+        self.assertEqual(json.loads(self.cli('inspect', OP)), expected)
+        self.assertEqual(json.loads(self.cli(*receipt))['outcome'], expected)
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [])
+        self.restart()
+        self.assertEqual(json.loads(self.cli(*command, saved['revision'], '--operation', OP, data=b'Not sealed')), expected)
+        self.assertEqual(json.loads(self.cli('saved'))['checkpoint'], current)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], current['layout'])
+        changes = [e['activity']['space_renamed'] for e in json.loads(self.cli('events', '--after', cursor))['events']
+                   if 'space_renamed' in e['activity']]
+        self.assertEqual([c['revision'] for c in changes], [current['layout']['revision']])
+
+    def test_cold_rename_decision_never_substitutes_a_same_name_space(self):
+        command, saved, live = self.unsealed_space_rename()
+        self.restart(cold=True)
+        pending = dict(operation=OP, instance=saved['instance'], sameKeeper=False)
+        desk = json.loads(self.cli('desk'))
+        self.assertEqual(desk['interrupted']['layout'], saved)
+        replacement = self.cli('space-new', 'Before')
+        self.assertNotEqual(replacement, command[-1])
+        self.cli(*command, saved['revision'], '--operation', OP, data=b'Not sealed', failure='Stale')
+        self.cli('inspect', OP, failure='Stale')
+        self.assertEqual(json.loads(self.cli('pending'))['pending'], [pending])
+        now = json.loads(self.cli('tabs'))['layout']
+        self.assertNotEqual(now['instance'], live['instance'])
+        self.assertEqual(now['spaces'], [dict(id=replacement, name='Before')])
+        self.assertNotIn('renames', now)
+        self.assertEqual(now['tabs'], [])
+
     def test_inspect_repairs_receipt_only_on_the_original_keeper(self):
         first = self.cli('open', '--', '/bin/cat')
         self.assertEqual(json.loads(self.cli('pending')), {'pending': []})
