@@ -69,6 +69,10 @@ class Upgrade(runtime.LocalDesk):
         self.assertEqual(description['instance'], original)
         names = {item['capability'] for item in description['methods']}
         self.assertIn('terminal.key', names)
+        self.assertNotIn('terminal.submit', names)
+        self.cli('paste', pane, '--submit', '--generation', initial['grants']['writer']['generation'],
+                 '--target', json.dumps(initial['target']), data=b'wrong', failure='unavailable on this host')
+        self.assertEqual(self.status(pane), initial)
         self.assertIn('operation.pending', names)
         self.assertIn('operation.receipt', names)
         self.assertIn('layout.interrupted', names)
@@ -270,7 +274,7 @@ class Upgrade(runtime.LocalDesk):
         for mode in ('--command', '--output'):
             self.assertEqual(json.loads(self.cli('search-output', mode, data=b'preserved', failure='Unsupported')),
                              {'refused': 'unsupported'})
-        for method in ('terminal.maintain', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
+        for method in ('terminal.maintain', 'terminal.submit', 'pane.transfer', 'shell.directory', 'shell.split_directory', 'shell.first_slot', 'shell.managed',
                        'shell.managed_project', 'shell.managed_project_split',
                        'run.stop', 'pane.close', 'run.emergency', 'pane.retention', 'viewport.release', 'pane.arrange_history',
                        'pane.arrange_group', 'viewport.image_notice'):

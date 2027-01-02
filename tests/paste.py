@@ -170,6 +170,96 @@ with open('gestures', 'wb') as log:
         self.assertEqual(self.cli('capture', pane, *pin), 'first-second\nconfirmed first-second')
         self.assertEqual(self.status(pane)['grants']['size'], changed['grants']['size'])
 
+    def test_explicit_submit_requires_an_exact_free_turn_and_never_replays(self):
+        # Keep plain paste enabled regardless of the system readline defaults.
+        pane = self.cli('open', '--', '/bin/bash', '--noprofile', '--norc', '--noediting', '-i')
+        self.cli('wait-output', pane, '3', '--screen', 'gx-ready>')
+        before = self.status(pane)
+        pin = ('--target', json.dumps(before['target']))
+        guard = ('--generation', '0', *pin)
+        submit = ('paste', pane, '--submit')
+        self.cli(*submit, *pin, data=b'wrong', failure='requires --generation')
+        self.cli(*submit, '--generation', '0', data=b'wrong', failure='requires --target')
+        for invalid in (b'', b'\r\n', b'  \n', b'\t', b'\xff', b'bad\r', b'read\nagain\n', b'a' * 16385 + b'\r\n'):
+            self.cli(*submit, *guard, data=invalid, failure='nonblank' if not invalid.strip() else 'invalid paste')
+        self.assertEqual(self.status(pane), before)
+        command = b'echo exactly-once >> proof'
+        self.assertEqual(self.cli(*submit, *guard, data=command + b'\r\n'), str(len(command)))
+        self.cli(*submit, *guard, data=command, failure='Stale')
+        self.assertEqual(self.cli(*submit, '--generation', '1', *pin, data=b'exit 14\n'), '7')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 14)
+        self.assertEqual((self.root / 'proof').read_bytes(), b'exactly-once\n')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '2')
+
+    def test_bracketed_submit_finishes_before_one_live_encoded_enter(self):
+        pane = self.probe(r'''
+with open('gestures', 'wb') as log:
+    def through(marker):
+        data = bytearray()
+        while not data.endswith(marker):
+            data.extend(os.read(0, 4096))
+        log.write(data)
+    through(b'\r')
+    os.write(1, b'\x1b[>11ukitty-ready')
+    through(b'!')
+''')
+        pin = ('--target', json.dumps(self.status(pane)['target']))
+        self.cli('paste', pane, '--submit', '--generation', '0', *pin, data=b'wrong', failure='Stale')
+        submit = ('paste', pane, '--bracketed', '--submit', '--generation')
+        self.assertEqual(self.cli(*submit, '1', *pin, data=b'one\n\n'), '4')
+        self.cli('wait-output', pane, '3', '--screen', 'kitty-ready')
+        expected = bytearray(b'\x1b[200~one\n\x1b[201~\r')
+        for i, n in enumerate((1, 16384, 16385, 65536), start=2):
+            body = b'a' * n if n <= 16384 else b'x' * 16383 + 'é'.encode() + b'\t' * (n - 16385)
+            self.assertEqual(self.cli(*submit, str(i), *pin, data=body + b'\r\n'), str(n))
+            expected.extend(b'\x1b[200~' + body + b'\x1b[201~\x1b[13u\x1b[13;1:3u')
+        for bad in (b'\x1b[201~', b'\t\n', b'a' * 65537 + b'\n', b'a' * 65536 + b'\r\nextra'):
+            self.cli(*submit, '6', *pin, data=bad, failure='invalid paste' if bad.strip() else 'nonblank')
+        self.cli('send', pane, data=b'!')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual((self.root / 'gestures').read_bytes(), expected + b'!')
+
+    def test_stopped_submit_can_only_finish_the_delimiter(self):
+        os.mkfifo(self.root / 'drain')
+        pane = self.probe(r'''
+start = os.read(0, 6)
+os.write(1, b'prefix-read')
+with open('drain') as f: f.readline()
+with open('bytes', 'wb') as f:
+    data = bytearray(start)
+    while b'\x1b[201~' not in data:
+        data.extend(os.read(0, 4096))
+    f.write(data)
+    os.write(1, b'framing-drained')
+    while True:
+        data = os.read(0, 4096)
+        f.write(data)
+        if data.endswith(b'!'): break
+''')
+        pin = ('--target', json.dumps(self.status(pane)['target']))
+        with sp.Popen([self.bin / 'gentrix', 'paste', pane, '--bracketed', '--submit', '--generation', '0', *pin],
+                      cwd=self.root, env=self.env, stdin=sp.PIPE, stdout=sp.PIPE, stderr=sp.PIPE) as process:
+            process.stdin.write(b'a' * 65536)
+            process.stdin.close()
+            self.cli('wait-output', pane, '3', '--screen', 'prefix-read')
+            controls = json.loads(self.cli('controls', pane))
+            self.assertTrue(controls['paste']['pending'])
+            self.assertIsNotNone(controls['grants']['writer']['owner'])
+            self.cli('key', pane, 'Enter', *pin, failure='Busy')
+            self.assertNotEqual(process.wait(timeout=5), 0)
+            self.assertIn(b'paste stopped after', process.stderr.read())
+            self.assertEqual(process.stdout.read(), b'')
+        with (self.root / 'drain').open('w') as f:
+            print('continue', file=f)
+        self.cli('wait-output', pane, '3', '--screen', 'framing-drained')
+        receipt = json.loads(self.cli('controls', pane))['paste']['interrupted']
+        self.assertFalse(receipt['uncertain'])
+        self.assertLess(receipt['written'], 65536)
+        self.cli('ack-paste', pane, receipt['generation'], *pin)
+        self.cli('send', pane, data=b'!')
+        self.assertEqual(json.loads(self.cli('wait', pane, '3'))['exit'], 0)
+        self.assertEqual((self.root / 'bytes').read_bytes(), b'\x1b[200~' + b'a' * receipt['written'] + b'\x1b[201~!')
+
     def test_bounds_and_bracketed_paste_are_exact(self):
         sizes = (1, 16383, 16384, 16385, 65535, 65536)
         pane = self.probe('''

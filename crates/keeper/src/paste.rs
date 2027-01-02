@@ -25,6 +25,7 @@ struct Insertion {
     offset: usize,
     generation: Revision,
     bracketed: bool,
+    submit: bool,
     until: Instant,
     reply: Option<Sender<Outcome>>,
 }
@@ -74,7 +75,7 @@ impl Paste {
         reply: Sender<Outcome>,
     ) {
         let result = (|| {
-            let bracketed = input.kind != InputKind::PlainPaste;
+            let bracketed = !matches!(input.kind, InputKind::PlainPaste | InputKind::PlainSubmit);
             if vt.modes().map_err(|_| Refusal::Offline)?.bracketed_paste != bracketed {
                 return Err(Refusal::Stale);
             }
@@ -91,7 +92,7 @@ impl Paste {
                 self.staged.append(&mut chunk);
                 return Ok(None);
             }
-            if input.kind == InputKind::PasteEnd {
+            if matches!(input.kind, InputKind::PasteEnd | InputKind::PasteSubmitEnd) {
                 self.staged.append(&mut chunk);
                 chunk = std::mem::take(&mut self.staged);
             }
@@ -110,6 +111,10 @@ impl Paste {
                     offset: 0,
                     generation: input.generation,
                     bracketed,
+                    submit: matches!(
+                        input.kind,
+                        InputKind::PlainSubmit | InputKind::PasteSubmit | InputKind::PasteSubmitEnd
+                    ),
                     until: Instant::now() + Duration::from_secs(2),
                     reply: Some(reply),
                 })
@@ -125,7 +130,7 @@ impl Paste {
         }
     }
 
-    pub fn flush(&mut self, pty: &mut Pty, vt: &Terminal, eof: bool) {
+    pub fn flush(&mut self, pty: &mut Pty, vt: &mut Terminal, eof: bool) {
         let Some(p) = &mut self.pending else {
             return;
         };
@@ -151,24 +156,66 @@ impl Paste {
                     return;
                 }
                 Err(_) => {
-                    if let Some(reply) = p.reply.take() {
-                        self.interrupted = Some(p.receipt(true));
-                        let _ = reply.send(Outcome::Refused(Refusal::Unknown));
-                    }
-                    self.pending = None;
+                    self.unknown();
                     return;
                 }
             }
         }
-        if p.offset == p.body.len() {
-            if let Some(reply) = p.reply.take() {
-                let _ = reply.send(Outcome::Written {
-                    bytes: p.payload_written(),
-                });
+        if p.offset != p.body.len() {
+            return;
+        }
+        // A stopped insertion may still owe a closing delimiter, never Enter.
+        // Keep the same write barrier through the encoded key and its release.
+        if p.submit && p.reply.is_some() {
+            match enter(pty, vt) {
+                Ok(()) => (),
+                Err(e)
+                    if matches!(
+                        e.kind(),
+                        io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted
+                    ) =>
+                {
+                    return;
+                }
+                Err(_) => {
+                    self.unknown();
+                    return;
+                }
             }
-            self.pending = None;
+        }
+        if let Some(reply) = p.reply.take() {
+            let _ = reply.send(Outcome::Written {
+                bytes: p.payload_written(),
+            });
+        }
+        self.pending = None;
+    }
+
+    fn unknown(&mut self) {
+        let mut p = self.pending.take().unwrap();
+        if let Some(reply) = p.reply.take() {
+            self.interrupted = Some(p.receipt(true));
+            let _ = reply.send(Outcome::Refused(Refusal::Unknown));
         }
     }
+}
+
+// Encode only when the complete payload and framing have been written. An
+// ambiguous short key write must never resume at a suffix or repeat the press.
+fn enter(pty: &mut Pty, vt: &mut Terminal) -> io::Result<()> {
+    let mut out = [0; 512];
+    let (press, release) = vt.key(13, 1, 0, "", &mut out)?;
+    let mut len = press.len();
+    if len == 0 {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    if release {
+        len += vt.key(13, 3, 0, "", &mut out[len..])?.0.len();
+    }
+    if pty.write(&out[..len])? != len {
+        return Err(io::ErrorKind::WriteZero.into());
+    }
+    Ok(())
 }
 
 impl Insertion {

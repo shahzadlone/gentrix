@@ -574,6 +574,10 @@ fn method(action: &Action) -> &'static str {
             kind: InputKind::Mouse,
             ..
         }) => "terminal.mouse",
+        Action::Input(Input {
+            kind: InputKind::PlainSubmit | InputKind::PasteSubmit | InputKind::PasteSubmitEnd,
+            ..
+        }) => "terminal.submit",
         Action::Input(input) if input.kind != InputKind::Bytes => "terminal.paste",
         Action::Input(_)
         | Action::Grant {
@@ -831,6 +835,12 @@ impl Channel {
             Action::History { styled: true, .. } | Action::Marked { styled: true, .. } => {
                 self.methods.iter().any(|m| m == "pane.styled")
             }
+            Action::Input(Input {
+                kind: InputKind::PlainSubmit | InputKind::PasteSubmit | InputKind::PasteSubmitEnd,
+                ..
+            }) => ["terminal.input", "terminal.paste", "terminal.key"]
+                .into_iter()
+                .all(|name| self.methods.iter().any(|m| m == name)),
             Action::Maintain { .. }
             | Action::Input(Input {
                 kind: InputKind::Key | InputKind::Mouse,
@@ -1277,6 +1287,7 @@ impl Peer {
                         | "pane.close"
                         | "terminal.maintain"
                         | "terminal.clear_prompt"
+                        | "terminal.submit"
                         | "pane.marked"
                         | "program.reports"
                         | "program.blocked"

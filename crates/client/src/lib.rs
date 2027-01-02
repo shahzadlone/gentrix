@@ -424,23 +424,37 @@ impl View {
         self.input(InputKind::Bytes, bytes)
     }
     pub fn paste(&mut self, bytes: &[u8], bracketed: bool) -> io::Result<usize> {
+        self.insert(bytes, bracketed, false)
+    }
+    /// One keeper gesture; the byte count excludes the encoded Enter.
+    pub fn paste_and_enter(&mut self, bytes: &[u8], bracketed: bool) -> io::Result<usize> {
+        if !self.client.supports("terminal.submit") {
+            return Err(io::Error::other(Refused(Refusal::Unsupported)));
+        }
+        self.insert(bytes, bracketed, true)
+    }
+    fn insert(&mut self, bytes: &[u8], bracketed: bool, submit: bool) -> io::Result<usize> {
         validate_paste(bytes, bracketed)
             .map_err(|_| io::Error::other("invalid paste length, UTF-8 or control character"))?;
         if bytes.len() <= INPUT_MAX {
-            return self.input(
-                if bracketed {
-                    InputKind::Paste
-                } else {
-                    InputKind::PlainPaste
-                },
-                bytes,
-            );
+            let kind = match (bracketed, submit) {
+                (true, true) => InputKind::PasteSubmit,
+                (false, true) => InputKind::PlainSubmit,
+                (true, false) => InputKind::Paste,
+                (false, false) => InputKind::PlainPaste,
+            };
+            return self.input(kind, bytes);
         }
         let chunks = bytes.chunks(INPUT_MAX);
         let last = chunks.len() - 1;
         for (index, chunk) in chunks.enumerate() {
             if index == last {
-                return self.input(InputKind::PasteEnd, chunk);
+                let kind = if submit {
+                    InputKind::PasteSubmitEnd
+                } else {
+                    InputKind::PasteEnd
+                };
+                return self.input(kind, chunk);
             }
             let kind = if index == 0 {
                 InputKind::PasteStart

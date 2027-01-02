@@ -151,9 +151,11 @@ impl Control {
                 | InputKind::Key
                 | InputKind::Mouse
                 | InputKind::Paste
-                | InputKind::PlainPaste,
+                | InputKind::PlainPaste
+                | InputKind::PlainSubmit
+                | InputKind::PasteSubmit,
             )
-            | (true, InputKind::PasteEnd) => false,
+            | (true, InputKind::PasteEnd | InputKind::PasteSubmitEnd) => false,
             (false, InputKind::PasteStart) | (true, InputKind::PasteMore) => true,
             _ => return Err(Refusal::Conflict),
         };

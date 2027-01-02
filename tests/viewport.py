@@ -500,6 +500,21 @@ os.read(0, 1)
         self.assertEqual(rpc(link=dict(cell, frame=alt['frame'], column=0))['link']['uri'], 'urn:sample:item')
         self._detach()
 
+    def test_submit_requires_both_gestures_and_its_own_capability(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        initial = self.status(pane)
+        target = initial['target']
+        methods = {'terminal.key', 'terminal.input', 'terminal.paste', 'terminal.submit'}
+        for missing in sorted(methods):
+            for kind in ('plain_submit', 'paste_submit', 'paste_submit_end'):
+                rpc, _ = self._connect(target, sorted(methods - {missing}))
+                event = dict(target=target, view='1' * 32, generation='1', sequence='1', kind=kind, length=1)
+                # A missing capability must close the channel before reading
+                # payload bytes, not just reject a later writer check.
+                with self.assertRaises(EOFError):
+                    rpc(input=event)
+        self.assertEqual(self.status(pane), initial)
+
     def test_marked_captures_are_observational_and_never_rebased(self):
         self._mouse_guest(b'\x1b]133;A\x07$ \x1b]133;B\x07command\r\n'
                           b'\x1b]133;C;cmdline_url=not-displayed\x07' + b'a' * 81 + b'\r\n'

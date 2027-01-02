@@ -227,6 +227,11 @@ pub enum InputKind {
     PasteStart,
     PasteMore,
     PasteEnd,
+    // Only a complete insertion can request Enter. Staged chunks alone
+    // carry no authority to submit, including on disconnect or timeout.
+    PlainSubmit,
+    PasteSubmit,
+    PasteSubmitEnd,
 }
 
 /// `terminal.key`: action (press, repeat, release), Shift/Alt/Ctrl mask,
@@ -367,6 +372,8 @@ impl Resource {
             "terminal.input"
             | "terminal.key"
             | "terminal.mouse"
+            | "terminal.paste"
+            | "terminal.submit"
             | "terminal.resize"
             | "terminal.maintain"
             | "terminal.clear_prompt"

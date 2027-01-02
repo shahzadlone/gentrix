@@ -570,7 +570,8 @@ impl Owner {
                 self.drain(&mut buf)?;
                 self.flush_replies()?;
             }
-            self.paste.flush(&mut self.pty, &self.terminal, self.eof);
+            self.paste
+                .flush(&mut self.pty, &mut self.terminal, self.eof);
             if deadline.is_some() {
                 self.projection.expire(Instant::now(), fds[3].revents != 0);
             }

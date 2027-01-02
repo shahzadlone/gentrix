@@ -75,7 +75,15 @@ fn only_one_racer_gets_input_and_the_reader_owns_size() {
             c.begin(&input(a, 2, InputKind::Mouse)),
             Err(Refusal::Conflict)
         );
-        c.begin(&input(a, 2, InputKind::PasteEnd)).unwrap();
+        for kind in [InputKind::PlainSubmit, InputKind::PasteSubmit] {
+            assert_eq!(c.begin(&input(a, 2, kind)), Err(Refusal::Conflict));
+        }
+        let end = if a == 1 {
+            InputKind::PasteEnd
+        } else {
+            InputKind::PasteSubmitEnd
+        };
+        c.begin(&input(a, 2, end)).unwrap();
         c.written();
         c.change(view(a), Right::Write, Revision(1), false).unwrap();
         c.change(view(b), Right::Write, Revision(2), true).unwrap();
@@ -102,6 +110,9 @@ fn disconnect_mid_fragment_and_reconnect_fences_previous_target() {
         c.begin(&input(1, 2, InputKind::PasteEnd)),
         Err(Refusal::Stale)
     );
+    let mut incomplete = input(2, 1, InputKind::PasteSubmitEnd);
+    incomplete.generation = Revision(2);
+    assert_eq!(c.begin(&incomplete), Err(Refusal::Conflict));
     let mut fresh = input(2, 1, InputKind::Bytes);
     fresh.generation = Revision(2);
     for stale in [
@@ -137,6 +148,8 @@ fn document_is_a_view_without_terminal_authority() {
         "terminal.input",
         "terminal.key",
         "terminal.mouse",
+        "terminal.paste",
+        "terminal.submit",
         "terminal.maintain",
         "terminal.clear_prompt",
         "run.signal",

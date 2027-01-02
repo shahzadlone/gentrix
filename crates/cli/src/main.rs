@@ -294,6 +294,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
       Ctrl+, Alt+, Shift+ with an unshifted US key, or optional modifiers with Enter, Escape, Tab,\n\
       Space, Backspace, Insert, Delete, Left, Right, Up, Down, Home, End, PageUp, PageDown, F1–F25 or KP0–KP9\n\
   gentrix paste PANE [--bracketed] [--generation REV] [--target JSON]  (UTF-8 stdin, explicit expected mode)\n\
+  gentrix paste PANE [--bracketed] --submit --generation REV --target JSON  (remove one final LF or CRLF, insert then press Enter)\n\
   gentrix paste-status PANE [--target JSON]\n\
   gentrix ack-paste PANE WRITER_GENERATION [--target JSON]\n\
   gentrix reports PANE [--target JSON]  (private OSC 7501 claims, not verified requests)\n\
@@ -1694,17 +1695,48 @@ fn run() -> io::Result<()> {
                 ("key", args) => keys::send(client, target, args, generation)?,
                 ("send" | "paste", args) => {
                     let paste = command == "paste";
-                    let bracketed = match args {
-                        [] => false,
-                        [flag] if paste && flag == "--bracketed" => true,
+                    let (bracketed, submit) = match args {
+                        [] => (false, false),
+                        [flag] if paste && flag == "--bracketed" => (true, false),
+                        [flag] if paste && flag == "--submit" => (false, true),
+                        [mode, flag] if paste && mode == "--bracketed" && flag == "--submit" => {
+                            (true, true)
+                        }
                         _ => return Err(invalid()),
                     };
+                    if submit {
+                        if generation.is_none() {
+                            return Err(io::Error::other(
+                                "--submit requires --generation REV --target JSON",
+                            ));
+                        }
+                        if !client.supports("terminal.submit") {
+                            return Err(io::Error::other(
+                                "Paste and Enter unavailable on this host; nothing sent",
+                            ));
+                        }
+                    }
                     // Take no writer while stdin can stall. A writer turn during
                     // the read invalidates this observation even after detach.
                     let mut view = client.attach_idle(target, Right::Write, generation)?;
                     let max = if bracketed { PASTE_MAX } else { INPUT_MAX };
                     let mut buf = Vec::new();
-                    io::stdin().take(max as u64 + 1).read_to_end(&mut buf)?;
+                    // Leave one byte beyond the allowed payload and optional
+                    // CRLF so an oversized stream cannot look complete.
+                    io::stdin()
+                        .take(max as u64 + if submit { 3 } else { 1 })
+                        .read_to_end(&mut buf)?;
+                    if submit {
+                        if buf.ends_with(b"\n") {
+                            buf.pop();
+                            if buf.ends_with(b"\r") {
+                                buf.pop();
+                            }
+                        }
+                        if buf.trim_ascii().is_empty() {
+                            return Err(io::Error::other("--submit requires nonblank text"));
+                        }
+                    }
                     if paste {
                         validate_paste(&buf, bracketed).map_err(|_| {
                             io::Error::other("invalid paste length, UTF-8 or control character")
@@ -1713,7 +1745,11 @@ fn run() -> io::Result<()> {
                         return Err(io::Error::other("send expects 1 to 16384 bytes"));
                     }
                     view.grant(Right::Write)?;
-                    let n = if paste {
+                    let n = if submit {
+                        view.paste_and_enter(&buf, bracketed).map_err(|e| io::Error::other(format!(
+                            "Paste and Enter: {e}; inspect the terminal before further input; not retried"
+                        )))?
+                    } else if paste {
                         view.paste(&buf, bracketed)?
                     } else {
                         view.send(&buf)?
