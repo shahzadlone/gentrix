@@ -6,8 +6,9 @@
 extern "C" {
 #endif
 
-enum { GX_ABI = 18, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
-       GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9, GX_COLD_VIEW = 10, GX_COLD_IDLE = 11 };
+enum { GX_ABI = 19, GX_VIEW = 1, GX_WRITER = 2, GX_FINISHED = 3, GX_ERROR = 4, GX_RELEASED = 5, GX_IDLE = 6,
+       GX_SELECTED = 7, GX_TEMP_VIEW = 8, GX_TEMP_WRITER = 9, GX_COLD_VIEW = 10, GX_COLD_IDLE = 11,
+       GX_BOUND_VIEW = 13, GX_BOUND_WRITER = 14, GX_BOUND_IDLE = 15 };
 enum { GX_CLEAR = 1, GX_PURGE = 2, GX_RESET = 3, GX_CLEAR_ABOVE = 4 };
 const char *gx_desktop_version(void); // borrowed for the process lifetime
 typedef struct GxView GxView;
@@ -86,7 +87,8 @@ int gx_review_emergency(const uint8_t *data, size_t len);
 // initial input. GX_IDLE waits for an explicit request. Address is a pane
 // ID, except for JSON tuples (at most 1024 bytes): GX_SELECTED observes
 // [task, target, space, tab, tabRevision]; GX_TEMP_* pins [operation, target].
-// GX_COLD_* pins one full Target object, initially with no reader or fd.
+// GX_BOUND_* and GX_COLD_* pin a full Target object before the first frame.
+// Only GX_COLD_* starts without a reader or fd and may later suspend.
 GxView *gx_open(uint32_t abi, size_t frame_size, const uint8_t *address, size_t len, uint32_t access);
 int gx_notify_fd(const GxView *view); // borrowed fd, wake via QSocketNotifier
 // Zero reveals a view immediately. Never throttles input, grants, geometry or the keeper.

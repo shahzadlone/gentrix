@@ -183,8 +183,12 @@ public:
         return (reported ? programLabel(source, false) : source) + " · " + id.left(6) + suffix + markDescription();
     }
 
-    void setTitle(const QString &title, bool live, const QString &state, TabMark icon)
+    void setTitle(const QString &title, bool live, const QString &state, TabMark icon, bool offline)
     {
+        if (disconnected != offline) {
+            disconnected = offline;
+            update();
+        }
         if (icon != mark) {
             mark = icon;
             updateDescription();
@@ -298,6 +302,13 @@ protected:
             QPainter painter(this);
             drawTabMark(painter, mark, {width() - 9, height() / 2}, palette().buttonText().color());
         }
+        if (disconnected) {
+            // A broken underline survives maps-only mode, elision and Alt
+            // overlays without taking the pin or the user's icon position.
+            QPainter painter(this);
+            painter.setPen(QPen(palette().linkVisited().color(), 3, Qt::DashLine, Qt::FlatCap));
+            painter.drawLine(14, height() - 4, width() - 14, height() - 4);
+        }
         if (pinned) {
             // A mark in the button padding cannot be forged by an OSC title.
             QPainter painter(this);
@@ -346,7 +357,7 @@ private:
     QString location, details, summary, overlay;
     QString source, name, suffix, mode;
     TabMark mark = TabMark::None;
-    bool reported = false;
+    bool reported = false, disconnected = false;
     int position = 0;
     bool rail = false, even = false;
 };

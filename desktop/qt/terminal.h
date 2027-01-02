@@ -19,11 +19,13 @@ struct InputFence {
     QPointer<KeyTable> keys;
 };
 
-enum class Access { Observe, Request, Write, TemporaryObserve, TemporaryWrite, ColdObserve, ColdRequest };
+enum class Access { Observe, Write, TemporaryObserve, TemporaryWrite, ColdObserve, ColdRequest,
+                    BoundObserve, BoundRequest, BoundWrite };
 QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence &fence,
                   std::function<bool()> dismiss = {}, QWidget *grip = nullptr, const QByteArray &selection = {},
                   QAction *minimize = nullptr, QAction *remove = nullptr);
 void watchMinimizedPane(QWidget *pane, QAction *restore);
+void watchPaneFailure(QWidget *pane, std::function<void(bool)> changed);
 // Empty until an observer has presented a frame of this exact occupant.
 QString observerDisplay(QWidget *pane, const QJsonObject &target);
 QSize observerCapacity(QWidget *pane, const QJsonObject &target);

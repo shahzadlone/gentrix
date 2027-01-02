@@ -19,7 +19,7 @@ pub extern "C" fn gx_desktop_version() -> *const std::ffi::c_char {
     concat!(env!("CARGO_PKG_VERSION"), "\0").as_ptr().cast()
 }
 
-const GX_ABI: u32 = 18;
+const GX_ABI: u32 = 19;
 const GX_VIEW: u32 = 1;
 const GX_WRITER: u32 = 2;
 const GX_FINISHED: u32 = 3;
@@ -32,6 +32,9 @@ const GX_TEMP_WRITER: u32 = 9;
 const GX_COLD_VIEW: u32 = 10;
 const GX_COLD_IDLE: u32 = 11;
 const GX_SLEEPING: u32 = 12;
+const GX_BOUND_VIEW: u32 = 13;
+const GX_BOUND_WRITER: u32 = 14;
+const GX_BOUND_IDLE: u32 = 15;
 
 #[repr(C)]
 pub struct GxRow {
@@ -95,6 +98,7 @@ pub struct GxFrame {
 pub struct GxView {
     mailbox: Arc<Mailbox>,
     bound: Option<Target>,
+    cold: bool,
     screen: Option<Arc<Grid>>,
     rows: Vec<GxRow>,
     images: Vec<GxImage>,
@@ -114,6 +118,7 @@ impl GxView {
         Self {
             mailbox: Arc::new(mailbox),
             bound: None,
+            cold: false,
             screen: None,
             rows: Vec::new(),
             images: Vec::new(),
@@ -252,12 +257,23 @@ pub unsafe extern "C" fn gx_open(
             };
             let mut view = GxView::with_mailbox(Mailbox::dormant());
             view.bound = Some(target);
+            view.cold = true;
             view.observer = access == GX_COLD_VIEW;
             view.mode = GX_SLEEPING;
             return Box::into_raw(Box::new(view));
         }
         let source = match access {
             GX_SELECTED => session::Selection::decode(bytes).map(session::Source::Selected),
+            GX_BOUND_VIEW | GX_BOUND_WRITER | GX_BOUND_IDLE => {
+                let mode = match access {
+                    GX_BOUND_VIEW => GX_VIEW,
+                    GX_BOUND_WRITER => GX_WRITER,
+                    _ => GX_IDLE,
+                };
+                serde_json::from_slice(bytes)
+                    .ok()
+                    .map(|target| session::Source::Bound(target, mode))
+            }
             GX_TEMP_VIEW | GX_TEMP_WRITER => {
                 serde_json::from_slice(bytes)
                     .ok()
@@ -283,7 +299,12 @@ pub unsafe extern "C" fn gx_open(
         let Ok(mut view) = GxView::new() else {
             return ptr::null_mut();
         };
-        view.observer = matches!(access, GX_VIEW | GX_SELECTED | GX_TEMP_VIEW);
+        // A workspace already has an exact occupant before its worker
+        // connects. A failed first read must not fall back to resolving a pane.
+        if let session::Source::Bound(target, _) = source {
+            view.bound = Some(target);
+        }
+        view.observer = matches!(access, GX_VIEW | GX_SELECTED | GX_TEMP_VIEW | GX_BOUND_VIEW);
         if session::start(Arc::clone(&view.mailbox), source).is_err() {
             return ptr::null_mut();
         }
@@ -303,11 +324,7 @@ pub unsafe extern "C" fn gx_suspend(view: *mut GxView) -> bool {
         let Some(v) = (unsafe { view.as_mut() }) else {
             return false;
         };
-        if v.bound.is_none()
-            || !matches!(v.mode, GX_VIEW | GX_IDLE)
-            || v.uncertain
-            || !v.mailbox.suspend()
-        {
+        if !v.cold || !matches!(v.mode, GX_VIEW | GX_IDLE) || v.uncertain || !v.mailbox.suspend() {
             return false;
         }
         v.mode = GX_SLEEPING;

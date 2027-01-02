@@ -1560,6 +1560,57 @@ with open('input', 'wb', buffering=0) as log:
         self.cli('resize', pane, '121', '44')
         self.assertEqual(self.status(pane)['size'], {'cols': 121, 'rows': 44})
 
+    def test_first_join_failure_preserves_exact_hidden_targets_and_retries_without_writers(self):
+        self.before_first_frame('warm')
+
+    def test_observer_retry_before_first_frame_never_becomes_an_input_route(self):
+        self.before_first_frame('observer')
+
+    def test_keeper_changes_between_layout_and_first_visual_attachment(self):
+        self.before_first_frame('replaced')
+
+    def test_first_join_failure_rejects_a_replacement_keeper_on_retry(self):
+        self.before_first_frame('changed')
+
+    def before_first_frame(self, mode):
+        command = ('--', '/bin/sh', '-c', 'echo first-$1; exec /bin/cat', 'view')
+        first = self.cli('open', *command, 'one')
+        second = self.cli('open', *command, 'two')
+        third = self.cli('split', second, 'right', '1', *command, 'three')
+        original = json.loads(self.cli('list'))
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        ui = sp.Popen([runtime.BIN / 'gentrix-qt-test', '--first-frame', mode, first, second, third],
+                      cwd=self.root, env=env, stdin=sp.PIPE, stdout=sp.PIPE)
+        self.addCleanup(ui.stdin.close)
+        self.addCleanup(runtime.stop, ui)
+        runtime.until(ui.stdout.fileno(), b'layout-before-join')
+        runtime.stop(self.node)
+        if mode == 'replaced':
+            runtime.stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+            self.node = self.service('gentrix-node')
+        ui.stdin.write(b'x')
+        ui.stdin.flush()
+        runtime.until(ui.stdout.fileno(), b'views-offline')
+        if mode == 'changed':
+            runtime.stop(self.keeper)
+            self.keeper = self.service('gentrix-keeper')
+        if mode != 'replaced':
+            self.node = self.service('gentrix-node')
+        output, _ = ui.communicate(b'x', timeout=20)
+        self.assertEqual(ui.returncode, 0, output.decode())
+        jobs = json.loads(self.cli('list'))
+        if mode in ('replaced', 'changed'):
+            self.assertEqual(jobs, [])
+        else:
+            for field in ('pid', 'target', 'size', 'grants'):
+                self.assertEqual([job[field] for job in jobs], [job[field] for job in original])
+            self.assertEqual(self.cli('capture', first), 'first-one')
+            self.assertEqual(self.cli('capture', second), 'first-two')
+            self.assertEqual(self.cli('capture', third), 'first-three')
+
     def reconnect_desk(self, cold):
         pane = self.cli('open', '--', '/bin/sh', '-i')
         initial = self.status(pane)

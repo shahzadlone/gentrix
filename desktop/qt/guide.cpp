@@ -311,7 +311,7 @@ private:
 
 GuideBar::GuideBar(KeyTable *keys, GuideMap map, std::function<bool()> available)
     : keys(keys), map(std::move(map)), available(std::move(available)),
-      hint(label("Your local desk is ready. Keep working or try a short example.")),
+      hint(label("Choose shortcut hints or try a short example.")),
       quiet(new QPushButton("Quiet start")), guided(new QPushButton("Guided setup")), dismiss(new QPushButton("Dismiss"))
 {
     setObjectName("guideBar");

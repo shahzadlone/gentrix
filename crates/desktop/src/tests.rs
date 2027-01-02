@@ -111,6 +111,10 @@ fn rejects_incompatible_frames_and_invalid_handles_before_starting() {
             assert!(gx_open(GX_ABI, size, target.as_ptr(), target.len(), mode).is_null());
         }
         assert!(gx_open(GX_ABI, size, target.as_ptr(), target.len(), GX_WRITER).is_null());
+        for mode in [GX_BOUND_VIEW, GX_BOUND_WRITER, GX_BOUND_IDLE] {
+            assert!(gx_open(GX_ABI, size, pane.as_ptr(), pane.len(), mode).is_null());
+            assert!(gx_open(GX_ABI, size, target.as_ptr(), target.len() - 1, mode).is_null());
+        }
         assert_eq!(gx_notify_fd(ptr::null()), -1);
         assert_eq!(gx_reconnect(ptr::null_mut()), -1);
         assert_eq!(sizing::gx_size_control(ptr::null()), -1);
@@ -183,6 +187,7 @@ fn hidden_reader_cannot_cancel_a_pending_grant_or_survive_as_an_input_route() {
     }
     let mut v = GxView::new().unwrap();
     v.bound = Some(screen(1).target);
+    v.cold = true;
     let m = Arc::clone(&v.mailbox);
     m.publish(Some(screen(1)), Some((GX_IDLE, String::new())));
     let cut = take(&mut v);
@@ -209,6 +214,8 @@ fn suspending_a_reader_keeps_its_cut_but_not_a_late_delivery() {
     let cut = take(&mut v);
     // SAFETY: no notifier installed; suspension preserves the borrowed rows.
     unsafe {
+        assert!(!gx_suspend(&mut v)); // A pinned warm reader remains connected.
+        v.cold = true;
         assert!(gx_suspend(&mut v));
         m.publish(Some(screen(2)), None);
         assert_eq!(gx_notify_fd(&v), -1);

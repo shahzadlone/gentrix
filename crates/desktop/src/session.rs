@@ -54,6 +54,7 @@ impl Selection {
 #[derive(Clone, Copy)]
 pub(super) enum Source {
     Open(PaneId, u32),
+    Bound(Target, u32),
     Selected(Selection),
     Temporary {
         operation: OperationId,
@@ -122,6 +123,15 @@ fn observe(mailbox: &Arc<Mailbox>, source: Source) -> io::Result<()> {
         Source::Open(pane, access) => {
             let mut reader = Client::connect()?;
             let target = reader.resolve(Selector::Pane(pane))?.target;
+            (reader, target, access)
+        }
+        Source::Bound(target, access) => {
+            let reader = Client::connect()?;
+            if reader.instance() != target.instance {
+                return Err(io::Error::other("original keeper changed"));
+            }
+            // The first viewport and any writer acquisition address this
+            // full target. Never resolve an occupant from the tab's name or ID.
             (reader, target, access)
         }
         Source::Selected(selection) => {

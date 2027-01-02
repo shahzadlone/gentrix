@@ -243,7 +243,7 @@ struct PaneLink final : QObject {
     QToolButton *grip = nullptr;
     QAction *lift = nullptr, *move = nullptr, *stop = nullptr, *remove = nullptr;
     QRect bounds;
-    bool minimized = false;
+    bool minimized = false, offline = false;
 };
 using PaneLinks = QHash<QString, PaneLink *>;
 
@@ -1548,8 +1548,8 @@ private:
             link = new PaneLink(target);
             const bool defer = cold && (readOnly || !claim);
             const auto access = defer ? (readOnly ? Access::ColdObserve : Access::ColdRequest)
-                                : readOnly ? Access::Observe : claim ? Access::Write : Access::Request;
-            const auto address = defer ? QJsonDocument(target).toJson(QJsonDocument::Compact) : QByteArray{};
+                                : readOnly ? Access::BoundObserve : claim ? Access::BoundWrite : Access::BoundRequest;
+            const auto address = QJsonDocument(target).toJson(QJsonDocument::Compact);
             link->grip = readOnly ? nullptr : makeGrip(pane);
             if (link->grip) {
                 link->remove = new QAction("Remove finished pane…", link);
@@ -1568,6 +1568,11 @@ private:
             leaf->setObjectName(pane);
             link->setParent(leaf);
             link->leaf = leaf;
+            watchPaneFailure(leaf, [link](bool failed) {
+                link->offline = failed;
+                if (auto *page = link->page; page && page->button && !page->rebuilding)
+                    page->updateTitle();
+            });
             connect(hide, &QAction::triggered, link, [link] { link->page->changeVisibility(link->leaf, true); });
             link->lift = new QAction(leaf->focusProxy());
             link->lift->setObjectName("floatFromPane");
@@ -1650,7 +1655,13 @@ private:
             state += " · Zoomed";
         if (tray && tray->count())
             state += QString(" · %1 minimized").arg(tray->count());
-        button->setTitle(name, live, state, mark);
+        QStringList offline;
+        for (const auto *leaf : std::as_const(ordered)) {
+            const auto *entry = links.value(leaf->objectName());
+            if (entry && entry->offline) offline.append(leaf->objectName());
+        }
+        if (!offline.isEmpty()) state += QString(" · %1 offline").arg(offline.size());
+        button->setTitle(name, live, state, mark, !offline.isEmpty());
         if (compact && position)
             position->setText(QString("Pane %1 of %2").arg(ordered.indexOf(leaves.value(current)) + 1).arg(ordered.size()));
         const auto task = tasks.value(current);
@@ -1670,7 +1681,7 @@ private:
         sharePair->setEnabled(balance->isEnabled());
         emphasize->setEnabled(balance->isEnabled() && !floating);
         undoSizes->setEnabled(!undoCut.sizes.isEmpty() && !single());
-        const auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename · J to preview panes" +
+        auto tip = "Local · Tab " + id + "\nPane " + current + "\nF2 on tab to rename · J to preview panes" +
                          "\nN minimizes one pane · Shift+N minimizes all · U restores all" +
                          (!readOnly ? QString("\nT moves a pane to another tab") : QString()) +
                          "\nF floats or docks · Shift+F moves a float" +
@@ -1683,6 +1694,11 @@ private:
         if (!name.isEmpty())
             description += live ? " · Reported title" : fixedName.isEmpty() ? " · Pane alias" : " · Fixed name";
         if (!alias.isEmpty() && !fixedName.isEmpty()) description += " · Pane alias: " + alias;
+        if (!offline.isEmpty()) {
+            const auto warning = "Offline views · " + offline.join(", ") + " · Refresh to check the original terminals";
+            tip += "\n" + warning;
+            description += " · " + warning;
+        }
         button->describe(tip, description);
     }
 

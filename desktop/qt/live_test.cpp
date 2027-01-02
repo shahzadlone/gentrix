@@ -5625,6 +5625,83 @@ private slots:
         close();
     }
 
+    void firstFrame()
+    {
+        const auto mode = panes[1];
+        const bool observer = mode == "observer";
+        auto desk = makeDesk({}, observer);
+        desk->resize(1690, 600);
+        desk->show();
+        auto *client = holdClient(desk.get(), observer ? "tabs" : "desk");
+        QVERIFY(client);
+        bool delivered = false;
+        // Hold a complete, real layout before finished() builds any readers.
+        // The Python owner now stops the node or replaces both services.
+        connect(client, &QProcess::readyReadStandardOutput, desk.get(), [&, client] {
+            if (delivered || !client->peek(client->bytesAvailable()).endsWith('\n')) return;
+            delivered = true;
+            puts("layout-before-join");
+            fflush(stdout);
+            QCOMPARE(getchar(), int('x'));
+        });
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *strip = desk->findChild<QWidget *>("tabs");
+        QTRY_VERIFY(delivered && strip->findChildren<QPushButton *>().size() == 2);
+        auto *current = strip->findChildren<QPushButton *>().first();
+        auto *hidden = strip->findChildren<QPushButton *>().last();
+        QTRY_VERIFY(current->accessibleName().contains("1 offline") && hidden->accessibleName().contains("2 offline"));
+        QVERIFY(current->isChecked() && !hidden->isChecked());
+        auto *accessible = QAccessible::queryAccessibleInterface(hidden);
+        QVERIFY(accessible);
+        for (const auto &pane : panes.mid(3)) {
+            QVERIFY(accessible->text(QAccessible::Description).contains(pane));
+            QVERIFY(hidden->toolTip().contains(pane));
+        }
+        const auto view = [&](int i) { return desk->findChild<QWidget *>(panes[i])->findChild<QPlainTextEdit *>(); };
+        auto *visible = view(2);
+        auto *retry = visible->parentWidget()->findChild<QPushButton *>("resumeInput");
+        auto *hint = visible->parentWidget()->findChild<QLabel *>("hint");
+        QVERIFY(retry && retry->isVisible() && retry->text() == "Reconnect view");
+        QVERIFY(hint->text().contains("No frame received") && hint->text().contains(panes[2]));
+        if (mode == "replaced") QVERIFY(hint->text().contains("keeper changed"));
+        QVERIFY(!view(3)->isVisible() && !view(4)->isVisible());
+        for (int i : {2, 3, 4}) {
+            QVERIFY(view(i)->toPlainText().isEmpty());
+            QVERIFY(!view(i)->testAttribute(Qt::WA_InputMethodEnabled));
+        }
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        if (mode == "warm" && !capture.isEmpty()) QVERIFY(desk->grab().save(capture + ".before-frame.png", "PNG"));
+        puts("views-offline");
+        fflush(stdout);
+        QCOMPARE(getchar(), int('x'));
+        QTest::mouseClick(retry, Qt::LeftButton);
+        if (mode == "changed" || mode == "replaced") {
+            QTRY_VERIFY(hint->text().contains("keeper changed") && retry->isVisible());
+            QVERIFY(current->accessibleName().contains("1 offline") && hidden->accessibleName().contains("2 offline"));
+            QVERIFY(visible->toPlainText().isEmpty() && !visible->testAttribute(Qt::WA_InputMethodEnabled));
+            return;
+        }
+        QTRY_VERIFY(visible->toPlainText().contains("first-one"));
+        QVERIFY(!current->accessibleName().contains("offline") && hidden->accessibleName().contains("2 offline"));
+        QVERIFY(!visible->testAttribute(Qt::WA_InputMethodEnabled));
+        QCOMPARE(retry->isVisible(), !observer);
+        if (!observer) QCOMPARE(retry->text(), "Request input");
+        visible->setFocus();
+        desk->findChild<QPushButton *>("refreshDesk")->click();
+        QTRY_VERIFY(!hidden->accessibleName().contains("offline"));
+        QVERIFY(visible->hasFocus() && current->isChecked() && !hidden->isChecked());
+        QVERIFY(!accessible->text(QAccessible::Description).contains("Offline views"));
+        QVERIFY(view(3)->toPlainText().isEmpty() && view(4)->toPlainText().isEmpty());
+        hidden->click();
+        QTRY_VERIFY(view(3)->toPlainText().contains("first-two") && view(4)->toPlainText().contains("first-three"));
+        for (int i : {3, 4}) {
+            QVERIFY(!view(i)->testAttribute(Qt::WA_InputMethodEnabled));
+            auto *input = view(i)->parentWidget()->findChild<QPushButton *>("resumeInput");
+            QCOMPARE(input->isVisible(), !observer);
+            if (!observer) QCOMPARE(input->text(), "Request input");
+        }
+    }
+
     void reconnectOriginal()
     {
         const bool cold = panes.first() == "cold";
@@ -36910,6 +36987,8 @@ int main(int argc, char **argv)
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "independentSizing"});
     }
+    if (test.panes.size() == 5 && test.panes.first() == "--first-frame")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "firstFrame"});
     if (test.panes.size() == 3 && test.panes.first() == "--reconnect") {
         test.panes.removeFirst();
         return QTest::qExec(&test, QStringList{app.applicationName(), "reconnectOriginal"});

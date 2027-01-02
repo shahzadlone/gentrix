@@ -207,8 +207,10 @@ public:
              QToolButton *status, QLabel *reason, QPushButton *review, QPushButton *copyButton,
              QPushButton *resume, std::function<bool()> dismiss, const QByteArray &selection)
         : PlainOutput(parent), fence(fence), dismiss(std::move(dismiss)),
-          observer(access == Access::Observe || access == Access::TemporaryObserve || access == Access::ColdObserve),
-          cold(access == Access::ColdObserve || access == Access::ColdRequest), status(status),
+          observer(access == Access::Observe || access == Access::TemporaryObserve || access == Access::ColdObserve ||
+                   access == Access::BoundObserve),
+          cold(access == Access::ColdObserve || access == Access::ColdRequest),
+          bound(cold || access == Access::BoundObserve || access == Access::BoundRequest || access == Access::BoundWrite), status(status),
           reason(reason), review(review), copyButton(copyButton), resume(resume)
     {
         setAccessibleName("Terminal " + id);
@@ -301,8 +303,10 @@ public:
                         : access == Access::ColdRequest ? GX_COLD_IDLE
                         : access == Access::TemporaryObserve ? GX_TEMP_VIEW
                         : access == Access::TemporaryWrite ? GX_TEMP_WRITER
-                        : !selection.isEmpty() ? GX_SELECTED
-                        : observer ? GX_VIEW : access == Access::Write ? GX_WRITER : GX_IDLE;
+                        : access == Access::BoundWrite ? GX_BOUND_WRITER
+                        : access == Access::BoundRequest ? GX_BOUND_IDLE
+                        : access == Access::BoundObserve ? GX_BOUND_VIEW
+                        : !selection.isEmpty() ? GX_SELECTED : observer ? GX_VIEW : GX_WRITER;
         view = gx_open(GX_ABI, sizeof(GxFrame), reinterpret_cast<const uint8_t *>(bytes.constData()), bytes.size(), mode);
         const int fd = gx_notify_fd(view);
         if (view && cold) {
@@ -335,10 +339,20 @@ public:
         updateMode();
     }
 
+    bool canReconnect() const
+    {
+        return !recovery && frame.state == GX_ERROR && view && (frame.count || bound);
+    }
+
     void reconnect()
     {
-        if (!recovery && frame.state == GX_ERROR && (frame.count || (view && cold)))
-            startReader();
+        if (canReconnect()) startReader();
+    }
+
+    void watchFailure(std::function<void(bool)> changed)
+    {
+        onFailure = std::move(changed);
+        if (offline) onFailure(true);
     }
 
     QString displayFor(const QJsonObject &target) const
@@ -923,6 +937,13 @@ private:
 
     void updateMode()
     {
+        // A stream can fail before the first paint or while covered. This
+        // signal belongs to the view, not to its last presented frame.
+        const bool failed = !recovery && (frame.state == GX_ERROR || (offline && !frame.state));
+        if (offline != failed) {
+            offline = failed;
+            if (onFailure) onFailure(failed);
+        }
         if (!traceAllowed())
             clearTraces();
         const bool held = review->isChecked();
@@ -941,7 +962,7 @@ private:
             notifyIndicator();
             return;
         }
-        const bool disconnected = frame.state == GX_ERROR && (frame.count || (view && cold));
+        const bool disconnected = canReconnect();
         resume->setText(disconnected ? "Reconnect view" : frame.state == GX_IDLE ? "Request input" : "Resume input");
         resume->setToolTip(disconnected ? "Check the original terminal without requesting input or restarting the job" :
                            "Request a new writer for this terminal · Nothing will be resent");
@@ -953,6 +974,8 @@ private:
                            frame.state == 0 ? "Connecting" : writable() ? "Writer" : "Read-only";
         controlLabel(label);
         QString detail = requesting ? "Requesting input control…" : explanation;
+        if (disconnected && !frame.count)
+            detail = "No frame received · Pane " + parentWidget()->objectName() + " · " + detail;
         if (detail.isEmpty()) {
             if (maintenance)
                 detail = "Input paused · Waiting for terminal confirmation…";
@@ -2096,7 +2119,9 @@ private:
     InputFence &fence;
     std::function<bool()> dismiss;
     QByteArray literal;
-    const bool observer, cold;
+    const bool observer, cold, bound;
+    bool offline = false;
+    std::function<void(bool)> onFailure;
     bool sleeping = false;
     QToolButton *status;
     QPointer<TerminalControls> controls;
@@ -2236,6 +2261,11 @@ QWidget *makePane(QWidget *parent, const QString &id, Access access, InputFence 
     layout->addWidget(resume);
     page->setFocusProxy(terminal);
     return page;
+}
+
+void watchPaneFailure(QWidget *pane, std::function<void(bool)> changed)
+{
+    static_cast<Terminal *>(pane->focusProxy())->watchFailure(std::move(changed));
 }
 
 void watchMinimizedPane(QWidget *pane, QAction *restore)
