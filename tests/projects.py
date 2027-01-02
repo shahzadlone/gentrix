@@ -2059,6 +2059,126 @@ done
         self.git(source, 'reset', '--hard', '-q')
         return source, self.add(source)
 
+    def test_new_project_folder_never_confuses_creation_with_adoption_or_a_scratch_launch(self):
+        initial = self.layout()
+        owner = initial['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        base = self.root / 'private work'
+        base.mkdir()
+        name = 'Équipe $(touch unexpected); $HOME'
+        root = base / name
+        plan = json.loads(self.cli('project-folder', 'review', base, name, *guard))
+        request = plan['request']
+        self.assertEqual(request['root'], str(root))
+        op = request['operation']
+        def send(verb='apply', failure=None, value=request):
+            raw = self.cli('project-folder', verb, plan['review'], *guard, data=json.dumps(value).encode(), failure=failure)
+            if not failure:
+                return json.loads(raw)
+        send(failure='Stale', value=dict(request, root=str(base / 'changed')))
+        self.scratch_action(plan, failure='Stale')
+        self.assertEqual(send('inspect')['state'], 'missing')
+        self.assertFalse(root.exists())
+        with ThreadPoolExecutor(3) as pool:
+            replies = [f.result() for f in [pool.submit(send) for _ in range(3)]]
+        self.assertIn(dict(operation=op, root=str(root), state='published'), replies)
+        self.assertTrue(all(row['state'] in ('published', 'unknown') for row in replies))
+        self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
+        self.assertEqual(list(base.iterdir()), [root])
+        self.assertEqual(list(root.iterdir()), [])
+        self.assertFalse((self.root / 'unexpected').exists())
+        self.assertEqual(self.projects(), [])
+        self.assertEqual(self.layout(), initial)
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.cli('scratch', 'verify', op, root, failure='Missing')
+        self.assertFalse(json.loads(self.cli('scratch', 'receipts'))['receipts'])
+        self.assertNotIn(str(base), self.cli('project-folder', 'receipts'))
+        record = self.root / 'state/gentrix-desktop/project-folders'
+        self.assertNotIn(os.fsencode(name), record.read_bytes())
+        self.assertIn('project-folders', self.cli('footprint', '--device'))
+        self.restart()
+        self.assertEqual(send('inspect'), send())
+        adoption = ('project-folder', 'adoption', op, root, *guard)
+        offer = json.loads(self.cli(*adoption))
+        self.assertEqual(offer, dict(operation=op, projectReview=self.review(root)))
+        note = root / 'private file'
+        note.write_text('keep')
+        original = root.rename(base / 'kept')
+        root.mkdir()
+        self.cli(*adoption, failure='Stale')
+        self.cli('project-add', root, offer['projectReview']['review'], failure='Stale')
+        self.assertEqual(send()['state'], 'changed')
+        self.assertEqual(list(root.iterdir()), [])
+        root.rmdir()
+        original.rename(root)
+        project = self.cli('project-add', root, offer['projectReview']['review'])
+        self.assertEqual(json.loads(self.cli(*adoption))['projectReview']['existing'], project)
+        self.assertEqual(note.read_text(), 'keep')
+        self.assertEqual(self.layout(), initial)
+        stop(self.node)
+        stop(self.keeper)
+        self.assertEqual(json.loads(self.cli('project-folder', 'verify', op, root))['receipt'], 'published')
+        self.assertEqual(json.loads(self.cli('project-folder', 'receipts'))['receipts'][0]['operation'], op)
+
+    def test_new_project_folder_rejects_collisions_and_revalidates_the_owned_parent(self):
+        owner = self.layout()['instance']
+        guard = ['--instance', owner['boot'], owner['keeper']]
+        base = self.root / 'parent'
+        base.mkdir()
+        def review(name, failure=None, parent=base):
+            raw = self.cli('project-folder', 'review', parent, name, *guard, failure=failure)
+            if not failure:
+                return json.loads(raw)
+        for name in ('', ' ', '.', '..', '.git', '.GiT', '../elsewhere', '/root', 'a/b', 'bad\nname', 'a\u202eb', 'é' * 128):
+            review(name, 'Invalid')
+        review('é' * 127 + 'a')
+        review('inside', 'Denied', self.root / 'state')
+        alias = self.root / 'alias'
+        alias.symlink_to(base)
+        review('work', 'Denied', alias)
+        def publish(plan, reason):
+            self.cli('project-folder', 'apply', plan['review'], *guard, data=json.dumps(plan['request']).encode(), failure=reason)
+        first = review('work')
+        root = base / 'work'
+        root.symlink_to(self.root / 'absent')
+        publish(first, 'Conflict')
+        self.assertTrue(root.is_symlink())
+        root.unlink()
+        root.write_text('mine')
+        publish(first, 'Conflict')
+        self.assertEqual(root.read_text(), 'mine')
+        root.unlink()
+        base.chmod(0o777)
+        publish(first, 'Denied')
+        base.chmod(0o700)
+        base.rename(self.root / 'previous')
+        base.mkdir()
+        publish(first, 'Stale')
+        plan = review('work')
+        (base / '.git').mkdir()
+        publish(plan, 'Conflict')
+        (base / '.git').rmdir()
+        self.add(base)
+        publish(plan, 'Conflict')
+        self.assertFalse(root.exists())
+        self.assertEqual(json.loads(self.cli('project-folder', 'receipts'))['receipts'], [])
+
+    def test_new_project_folder_cancel_replacement_and_lost_reply_precede_separate_adoption(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        before = self.layout()
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = os.path.abspath(capture)
+        sp.run([self.bin / 'gentrix-qt-test', '--project-folder', pane], env=env, cwd=self.root, timeout=30, check=True)
+        project, = self.projects()
+        self.assertEqual(project['root'], str(self.root / 'saved folder'))
+        for name in ['saved folder', 'left alone', 'moved', 'replaced']:
+            self.assertEqual(list((self.root / name).iterdir()), [])
+        self.assertFalse((self.root / 'cancelled').exists())
+        self.assertEqual(self.layout(), before)
+        self.assertEqual(self.cli('capture', pane), 'original-draft')
+        self.assertEqual(len(json.loads(self.cli('project-folder', 'receipts'))['receipts']), 3)
+
     def scratch_plan(self, parent, failure=None):
         owner = self.layout()['instance']
         raw = self.cli('scratch', 'review', parent, '--instance', owner['boot'], owner['keeper'], failure=failure)

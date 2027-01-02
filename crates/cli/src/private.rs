@@ -37,6 +37,10 @@ pub(super) const CLONES: Kind = Kind {
     name: "project-clones",
     limit: 48 << 10,
 };
+pub(super) const PROJECT_FOLDERS: Kind = Kind {
+    name: "project-folders",
+    limit: 48 << 10,
+};
 pub(super) const SCRATCH: Kind = Kind {
     name: "scratch-folders",
     limit: 48 << 10,

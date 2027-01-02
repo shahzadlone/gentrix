@@ -1,4 +1,5 @@
 use super::*;
+use gentrix_local::project::{self, files::hash};
 
 fn proof(request: &ScratchPromotion) -> Result<String, Refusal> {
     hash(("gentrix.v1.scratch.promote", request))

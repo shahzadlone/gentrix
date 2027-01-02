@@ -2,6 +2,7 @@
 #include "colors.h"
 #include "fetch.h"
 #include "filtered_tree.h"
+#include "folder_creation.h"
 #include "list_activation.h"
 #include "visible_message.h"
 #include "visible_choice.h"
@@ -878,6 +879,7 @@ public:
         input->addWidget(review);
         fields->addLayout(input);
         auto *sources = new QHBoxLayout;
+        sources->addWidget(newFolder);
         sources->addWidget(discover);
         sources->addWidget(importFile);
         sources->addWidget(cloneLocal);
@@ -956,6 +958,27 @@ public:
         });
         connect(path, &QLineEdit::textChanged, this, &ProjectsDialog::invalidateReview);
         activation.bind(review, [this] { reviewPath(); });
+        activation.bind(newFolder, [this, instance] {
+            invalidateReview();
+            auto *layer = new FolderCreation(this, instance, FolderCreation::Project, [this](const QString &folder, const QString &operation) {
+                invalidateReview();
+                status->setText("Checking the created directory and current catalog…");
+                run({"project-folder", "adoption", operation, folder}, [this, folder, operation](const Reply &reply) {
+                    if (QApplication::activeModalWidget() != this || pages->currentWidget() != form) return;
+                    const auto data = QJsonDocument::fromJson(reply.output).object(), offer = data["projectReview"].toObject();
+                    if (!reply.success || data["operation"] != operation || offer["source"] != folder || offer["root"] != folder) {
+                        status->setText("Cannot verify the created folder. Nothing saved. Check the original directory and receipt.\nOperation: " + operation);
+                        return;
+                    }
+                    reviewCopy(offer);
+                    if (save->isEnabled()) preview->appendPlainText("Folder creation: " + operation + "\nNo repository or shell created. Save project records this directory only.");
+                });
+            });
+            connect(path, &QLineEdit::textChanged, layer, [layer] { if (layer->isVisible()) layer->reject(); });
+            connect(layer, &QDialog::rejected, this, [this] {
+                if (QApplication::activeModalWidget() == this) newFolder->setFocus();
+            });
+        });
         activation.bind(discover, [this] { findCheckouts(); });
         activation.bind(cloneLocal, [this] { cloneProject(); });
         activation.bind(previousCopies, [this] {
@@ -1513,6 +1536,7 @@ private:
         repair->hide();
         discover->setVisible(!moving);
         importFile->setVisible(!moving && writable);
+        newFolder->setVisible(!moving && writable);
         cloneLocal->setVisible(!moving && writable);
         previousCopies->setVisible(!moving && writable);
         launch->setEnabled(false);
@@ -2110,6 +2134,7 @@ private:
     QPushButton *repair = button("projectRepair", "Repair path…");
     QPushButton *discover = button("projectDiscover", "Find checkouts…");
     QPushButton *importFile = button("projectImport", "Import workspace…");
+    QPushButton *newFolder = button("projectNewFolder", "New folder…");
     QPushButton *cloneLocal = button("projectClone", "Clone locally…");
     QPushButton *previousCopies = button("projectCopies", "Previous copies…");
     QString lastWorkspace;

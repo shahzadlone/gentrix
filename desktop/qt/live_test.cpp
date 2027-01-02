@@ -37582,6 +37582,102 @@ private slots:
         QTRY_VERIFY(origin->toPlainText().contains("draft-kept"));
     }
 
+    void createProjectFolder()
+    {
+        auto desk = makeDesk({}, false);
+        desk->resize(1200, 780);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(desk->findChild<QWidget *>(panes[1]));
+        auto *origin = desk->findChild<QWidget *>(panes[1])->findChild<QPlainTextEdit *>();
+        QTRY_VERIFY(origin->testAttribute(Qt::WA_InputMethodEnabled));
+        origin->setFocus();
+        QTest::keyClicks(origin, "original");
+        QTRY_VERIFY(origin->toPlainText().contains("original"));
+        auto *projects = desk->findChild<QPushButton *>("projects");
+        QTRY_VERIFY(projects->isEnabled());
+        projects->click();
+        auto *dialog = QApplication::activeModalWidget();
+        QVERIFY(dialog && dialog->objectName() == "projectsDialog");
+        auto *add = dialog->findChild<QPushButton *>("projectAdd");
+        auto *create = dialog->findChild<QPushButton *>("projectNewFolder");
+        auto *save = dialog->findChild<QPushButton *>("projectSave");
+        auto *list = dialog->findChild<QTreeWidget *>("projectList");
+        auto *status = dialog->findChild<QLabel *>("projectsStatus");
+        auto *path = dialog->findChild<QLineEdit *>("projectPath");
+        QTRY_VERIFY(add->isEnabled());
+        add->click();
+        path->setText("unsaved");
+        for (const auto &name : QStringList{"cancelled", "left alone", "replaced", "saved folder"}) {
+            QTRY_VERIFY(create->isVisible() && create->isEnabled());
+            QTest::keyClick(create, Qt::Key_Space);
+            auto *layer = QApplication::activeModalWidget();
+            QVERIFY(layer && layer->objectName() == "projectFolderCreation");
+            auto *leaf = layer->findChild<QLineEdit *>("projectFolderName");
+            auto *review = layer->findChild<QPushButton *>("projectFolderReview");
+            auto *make = layer->findChild<QPushButton *>("projectFolderCreate");
+            auto *use = layer->findChild<QPushButton *>("projectFolderUse");
+            auto *details = layer->findChild<QPlainTextEdit *>("projectFolderDetails");
+            const auto root = QDir::home().filePath(name);
+            QTRY_VERIFY(leaf->hasFocus());
+            leaf->setText("../outside");
+            QVERIFY(!review->isEnabled() && !make->isEnabled());
+            leaf->setText(name);
+            QTest::keyClick(leaf, Qt::Key_Return);
+            QTRY_VERIFY2(make->isEnabled(), qPrintable(layer->findChild<QLabel *>("projectFolderStatus")->text()));
+            QVERIFY(details->isReadOnly() && details->toPlainText().contains(root) && !QFile::exists(root));
+            if (name == "cancelled") {
+                QTest::mousePress(make, Qt::LeftButton);
+                leaf->clear();
+                leaf->setText(name);
+                review->click();
+                QTRY_VERIFY(make->isEnabled());
+                QTest::mouseRelease(make, Qt::LeftButton);
+                QVERIFY(!holdClient(qApp, "project-folder") && !QFile::exists(root));
+                QTest::keyClick(layer, Qt::Key_Escape);
+            } else {
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); name == "saved folder" && !capture.isEmpty())
+                    QVERIFY(layer->grab().save(capture + ".project-folder.png", "PNG"));
+                make->click();
+                auto *write = holdClient(qApp, "project-folder");
+                QVERIFY(write && write->arguments().value(1) == "apply");
+                if (name == "saved folder") write->closeReadChannel(QProcess::StandardOutput);
+                QTRY_VERIFY(use->isVisible() && QDir(root).exists());
+                QVERIFY(!save->isEnabled() && !holdClient(qApp, "project-add"));
+                if (name == "left alone") QTest::keyClick(layer, Qt::Key_Escape);
+                else {
+                    if (name == "replaced") {
+                        QVERIFY(QDir().rename(root, QDir::home().filePath("moved")));
+                        QVERIFY(QDir().mkdir(root));
+                    }
+                    QTest::keyClick(use, Qt::Key_Space);
+                }
+            }
+            QTRY_COMPARE(QApplication::activeModalWidget(), dialog);
+            dialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(dialog));
+            if (name == "replaced") QTRY_VERIFY(status->text().contains("Cannot verify the created folder"));
+            QCOMPARE(list->topLevelItemCount(), 0);
+            if (name != "saved folder") {
+                QVERIFY(!save->isEnabled() && path->text() == "unsaved");
+                continue;
+            }
+            QTRY_VERIFY2(save->isEnabled(), qPrintable(status->text()));
+            QCOMPARE(path->text(), root);
+            QVERIFY(dialog->findChild<QPlainTextEdit *>("projectPreview")->toPlainText().contains("Folder creation: "));
+            save->click();
+            QTRY_COMPARE(list->topLevelItemCount(), 1);
+            QCOMPARE(list->topLevelItem(0)->text(1), root);
+        }
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_VERIFY(!QApplication::activeModalWidget());
+        desk->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        QTRY_VERIFY(origin->hasFocus());
+        QTest::keyClicks(origin, "-draft");
+        QTRY_VERIFY(origin->toPlainText().contains("original-draft"));
+    }
+
     void projectAccess()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -44312,6 +44408,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "importWorkspace"});
     if (test.panes.size() == 3 && test.panes.first() == "--discover-projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
+    if (test.panes.size() == 2 && test.panes.first() == "--project-folder")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "createProjectFolder"});
     if (test.panes.size() == 3 && test.panes.first() == "--project-access")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAccess"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--projects")

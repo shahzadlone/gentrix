@@ -1,9 +1,11 @@
 //! A removal review can inspect names, never open an entry. Resolve the job
 //! through the exact tab cut, not through a path or a current process cwd.
 use super::*;
+use crate::folder_creation::absent;
 use base64::{Engine, engine::general_purpose::STANDARD};
-use gentrix_local::project::files::version;
+use gentrix_local::project::{self, files::version};
 use std::os::unix::ffi::OsStrExt;
+use std::{fs, path::Path};
 
 const LIMIT: usize = 128;
 

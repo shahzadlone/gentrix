@@ -13,6 +13,7 @@ mod events;
 mod files;
 mod focus;
 mod folder;
+mod folder_creation;
 mod gents;
 mod gents_link;
 mod gents_move;
@@ -293,6 +294,9 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix reminders [count | dismiss OPERATION BOOT KEEPER]\n\
   gentrix finish-review OPERATION [--cwd PATH]\n\
   gentrix finish OPERATION REVIEW [--cwd PATH]  (original unreserved shell request only)\n\
+  gentrix project-folder review ABSOLUTE_PARENT NAME | project-folder apply|inspect REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to apply or inspect)\n\
+  gentrix project-folder adoption OPERATION ABSOLUTE_PATH --instance BOOT KEEPER  (review only)\n\
+  gentrix project-folder receipts | project-folder verify OPERATION ABSOLUTE_PATH  (offline; no project or repository created)\n\
   gentrix scratch review ABSOLUTE_PARENT | scratch apply|inspect REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to apply or inspect)\n\
   gentrix scratch receipts | scratch verify OPERATION ABSOLUTE_PATH  (offline; no shell or project created)\n\
   gentrix scratch promote-review task:ID --target JSON | scratch promote REVIEW  (--instance BOOT KEEPER required; request JSON on stdin to promote)\n\
@@ -698,7 +702,8 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
     {
         match command.as_str() {
             "project-clone" => return checkout::clone::offline(rest),
-            "scratch" => return scratch::offline(rest),
+            "scratch" => return folder_creation::Purpose::Scratch.offline(rest),
+            "project-folder" => return folder_creation::Purpose::Project.offline(rest),
             _ => (),
         }
     }
@@ -848,6 +853,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             | "map"
             | "directory-review"
             | "scratch"
+            | "project-folder"
             | "browse"
             | "search"
             | "search-output"
@@ -987,6 +993,9 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
         ("power", args) => power(&mut client, args)?,
         ("build-gate", args) => build::gate(&mut client, args)?,
         ("scratch", args) if expected.is_some() => scratch::run(&mut client, args)?,
+        ("project-folder", args) if expected.is_some() => {
+            folder_creation::Purpose::Project.run(&mut client, args)?
+        }
         ("directory-review", args) => folder::review(&mut client, args)?,
         ("allocate", args) => reminders::allocate(&mut client, args)?,
         ("recovery-folder", args) if expected.is_some() => recovery_folder::run(&mut client, args)?,

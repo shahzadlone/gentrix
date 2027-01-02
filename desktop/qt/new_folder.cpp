@@ -7,7 +7,7 @@
 #include "quoted_literal.h"
 
 #include "folder_browse.h"
-#include "scratch_folder.h"
+#include "folder_creation.h"
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QRadioButton>
@@ -86,7 +86,7 @@ public:
             pathLine->addWidget(scratch);
             activation.bind(scratch, [this, chosen, scratch] {
                 invalidate();
-                auto *layer = new ScratchFolder(this, owner, [this, chosen](const QString &folder, const QString &operation) {
+                auto *layer = new FolderCreation(this, owner, FolderCreation::Scratch, [this, chosen](const QString &folder, const QString &operation) {
                     chosen->setChecked(true);
                     path->setText(folder);
                     scratchOperation = operation;
