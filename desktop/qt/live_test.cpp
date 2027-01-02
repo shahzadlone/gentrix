@@ -388,9 +388,12 @@ private slots:
         fflush(stdout);
         QTRY_VERIFY_WITH_TIMEOUT(QFile::exists("transfer-done"), 8000);
         QTRY_VERIFY(!page->isAncestorOf(moved));
+        const auto resume = rail->item(0)->icon().pixmap(rail->iconSize()).toImage();
+        QCOMPARE(resume.pixelColor(resume.rect().center()), desk->palette().link().color());
         QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(0)).center());
         QTRY_COMPARE(strip->findChildren<QPushButton *>().size(), 3);
         QVERIFY(page->isAncestorOf(target));
+        QCOMPARE(rail->currentItem()->icon().pixmap(rail->iconSize()).toImage(), resume);
         auto *fresh = strip->findChildren<QPushButton *>().last();
         fresh->click();
         QTRY_VERIFY(moved->hasFocus());
@@ -2373,6 +2376,45 @@ private slots:
         QTRY_VERIFY(origin->hasFocus() && home->isSelected() && !back->isEnabled());
         QTest::keyClicks(origin, "safe");
         QTRY_VERIFY(origin->toPlainText().contains("draftsafe"));
+    }
+
+    void tinySpaceMap()
+    {
+        auto desk = makeDesk({}, true);
+        desk->resize(1180, 740);
+        desk->show();
+        QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+        auto *rail = desk->findChild<QListWidget *>("spaceList");
+        QTRY_VERIFY(rail->count() == 3 && rail->isEnabled());
+        QTRY_COMPARE(rail->iconSize(), panes[1] == "mini_maps" ? QSize(36, 24) : QSize(64, 36));
+        const auto active = desk->palette().link().color();
+        const auto map = [&](int index) { return rail->item(index)->icon().pixmap(rail->iconSize()).toImage(); };
+        const auto marked = [&](const QImage &image) {
+            QRect result;
+            for (int y = 0; y < image.height(); ++y)
+                for (int x = 0; x < image.width(); ++x)
+                    if (image.pixelColor(x, y) == active) result |= QRect(x, y, 1, 1);
+            return result;
+        };
+        // The two unvisited roots are less than one map pixel across, at
+        // opposite edges. Only a marker, not the entire sibling, may be lit.
+        const auto left = marked(map(1)), bottom = marked(map(2));
+        QVERIFY(!left.isEmpty() && left.right() < 4 && left.contains(0, map(1).height() / 2));
+        QVERIFY(!bottom.isEmpty() && bottom.top() >= map(2).height() - 4 &&
+                bottom.contains(map(2).width() / 2, map(2).height() - 1));
+        if (const auto path = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !path.isEmpty())
+            QVERIFY(desk->grab().save(path + ".tiny-maps.png", "PNG"));
+        QTest::mouseClick(rail->viewport(), Qt::LeftButton, {}, rail->visualItemRect(rail->item(1)).center());
+        auto *tabs = desk->findChild<QWidget *>("tabs");
+        QTRY_VERIFY(tabs->findChild<QPushButton *>() && rail->item(1)->isSelected());
+        auto *tab = tabs->findChild<QPushButton *>();
+        QTRY_VERIFY(!marked(map(1)).isEmpty());
+        QCOMPARE(tab->icon().pixmap(rail->iconSize()).toImage(), map(1));
+        tab->setFocus();
+        QTest::keyClick(tab, Qt::Key_N, Qt::ShiftModifier);
+        QTRY_VERIFY(desk->findChild<QWidget *>("allMinimized") && desk->findChild<QWidget *>("allMinimized")->isVisible());
+        QVERIFY(marked(map(1)).isEmpty());
+        QCOMPARE(tab->icon().pixmap(rail->iconSize()).toImage(), map(1));
     }
 
     void spaceTrail()
@@ -39158,6 +39200,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "hiddenDestination"});
     if (test.panes.size() == 2 && test.panes.first() == "--rename-space")
         return QTest::qExec(&test, QStringList{app.applicationName(), "sharedSpaceRename"});
+    if (test.panes.size() == 2 && test.panes.first() == "--tiny-space-map")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "tinySpaceMap"});
     if (test.panes.size() == 3 && test.panes.first() == "--space-trail")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceTrail"});
     if (test.panes.size() == 2 && test.panes.first() == "--space-order")

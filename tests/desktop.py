@@ -2342,6 +2342,27 @@ os.write(1, b'\x1b]2;done\x07complete')
         self.assertEqual(self.cli('capture', origin), 'draftsafe')
         self.assertEqual(self.status(origin)['grants']['writer']['generation'], '1')
 
+    def test_space_maps_keep_subpixel_destinations_visible_but_not_minimized_panes(self):
+        for side in ('right', 'above'):
+            space = self.cli('space-new', 'Columns' if side == 'right' else 'Rows')
+            root = self.cli('open', '--space', space, '--', '/bin/cat')
+            for revision in range(1, 8):
+                self.cli('split', root, side, str(revision), '--', '/bin/cat')
+        before = json.loads(self.cli('tabs'))['layout']
+        profile = self.root / '.config/gentrix/gentrix.toml'
+        profile.parent.mkdir(parents=True)
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        for style in ('mini_maps', 'detailed_maps'):
+            with self.subTest(style=style):
+                profile.write_text(f'schema=1\nnavigation.tabs="{style}"\n')
+                sp.run([self.bin / 'gentrix-qt-test', '--tiny-space-map', style], env=env,
+                       cwd=self.root, timeout=25, check=True)
+        self.assertEqual(json.loads(self.cli('tabs'))['layout'], before)
+        for job in json.loads(self.cli('list')):
+            self.assertEqual(job['grants']['writer']['generation'], '0')
+
     def test_active_space_header_survives_fold_scroll_and_long_literal_names(self):
         origin = self.cli('open', '--', '/bin/cat')
         for n in range(11):

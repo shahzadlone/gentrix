@@ -1236,8 +1236,26 @@ public:
                     highlight.isEmpty() ? mapSize(detailed) : QSize(144, 88));
         map.fill(Qt::transparent);
         QPainter painter(&map);
-        const auto active = !highlight.isEmpty() ? highlight : page ? page->current : paneId(tab["root"]);
+        auto active = !highlight.isEmpty() ? highlight : page ? page->current : paneId(tab["root"]);
         const auto cells = regions(tab, page, map.rect(), active, proposed, percent);
+        // A cached page adopts a transfer only on re-entry. Mirror updateTree's
+        // promotion here, but never substitute a sibling for an explicit target.
+        if (page && highlight.isEmpty() && !cells.contains(active)) {
+            active = paneId(tab["root"]);
+            if (page->tray && page->tray->contains(page->leaves.value(active))) {
+                QStringList order{active};
+                for (const auto &value : tab["splits"].toArray()) {
+                    const auto branch = value.toObject();
+                    const auto index = order.indexOf(branch["anchor"].toString());
+                    order.insert(index + !targetFirst(branch["side"].toString()), paneId(branch["target"]));
+                }
+                for (const auto &id : std::as_const(order)) {
+                    if (page->tray->contains(page->leaves.value(id))) continue;
+                    active = id;
+                    break;
+                }
+            }
+        }
         QRectF outline;
         painter.setPen(QPen(colors.base().color(), 1.5));
         for (auto it = cells.cbegin(); it != cells.cend(); ++it) {
@@ -1273,12 +1291,16 @@ public:
         // A deep or highly uneven split can be smaller than the gutter.
         // Mark the selected cell last, without distorting the layout or
         // letting a neighboring fill cover the marker in hash order.
-        if (!highlight.isEmpty() && proposed.isEmpty()) {
-            const auto cell = cells.constFind(highlight);
-            if (cell != cells.cend() && (cell->width() < 6 || cell->height() < 6)) {
+        if (proposed.isEmpty()) {
+            const auto cell = cells.constFind(active);
+            const bool preview = !highlight.isEmpty();
+            const int limit = preview ? 6 : 4;
+            if (cell != cells.cend() && (cell->width() < limit || cell->height() < limit) &&
+                (preview || !page || !page->tray || !page->tray->contains(page->leaves.value(active)))) {
+                const int radius = preview ? 5 : 2;
                 painter.setPen(QPen(colors.base().color(), 1));
                 painter.setBrush(colors.link());
-                painter.drawEllipse(cell->center(), 5, 5);
+                painter.drawEllipse(cell->center(), radius, radius);
                 painter.setBrush(Qt::NoBrush);
             }
         }
