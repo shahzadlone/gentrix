@@ -230,6 +230,7 @@ class Projects(LocalDesk):
         (root / 'empty').touch()
         (root / '.secret').write_text('not listed by default')
         (root / 'binary').write_bytes(b'bad\0')
+        (root / 'octets').write_bytes(bytes(range(256)) * 256)
         (root / 'large').write_bytes(b'x' * 65537)
         (root / 'full').write_bytes(b'x' * 65536)
         (root / 'outside').symlink_to(self.root)
@@ -249,6 +250,9 @@ class Projects(LocalDesk):
                                        data=json.dumps(query).encode(), failure=failure))
         def read(key, failure=None):
             return invoke(key, failure, 'files-read')
+        def octets(key, failure=None):
+            return json.loads(self.cli('files-read', project, '--bytes', '--instance', owner['boot'], owner['keeper'],
+                                       data=json.dumps(key).encode(), failure=failure))
         def entries(page):
             return {base64.b64decode(e['name']['bytes']):e for e in page['entries']}
         page = invoke({})
@@ -263,6 +267,14 @@ class Projects(LocalDesk):
             self.assertEqual(rows[key]['kind'], kind)
             self.assertIsNone(rows[key]['key'])
             self.assertEqual(read(dict(path=rows[key]['name']['bytes'], version='x'), 'Stale'), {'refused':'stale'})
+            self.assertEqual(octets(dict(path=rows[key]['name']['bytes'], version='x'), 'Stale'), {'refused':'stale'})
+        for name in (b'empty', b'full', b'binary', b'octets'):
+            original = (root / name.decode()).read_bytes()
+            key = rows[name]['key']
+            self.assertEqual(octets(key), dict(project=project, selection=key, size=str(len(original)),
+                                               bytes=base64.b64encode(original).decode()))
+        self.assertEqual(octets(rows[b'large']['key'], 'Exhausted'), {'refused': 'exhausted'})
+        self.assertIsNone(read(rows[b'octets']['key'])['content'])
         self.assertEqual(read(rows[b'empty']['key'])['content'], '')
         self.assertEqual(read(rows[b'full']['key'])['content'], 'x' * 65536)
         for name, kind in [(b'large', 'too_large'), (b'binary', 'binary')]:
@@ -280,10 +292,12 @@ class Projects(LocalDesk):
             altered = dict(key, path=base64.b64encode(path).decode())
             self.assertEqual(read(altered, 'Invalid'), {'refused':'invalid'})
             invoke(dict(folder=altered), 'Invalid')
+            self.assertEqual(octets(altered, 'Invalid'), {'refused':'invalid'})
         saved = children[b'normal']['key']
         self.assertEqual(read(saved)['content'], 'selected file bytes')
         (folder / 'normal').write_text('private new content')
         self.assertEqual(read(saved, 'Stale'), {'refused':'stale'})
+        self.assertEqual(octets(saved, 'Stale'), {'refused':'stale'})
         folder.rename(root / 'moved')
         folder.mkdir()
         (folder / 'normal').write_text('wrong folder')
@@ -293,6 +307,7 @@ class Projects(LocalDesk):
         root.mkdir()
         self.assertEqual(invoke({}, 'Stale'), {'refused':'stale'})
         self.assertEqual(read(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
+        self.assertEqual(octets(rows[b'full']['key'], 'Stale'), {'refused':'stale'})
 
     def test_snapshot_comparison_distinguishes_same_file_and_replacement_without_opening_either_implicitly(self):
         root = self.root / 'not git'

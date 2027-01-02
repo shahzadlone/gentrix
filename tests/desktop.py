@@ -4746,7 +4746,7 @@ with open('typed', 'wb', buffering=0) as out:
             git('add', '--', 'tests/staged.ts')
             for name in ['tests/measure.generated.ts', 'measure_test.go', 'measure.min.js']:
                 (folder / name).touch()
-            (folder / 'contest.ts').write_bytes(b'binary\0content')
+            (folder / 'contest.ts').write_bytes(bytes(range(256)) * 256)
             file = folder / ('selected-' + label)
             file.write_text('index ' + label + '\n')
             git('add', '--', file.name)

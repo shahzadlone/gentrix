@@ -1157,10 +1157,14 @@ If confirmation is lost, **do not repeat the move**. The window keeps the operat
 
 **Files** opens a folder-first tree in the same inspector as **Changes**, including for projects without Git. Expand a folder with Right. Enter on a regular file opens its private, read-only text. **Hidden** includes dotfiles, never `.git`. This is a filesystem view, not a Git ignore filter. Links, other mounts and special files cannot be opened. The tree loads 128 rows per page, at most 2,048 rows per view and 8,192 directory entries per scan.
 
-Private previews in Files, Working and Staged open as **Raw text**. **Markdown** and **JSON** use the same verified snapshot without another read. Each view keeps its own selection and scroll position. Copy gives displayed plain text, not the original bytes. Stored symbolic link targets are raw text only.
+Private text previews in Files, Working and Staged open as **Raw text**. **Markdown**, **JSON** and **Hex** use the same verified snapshot without another read. Each view keeps its own selection and scroll position. Copy gives displayed plain text, not the original bytes. Stored symbolic link targets are raw text only.
+
+- **Hex** shows the original UTF-8 bytes, not the visible control codes or formatted view. Offsets are hexadecimal, starting at zero. Each row shows up to 16 bytes and their printable ASCII characters. Dots stand for other bytes on the right.
 
 - **Markdown** omits images, disables links and does not render HTML. Switch back to Raw text to inspect link destinations.
 - **JSON** indents one complete value and emphasizes keys. It keeps member order, duplicate keys, escapes and exact numbers. Invalid input or a layout exceeding 64 levels, 4,096 lines or 262,144 UTF-16 units returns to Raw text with a reason, never a partial result.
+
+For binary or non-UTF-8 files, press Enter in **Files**, then choose **Read bytes as hex**. This separate read checks the exact file version again. It never runs or extracts the file. For scripts, pass the file’s `key` on stdin to `gentrix files-read PROJECT_ID --bytes [--instance BOOT KEEPER]`. The private result includes `project`, `selection`, `size` and the complete base64 `bytes`. Files over 64 KiB are refused, not truncated.
 
 Use **Find…** or **Ctrl+F** in a private preview to search just the displayed text, not the path or the other format. Matching is literal and ignores case. Enter or F3 moves forward; add Shift to move backward. Escape closes Find and keeps the match selected. Switching formats clears the query.
 

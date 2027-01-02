@@ -2,6 +2,7 @@
 
 #include "fetch.h"
 #include "kept_files.h"
+#include "private_hex.h"
 #include "private_json.h"
 #include "private_markdown.h"
 #include "preview_find.h"
@@ -27,6 +28,7 @@ public:
         QString status;
         std::optional<QString> text;
         QString identity, digest;
+        int binarySize = 0;
     };
 
     static Snapshot decode(const QJsonObject &data, const QString &id, const QString &pin,
@@ -46,7 +48,8 @@ public:
                           : "Cannot verify the selected object. Check the index and reopen the comparison.", {}};
         }
         const auto size = data["size"].toString() + " bytes · ";
-        if (data["kind"] == "binary") return {size + "Binary or not UTF-8. No preview.", {}};
+        if (data["kind"] == "binary")
+            return {size + "Binary or not UTF-8. No text preview.", {}, {}, {}, data["size"].toString().toInt()};
         if (data["kind"] == "too_large") return {size + "Over the 64 KiB limit. No partial preview.", {}};
         if (data["kind"] != "text" || !data["content"].isString()) return {"Could not verify the selected text.", {}};
         return {size + (working ? "Working file · UTF-8 text" : mode == "120000" ? "Symbolic link target text only" : "Stored UTF-8 text"),
@@ -61,7 +64,7 @@ public:
         const bool file = type == File;
         setAttribute(Qt::WA_DeleteOnClose);
         setObjectName(file ? "filePreview" : working ? "workingPreview" : "stagedPreview");
-        setWindowTitle(file ? "Files · Private text" : working ? "Projects · Private working file" : "Projects · Private Git object");
+        setWindowTitle(file ? "Files · Private preview" : working ? "Projects · Private working file" : "Projects · Private Git object");
         resize(820, 535);
         auto *box = new QVBoxLayout(this);
         auto *origin = new QLabel(source + (working ? "\nVersion: " + selection["version"].toString() : "\nObject: " + selection["oid"].toString()));
@@ -103,7 +106,7 @@ public:
         auto *format = new QComboBox;
         format->setObjectName("previewFormat");
         format->setAccessibleName("Private snapshot display");
-        format->addItems({"Raw text", "Markdown", "JSON"});
+        format->addItems({"Raw text", "Markdown", "JSON", "Hex"});
         format->hide();
         bar->addWidget(format);
         bar->addWidget(find);
@@ -132,6 +135,38 @@ public:
         box->addLayout(bar);
         const auto present = [=, this](const Snapshot &snapshot) {
             state->setText(snapshot.status);
+            if (file && snapshot.binarySize > 0 && snapshot.binarySize <= 65536) {
+                auto *bytes = new QPushButton("Read bytes as hex");
+                bytes->setObjectName("readPrivateBytes");
+                bytes->setAutoDefault(false);
+                bar->insertWidget(0, bytes);
+                note->setText("Binary contents are private. Read bytes checks this exact file version again. Nothing is run or extracted.");
+                connect(bytes, &QPushButton::clicked, this, [=, this, size = snapshot.binarySize] {
+                    bytes->setEnabled(false);
+                    state->setText("Checking the selected version and reading private bytes…");
+                    fetch(this, QStringList{"files-read", id, "--bytes"} + guard, [=](const QJsonObject &data) {
+                        if (data["project"] != id || data["selection"] != selection || data["size"] != QString::number(size)) {
+                            state->setText(data["refused"] == "stale" ? "File or root changed. Refresh Files and select the intended version." :
+                                           "Cannot verify the selected file. Refresh Files before trying again.");
+                            return;
+                        }
+                        const auto raw = QByteArray::fromBase64(data["bytes"].toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+                        if (raw.size() != size) {
+                            state->setText("Cannot verify the complete file. No partial preview.");
+                            return;
+                        }
+                        auto *hex = new PrivateHex(raw);
+                        pages->addWidget(hex);
+                        pages->setCurrentWidget(hex);
+                        bytes->hide();
+                        state->setText(QString("%1 bytes · Working file · Hex").arg(size));
+                        note->setText(PrivateHex::description());
+                        find->setEnabled(true);
+                        hex->setFocus();
+                    }, QJsonDocument(selection).toJson(QJsonDocument::Compact));
+                });
+                return;
+            }
             if (!snapshot.text) return;
             const auto text = visibleMessage(*snapshot.text);
             body->setPlainText(text);
@@ -142,7 +177,8 @@ public:
                 format->show();
                 connect(format, &QComboBox::currentIndexChanged, pages,
                         [pages, format, note, body, text, source = *snapshot.text, raw = note->text(),
-                         markdown = QPointer<PrivateMarkdown>{}, json = QPointer<PrivateDocument>{}](int page) mutable {
+                         markdown = QPointer<PrivateMarkdown>{}, json = QPointer<PrivateDocument>{},
+                         hex = QPointer<PrivateHex>{}](int page) mutable {
                     QWidget *view = body;
                     QString help = raw;
                     if (page == 1) {
@@ -169,6 +205,13 @@ public:
                             view = json;
                             help = "Read-only JSON · original key order, duplicates, escapes and numbers. Copy gives displayed text, including indentation and visible control codes.";
                         }
+                    } else if (page == 3) {
+                        if (!hex) {
+                            hex = new PrivateHex(source.toUtf8());
+                            pages->addWidget(hex);
+                        }
+                        view = hex;
+                        help = PrivateHex::description();
                     }
                     pages->setCurrentWidget(view);
                     note->setText(help);

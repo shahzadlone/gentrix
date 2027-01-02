@@ -295,6 +295,22 @@ pub(super) fn preview(client: &mut Client, id: &str) -> io::Result<()> {
     )
 }
 
+pub(super) fn bytes(client: &mut Client, id: &str) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Bytes {
+        size: Revision,
+        bytes: String,
+    }
+    let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
+    let result = observe(&project, |file, _| {
+        Ok(Bytes {
+            size: Revision(file.before.len()),
+            bytes: STANDARD.encode(file.bytes()?),
+        })
+    });
+    publish(client, &project, result)
+}
+
 pub(super) fn check(client: &mut Client, id: &str) -> io::Result<()> {
     let project = projects::resolve(client, id.parse().map_err(io::Error::other)?)?;
     // Both observations use O_PATH. Never reopen the held descriptor for data.

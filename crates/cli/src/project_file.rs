@@ -75,22 +75,31 @@ pub(crate) struct Content {
     pub(crate) text: Option<String>,
 }
 
+fn bounded(
+    size: u64,
+    load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
+) -> Result<Option<Vec<u8>>, Refusal> {
+    if size > MAX_TEXT as u64 {
+        return Ok(None);
+    }
+    let bytes = load()?;
+    if bytes.len() as u64 != size {
+        return Err(Refusal::Stale);
+    }
+    Ok(Some(bytes))
+}
+
 impl Content {
     pub(crate) fn read(
         size: u64,
         load: impl FnOnce() -> Result<Vec<u8>, Refusal>,
     ) -> Result<Self, Refusal> {
-        let (kind, text) = if size > MAX_TEXT as u64 {
-            ("too_large", None)
-        } else {
-            let bytes = load()?;
-            if bytes.len() as u64 != size {
-                return Err(Refusal::Stale);
-            }
-            match String::from_utf8(bytes) {
+        let (kind, text) = match bounded(size, load)? {
+            None => ("too_large", None),
+            Some(bytes) => match String::from_utf8(bytes) {
                 Ok(text) if !text.contains('\0') => ("text", Some(text)),
                 _ => ("binary", None),
-            }
+            },
         };
         Ok(Self {
             size: Revision(size),
@@ -128,16 +137,22 @@ impl<'a> Regular<'a> {
             .map_err(|_| Refusal::Denied)
     }
 
-    pub(crate) fn content(&self) -> Result<Content, Refusal> {
+    fn load(&self) -> Result<Vec<u8>, Refusal> {
         let size = self.before.len();
-        Content::read(size, || {
-            let mut data = Vec::with_capacity(size as usize + 1);
-            self.open()?
-                .take(size + 1)
-                .read_to_end(&mut data)
-                .map_err(|_| Refusal::Offline)?;
-            Ok(data)
-        })
+        let mut data = Vec::with_capacity(size as usize + 1);
+        self.open()?
+            .take(size + 1)
+            .read_to_end(&mut data)
+            .map_err(|_| Refusal::Offline)?;
+        Ok(data)
+    }
+
+    pub(crate) fn content(&self) -> Result<Content, Refusal> {
+        Content::read(self.before.len(), || self.load())
+    }
+
+    pub(crate) fn bytes(&self) -> Result<Vec<u8>, Refusal> {
+        bounded(self.before.len(), || self.load())?.ok_or(Refusal::Exhausted)
     }
 
     pub(crate) fn verify(&self, root: &File) -> Result<(), Refusal> {

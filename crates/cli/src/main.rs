@@ -135,7 +135,7 @@ const USAGE: &str = "Gentrix · local runtime\n\
   gentrix files-create-review PROJECT_ID --instance BOOT KEEPER  (folder, name and text on stdin)\n\
   gentrix files-create PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (same draft on stdin)\n\
   gentrix files-create-inspect PROJECT_ID OPERATION REVIEW --instance BOOT KEEPER  (verify receipt against draft on stdin; never create)\n\
-  gentrix files-read PROJECT_ID [--instance BOOT KEEPER]  (path and version on stdin; private text)\n\
+  gentrix files-read PROJECT_ID [--bytes] [--instance BOOT KEEPER]  (key on stdin; private text or complete base64 bytes up to 64 KiB)\n\
   gentrix checkout PROJECT_ID [--instance BOOT KEEPER]  (read Git identity and base only)\n\
   gentrix working PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (unstaged and untracked paths, no file contents)\n\
   gentrix working-read PROJECT_ID CHECKOUT_PIN [--instance BOOT KEEPER]  (path, version on stdin; private text)\n\
@@ -1099,6 +1099,7 @@ fn run(exit_code: &mut std::process::ExitCode) -> io::Result<()> {
             create_file::run(&mut client, id, create_file::Mode::Create(operation, token))?
         }
         ("files-read", [id]) => files::preview(&mut client, id)?,
+        ("files-read", [id, flag]) if flag == "--bytes" => files::bytes(&mut client, id)?,
         ("checkout", [id]) => checkout::show(&mut client, id)?,
         (command @ ("working-diff" | "staged-diff"), [id, pin, options @ ..]) => {
             use checkout::staged::{Query, Spacing};

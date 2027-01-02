@@ -32174,6 +32174,13 @@ private slots:
             QVERIFY(inotify_add_watch(fd, file, IN_OPEN | IN_ACCESS) >= 0);
         format->setFocus();
         QTest::keyClick(format, Qt::Key_End);
+        auto *hex = dialog->findChild<QTextEdit *>("privateHex");
+        QTRY_VERIFY(hex && hex->isReadOnly() && hex->hasFocus());
+        QVERIFY(hex->toPlainText().startsWith("0000  7b 22 7a 22 3a"));
+        QVERIFY(hex->toPlainText().contains("0d 0a") && !hex->toPlainText().contains("U+000D"));
+        QVERIFY(hex->find("7b 22 7a"));
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_Up);
         auto *json = dialog->findChild<QTextEdit *>("privateJson");
         QTRY_VERIFY(json && json->isVisible() && json->hasFocus() && json->isReadOnly());
         QVERIFY(!dialog->findChild<QTextEdit *>("privateMarkdown"));
@@ -32208,6 +32215,8 @@ private slots:
         format->setCurrentText("Raw text");
         QCOMPARE(raw->textCursor().selectedText(), "1.23000e+99999");
         QCOMPARE(raw->toPlainText(), source);
+        format->setCurrentText("Hex");
+        QCOMPARE(hex->textCursor().selectedText(), "7b 22 7a");
         format->setCurrentText("JSON");
         QVERIFY(json->hasFocus() && json->textCursor().selectionStart() == offset);
         inotify_event event{};
@@ -32240,6 +32249,10 @@ private slots:
         }
         format->setFocus();
         QTest::keyClick(format, Qt::Key_End);
+        auto *hex = dialog->findChild<QTextEdit *>("privateHex");
+        QTRY_VERIFY(hex && hex->hasFocus() && hex->isReadOnly());
+        format->setFocus();
+        QTest::keyClick(format, Qt::Key_Up);
         QTRY_VERIFY(raw->hasFocus() && format->currentIndex() == 0);
         QVERIFY(dialog->findChild<QLabel *>("previewNote")->text().contains("Not a complete JSON value"));
         QVERIFY(!dialog->findChild<QTextEdit *>("privateJson"));
@@ -32462,6 +32475,65 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk));
         tree->setCurrentItem(firstItem());
+    }
+
+    static void binaryPreview(QWidget *desk, QTreeWidget *tree)
+    {
+        auto *binary = tree->findItems("contest.ts", Qt::MatchExactly).value(0);
+        QVERIFY(binary);
+        tree->setCurrentItem(binary);
+        tree->scrollToItem(binary);
+        for (bool replace : {false, true}) {
+            tree->setFocus();
+            QTest::keyClick(tree, Qt::Key_Return);
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && dialog->objectName() == "filePreview");
+            QTRY_VERIFY(dialog->findChild<QPushButton *>("readPrivateBytes"));
+            auto *read = dialog->findChild<QPushButton *>("readPrivateBytes");
+            QVERIFY(read->isVisible() && !dialog->findChild<QTextEdit *>("privateHex"));
+            QVERIFY(!dialog->findChild<QPushButton *>("previewFind")->isEnabled());
+            if (replace) {
+                QFile file("Tree A/work/contest.ts");
+                QVERIFY(file.rename("Tree A/work/original.bytes"));
+                QFile replacement("Tree A/work/contest.ts");
+                QVERIFY(replacement.open(QIODevice::WriteOnly));
+                QCOMPARE(replacement.write("different bytes"), 15);
+                replacement.close();
+                read->click();
+                QTRY_VERIFY(dialog->findChild<QLabel *>("filePreviewState")->text().contains("changed"));
+                QVERIFY(!dialog->findChild<QTextEdit *>("privateHex") && !read->isEnabled());
+                QVERIFY(replacement.remove() && file.rename("Tree A/work/contest.ts"));
+            } else {
+                read->setFocus();
+                QTest::keyClick(read, Qt::Key_Space);
+                QTRY_VERIFY(dialog->findChild<QTextEdit *>("privateHex"));
+                auto *hex = dialog->findChild<QTextEdit *>("privateHex");
+                QTRY_VERIFY(hex->hasFocus() && hex->isReadOnly());
+                const auto lines = hex->toPlainText().split('\n');
+                QCOMPARE(lines.size(), 4096);
+                QCOMPARE(lines.first(), "0000  00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f   ................");
+                QCOMPARE(lines.last(), "fff0  f0 f1 f2 f3 f4 f5 f6 f7 f8 f9 fa fb fc fd fe ff   ................");
+                QVERIFY(lines[2].endsWith(" !\"#$%&'()*+,-./"));
+                QTest::keyClick(hex, Qt::Key_F, Qt::ControlModifier);
+                auto *query = dialog->findChild<QLineEdit *>("previewQuery");
+                QTRY_VERIFY(query->hasFocus());
+                query->setText("fc fd fe ff");
+                QTest::keyClick(query, Qt::Key_Return, Qt::ShiftModifier);
+                QCOMPARE(hex->textCursor().selectedText(), "fc fd fe ff");
+                QCOMPARE(hex->textCursor().blockNumber(), 4095);
+                QTest::keyClick(query, Qt::Key_Escape);
+                QTest::keyClick(hex, Qt::Key_C, Qt::ControlModifier);
+                const auto *mime = QApplication::clipboard()->mimeData();
+                QVERIFY(!mime->hasHtml() && !mime->hasUrls() && mime->text() == "fc fd fe ff");
+                QTest::keyClick(hex, Qt::Key_Home, Qt::ControlModifier);
+                const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+                if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".hex.png", "PNG"));
+            }
+            QTest::keyClick(dialog, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk));
+        }
     }
 
     static void selectionPreview(QWidget *desk, QTreeWidget *&tree)
@@ -33315,6 +33387,9 @@ private slots:
         desk->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(desk.get()));
         QCOMPARE(tree->currentItem(), otherFolder->child(0));
+        binaryPreview(desk.get(), tree);
+        if (QTest::currentTestFailed()) return;
+        tree->setCurrentItem(otherFolder->child(0));
         QDir fixtureFolder;
         QVERIFY(fixtureFolder.rename("Tree A/work/other", "Tree A/work/moved-other"));
         QVERIFY(fixtureFolder.mkdir("Tree A/work/other"));
