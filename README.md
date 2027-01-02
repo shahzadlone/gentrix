@@ -106,6 +106,8 @@ Start `gentrix-qt --safe-mode` by itself. **Back up file…** and **Open Setting
 
 This differs from `GENTRIX_SAFE_KEYS=1 gentrix-qt`, which changes shortcuts but keeps normal first-launch behavior. For a non-launching CLI report, `gentrix desk --no-launch` starts services if necessary and lists the desk without requesting a shell. It cannot be combined with `--remember` or `--cwd`.
 
+If the first desktop shell is missing, not executable or cannot be checked, the launcher stays available. No shell is requested and no launch reminder is saved. Repair the program and explicitly open a shell, or restart Gentrix with a valid `SHELL`. Refresh does not retry the skipped launch. An executable can still fail during startup (for example, a missing script interpreter); inspect those requests in **Operations**.
+
 ### Preserve a profile before repair
 
 Run `gentrix-qt --settings` and choose **Local readiness → Back up file…**. Review the resolved source, destination and byte count. **Save new file** writes `gentrix-profile.backup` without changing your profile or starting services. This works even for rejected TOML, an empty file or broken UTF-8. It copies the file **on disk**, not unsaved edits, built-in defaults or the last approved revision. Use **Export copy…** for a validated draft instead.

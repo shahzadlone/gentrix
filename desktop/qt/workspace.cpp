@@ -4984,8 +4984,15 @@ private:
             notice->setText(QString("Private storage blocked (%1) · No saved launches. %2 After repair restart the node, not the keeper.")
                                 .arg(fault, storageAdvice(data["storageStage"].toString())));
         } else if (skipped) {
-            notice->setText(data["invalidShell"].toBool() ? "First shell skipped · SHELL must be an absolute UTF-8 program path. Nothing started." :
-                            "First shell skipped · Nothing started. Review Settings → Workspace.");
+            QString advice = "Review Settings → Workspace.";
+            if (data["initialShell"].isObject()) {
+                const auto issue = hostShellIssue(data["initialShell"].toObject());
+                advice = (issue.size() > 180 ? issue.left(179) + "…" : issue) +
+                         "\nRepair the program before opening a shell, or relaunch Gentrix with a valid SHELL.";
+            } else if (data["initialHomeUnavailable"].toBool()) {
+                advice = "Relaunch Gentrix with a valid HOME directory.";
+            }
+            notice->setText("First shell skipped · Nothing started. " + advice);
         } else if (!focus.isEmpty() && !data.contains("interrupted")) {
             const auto state = focus["state"].toString();
             const auto progress = focus["outputSinceSave"];

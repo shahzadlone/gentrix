@@ -171,24 +171,38 @@ fn initialize(
     directory: Option<&folder::Folder>,
     presentation: config::Presentation,
 ) -> io::Result<serde_json::Value> {
+    let workspace = matches!(presentation, config::Presentation::Workspace);
+    // A blocked desktop must still reach Settings and the local launcher.
+    // This is a fresh observation, not a reservation or a retry on repair.
+    let blocked = |client: &mut Client| -> io::Result<serde_json::Value> {
+        let mut data = report(client, Listing::Existing(directory), presentation)?;
+        data["initialBlocked"] = true.into();
+        Ok(data)
+    };
+    if let Err(reason) = config::check_host(true) {
+        return if workspace {
+            blocked(client)
+        } else {
+            Err(reason)
+        };
+    }
     let id = Client::operation_id()?;
-    let mut launch = match config::check_host(true).and_then(|()| home_shell(client.instance(), id))
-    {
-        Ok(launch) => launch,
-        Err(reason) => {
-            if !matches!(presentation, config::Presentation::Workspace) {
-                return Err(reason);
-            }
-            // No request or reminder exists. Leave Settings and the local
-            // launcher reachable, but never auto-retry when the user repairs it.
-            let mut data = report(client, Listing::Existing(directory), presentation)?;
-            data["initialBlocked"] = true.into();
-            if shell().is_err() {
-                data["invalidShell"] = true.into();
-            }
+    let launch = home_shell(client.instance(), id);
+    if workspace {
+        let program = launch.as_ref().ok().map(|launch| launch.program.as_str());
+        if program.is_none() && shell().is_ok() {
+            let mut data = blocked(client)?;
+            data["initialHomeUnavailable"] = true.into();
             return Ok(data);
         }
-    };
+        let info = shell_preview(program);
+        if info["status"] != "executable" {
+            let mut data = blocked(client)?;
+            data["initialShell"] = serde_json::json!({"program":program,"shell":info});
+            return Ok(data);
+        }
+    }
+    let mut launch = launch?;
     if let Some(folder) = directory {
         folder.apply(&mut launch);
     }

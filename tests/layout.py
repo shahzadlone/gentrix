@@ -35,7 +35,9 @@ class Layout(LocalDesk):
             self.env['SHELL'] = invalid
             self.cli('open', failure='absolute UTF-8')
             blocked = json.loads(self.cli('desk', '--workspace-ui', '--remember'))
-            self.assertTrue(blocked['initialBlocked'] and blocked['invalidShell'])
+            self.assertTrue(blocked['initialBlocked'])
+            self.assertEqual(blocked['initialShell']['shell']['status'], 'invalid')
+            self.assertIsNone(blocked['initialShell']['program'])
             self.assertNotIn('allocation', blocked)
         self.assertEqual(json.loads(self.cli('list')), [])
         actual = self.cli('open', '--', '/usr/bin/printf', '%s', 'literal; $HOME *')
@@ -467,6 +469,31 @@ class Layout(LocalDesk):
         self.assertEqual(json.loads(self.cli('tabs'))['interrupted'], cold['interrupted'])
         self.assertNotIn('interrupted', json.loads(self.cli('parked')))
         self.assertEqual(json.loads(self.cli('list')), [])
+
+    def test_workspace_skips_unavailable_first_shell_without_announce_or_reminder(self):
+        path = self.root / 'missing program'
+        program = self.root / 'not executable'
+        program.write_text('not a shell')
+        for target, reason in [(path, 'missing'), (program, 'notExecutable'), (self.root, 'notExecutable')]:
+            self.env['SHELL'] = target
+            for flags in ([], ['--cwd', self.root]):
+                result = sp.run([self.bin / 'gentrix', 'desk', '--workspace-ui', '--remember', '--announce', *flags],
+                                cwd=self.root, env=self.env, capture_output=True, timeout=5, check=True)
+                self.assertEqual(result.stderr, b'')
+                view = json.loads(result.stdout)
+                self.assertTrue(view['initialBlocked'] and view['hostAllowed'])
+                self.assertEqual(view['initialShell']['program'], str(target))
+                self.assertEqual(view['initialShell']['shell']['status'], reason)
+                if flags:
+                    self.assertIsNone(view['directory']['review'])
+                self.assertNotIn('allocation', view)
+                self.assertEqual(view['layout']['tabs'], [])
+        self.env['SHELL'] = path
+        path.symlink_to('/bin/sh')
+        self.assertNotIn('initialShell', json.loads(self.cli('tabs', '--workspace-ui')))
+        self.assertNotIn('initialShell', json.loads(self.cli('desk', '--workspace-ui', '--no-launch')))
+        self.assertEqual(json.loads(self.cli('list')), [])
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
 
     def test_announce_initial_only_when_requesting_a_workspace_shell(self):
         args = ('desk', '--workspace-ui', '--remember', '--announce')

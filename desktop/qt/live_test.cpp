@@ -31792,7 +31792,8 @@ private slots:
 
     void spaceLauncher()
     {
-        const bool cold = panes.size() == 1;
+        const bool repairProgram = panes.value(1) == "repair-program";
+        const bool cold = panes.size() == 1 || repairProgram;
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
         auto desk = makeDesk({}, false);
         desk->resize(cold ? 780 : 1160, 640);
@@ -31841,7 +31842,23 @@ private slots:
             QTRY_VERIFY(owner->hasFocus());
             QCOMPARE(pages->count(), 0);
         };
-        if (cold) {
+        if (repairProgram) {
+            auto *notice = desk->findChild<QLabel *>("workspaceNotice");
+            const auto path = QDir::homePath() + "/missing host shell";
+            QTRY_VERIFY(notice->isVisible() && notice->text().contains("Host shell missing: " + path));
+            QVERIFY(notice->text().contains("Nothing started") && shell->isEnabled());
+            if (!capture.isEmpty())
+                QVERIFY(desk->grab().save(capture + ".missing-shell.png", "PNG"));
+            QVERIFY(QFile::link("/bin/sh", path));
+            auto *reload = desk->findChild<QPushButton *>("refreshDesk");
+            QTRY_VERIFY(reload->isEnabled());
+            reload->click();
+            QTRY_VERIFY(reload->isEnabled() && !notice->isVisible());
+            QCOMPARE(pages->count(), 0);
+            QVERIFY(!holdClient(desk.get(), "allocate"));
+            shell->setFocus();
+            QTest::keyClick(shell, Qt::Key_Space);
+        } else if (cold) {
             auto *notice = desk->findChild<QLabel *>("workspaceNotice");
             QVERIFY(notice->isVisible() && notice->text().contains("Nothing started"));
             QVERIFY(!shell->isVisible() && !folder->isVisible() && !projects->isVisible());
@@ -37507,7 +37524,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "discoverProjects"});
     if ((test.panes.size() == 2 || test.panes.size() == 3) && test.panes.first() == "--projects")
         return QTest::qExec(&test, QStringList{app.applicationName(), "projectAdoption"});
-    if ((test.panes.size() == 1 || test.panes.size() == 3) && test.panes.first() == "--space-launcher")
+    if ((test.panes.size() == 1 || test.panes.size() == 3 || test.panes.value(1) == "repair-program") &&
+        test.panes.first() == "--space-launcher")
         return QTest::qExec(&test, QStringList{app.applicationName(), "spaceLauncher"});
     if (test.panes.size() == 4 && test.panes.first() == "--full-pool")
         return QTest::qExec(&test, QStringList{app.applicationName(), "fullPool"});

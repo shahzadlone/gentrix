@@ -4518,6 +4518,13 @@ with open('typed', 'wb', buffering=0) as out:
                env=env, timeout=30, check=True)
         self.assertEqual(json.loads(self.cli('reminders')), {'reminders': []})
 
+    def test_launcher_reports_missing_program_then_waits_for_explicit_shell_after_repair(self):
+        self.env['SHELL'] = str(self.root / 'missing host shell')
+        self.run_launcher('repair-program')
+        shell, = json.loads(self.cli('list'))
+        self.assertEqual(shell['grants']['writer']['generation'], '1')
+        self.assertEqual((self.root / 'here').read_text().strip(), str(self.root))
+
     def test_launcher_repairs_cold_bay_without_implicit_retry(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
