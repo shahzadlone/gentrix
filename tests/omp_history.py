@@ -254,6 +254,7 @@ class LocalHistory(HistoryDesk):
         scope = self.scope()
         source = self.scan(self.fixture())['source']
         empty = dict(scope=scope, revision=None, link=None)
+        self.assertEqual(json.loads(self.cli('omp', 'references')), dict(revision=None, entries=[]))
         self.assertEqual(self.omp('linked', scope), empty)
         request, plan = self.review(scope, source, 2)
         self.omp('link', request, plan['review'], *self.instance(), failure='Offline')
@@ -272,6 +273,38 @@ class ProtectedHistory(HistoryDesk):
         isolated_keyring(self)
         self.first = self.scope()
         self.source = self.scan(self.fixture())['source']
+
+    def test_offline_reference_list_distinguishes_identical_sessions_without_probing_files(self):
+        sibling = self.scope()
+        twin = self.sessions / 'identical.jsonl'
+        twin.write_bytes(self.path.read_bytes())
+        duplicate = self.scan(twin)['source']
+        first = self.apply(*self.review(self.first, self.source, 2))
+        second = self.apply(*self.review(sibling, duplicate, 2, dict(revision=first['revision'], link=None)))
+        stop(self.node)
+        stop(self.keeper)
+        twin.unlink()
+        self.path.unlink()
+        self.path.mkdir()
+        before = self.store.read_bytes()
+        result = json.loads(self.cli('omp', 'references'))
+        self.assertEqual(result['revision'], second['revision'])
+        self.assertCountEqual(result['entries'], [dict(scope=row['scope'], link=row['link']) for row in (first, second)])
+        self.assertNotEqual(first['link']['source']['identity'], second['link']['source']['identity'])
+        self.assertNotIn('private prompt', json.dumps(result))
+        stale = dict(revision=result['revision'], scope=sibling)
+        current = dict(revision=result['revision'], scope=self.first)
+        self.omp('check', stale, failure='Missing')
+        self.omp('unlink-review', dict(current, revision=first['revision']), failure='Stale')
+        self.assertEqual(self.store.read_bytes(), before)
+        review = self.omp('unlink-review', current)
+        removed = self.omp('unlink', current, review['review'])
+        self.omp('check', stale, failure='Stale')
+        self.omp('unlink-review', stale, failure='Stale')
+        self.assertEqual(json.loads(self.cli('omp', 'references')), dict(revision=removed['revision'],
+                         entries=[dict(scope=sibling, link=second['link'])]))
+        del self.env['DBUS_SESSION_BUS_ADDRESS']
+        self.assertEqual(json.loads(self.cli('omp', 'references', failure='Offline')), {'refused': 'offline'})
 
     def test_sibling_tasks_and_sessions_share_neither_selection_nor_input(self):
         sibling = self.scope()

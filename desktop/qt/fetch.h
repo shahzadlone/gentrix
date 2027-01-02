@@ -59,7 +59,9 @@ inline void fetch(QObject *owner, const QStringList &args, std::function<void(QJ
 {
     // A full portable map may be 4 MiB before review labels. A folder
     // sample can include three JSON-escaped paths for each of 64 tasks.
-    const auto limit = (args.value(0) == "map" || args.value(0) == "search-folders" ? 8 : 2) * 1024 * 1024;
+    // The OMP index may contain 128 pairs of JSON-escaped 4096-byte paths.
+    const auto limit = (args.value(0) == "map" || args.value(0) == "search-folders" ? 8 :
+                        args.value(0) == "omp" && args.value(1) == "references" ? 4 : 2) * 1024 * 1024;
     fetchOutput(owner, args, [done = std::move(done)](int code, const QByteArray &raw) {
         const auto body = QJsonDocument::fromJson(raw).object();
         // Inspect also prints a typed refusal on an unsuccessful exit.

@@ -19705,6 +19705,74 @@ private slots:
         QTRY_VERIFY(!window);
     }
 
+    void offlineOmpReferences()
+    {
+        auto window = startSettings();
+        QVERIFY(QTest::qWaitForWindowActive(window));
+        auto *source = window->findChild<QPlainTextEdit *>("profileSource");
+        QTRY_VERIFY(!source->isReadOnly() && source->toPlainText().contains("schema"));
+        const QString draft = "schema=1\n# keep this draft\n";
+        source->setPlainText(draft);
+        QApplication::clipboard()->setText("unchanged");
+        window->findChild<QPushButton *>("deviceData")->click();
+        const auto modal = [] { return QApplication::activeModalWidget(); };
+        auto *files = modal();
+        QVERIFY(files && files->objectName() == "deviceRecords");
+        QTRY_VERIFY(files->findChild<QPushButton *>("refreshDevice")->isEnabled());
+        auto *open = files->findChild<QPushButton *>("deviceOmp");
+        QVERIFY(open && open->isVisible());
+        QTest::keyClick(open, Qt::Key_Space);
+        auto *dialog = modal();
+        QVERIFY(dialog && dialog->objectName() == "ompHistory");
+        auto *choice = dialog->findChild<QComboBox *>("ompReferences");
+        auto *text = dialog->findChild<QPlainTextEdit *>("ompText");
+        auto *detail = dialog->findChild<QPlainTextEdit *>("ompSource");
+        auto *review = dialog->findChild<QPlainTextEdit *>("ompReview");
+        auto *status = dialog->findChild<QLabel *>("ompStatus");
+        auto *check = dialog->findChild<QPushButton *>("ompOpen");
+        auto *unlink = dialog->findChild<QPushButton *>("ompUnlink");
+        auto *apply = dialog->findChild<QPushButton *>("ompApply");
+        QVERIFY(choice && text && detail && review && status && check && unlink && apply);
+        QTRY_VERIFY2(choice->count() == 2 && choice->isEnabled(), qPrintable(status->text()));
+        QCOMPARE(choice->currentIndex(), -1);
+        QVERIFY(!check->isEnabled() && !unlink->isEnabled() && !apply->isVisible());
+        QVERIFY(!dialog->findChild<QPushButton *>("ompSave")->isVisible());
+        QVERIFY(!dialog->findChild<QLineEdit *>("ompPath")->isVisible());
+        const int first = choice->findText("task:" + panes[1], Qt::MatchStartsWith);
+        const int other = choice->findText("task:" + panes[2], Qt::MatchStartsWith);
+        QVERIFY(first >= 0 && other >= 0 && first != other);
+        choice->setCurrentIndex(first);
+        QVERIFY(text->toPlainText().isEmpty() && detail->toPlainText().contains(panes[1]));
+        QTest::keyClick(check, Qt::Key_Space);
+        QTRY_VERIFY2(text->toPlainText().contains("first answer"), qPrintable(status->text()));
+        QVERIFY(!text->toPlainText().contains("second answer"));
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".omp-references.png", "PNG"));
+        QTest::keyClick(unlink, Qt::Key_Space);
+        QTRY_VERIFY(apply->isVisible() && review->toPlainText().contains(panes[1]));
+        QTest::keyPress(apply, Qt::Key_Space);
+        choice->setCurrentIndex(other);
+        QTest::keyRelease(apply, Qt::Key_Space);
+        QVERIFY(text->toPlainText().isEmpty() && review->toPlainText().isEmpty() && !apply->isVisible());
+        QVERIFY(detail->toPlainText().contains(panes[2]) && !detail->toPlainText().contains(panes[1]));
+        QTest::keyClick(check, Qt::Key_Space);
+        QTRY_VERIFY2(status->text().contains("missing"), qPrintable(status->text()));
+        QVERIFY(text->toPlainText().isEmpty() && unlink->isEnabled());
+        QTest::keyClick(unlink, Qt::Key_Space);
+        QTRY_VERIFY(apply->isVisible() && review->toPlainText().contains(panes[2]));
+        QTest::keyClick(apply, Qt::Key_Space);
+        QTRY_VERIFY2(status->text().contains("Reference removed"), qPrintable(status->text()));
+        QVERIFY(!choice->count() && !check->isEnabled() && !unlink->isEnabled());
+        QTest::keyClick(dialog->findChild<QPushButton *>("ompLookup"), Qt::Key_Space);
+        QTRY_COMPARE(choice->count(), 1);
+        QVERIFY(choice->itemText(0).contains(panes[1]) && choice->currentIndex() == -1);
+        QTest::keyClick(dialog, Qt::Key_Escape);
+        QTRY_COMPARE(modal(), files);
+        QTest::keyClick(files, Qt::Key_Escape);
+        QCOMPARE(source->toPlainText(), draft);
+        QCOMPARE(QApplication::clipboard()->text(), QString("unchanged"));
+    }
+
     void offlineDiagnostics()
     {
         auto window = startSettings();
@@ -45877,6 +45945,8 @@ int main(int argc, char **argv)
     if ((test.panes.size() == 6 && test.panes.first() == "--gents-questions") ||
         (test.panes.size() == 4 && test.panes.first() == "--gents-answered"))
         return QTest::qExec(&test, QStringList{app.applicationName(), "gentsQuestions"});
+    if (test.panes.size() == 3 && test.panes.first() == "--omp-references")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "offlineOmpReferences"});
     if ((test.panes.size() == 2 || test.panes.size() == 4) && test.panes.first() == "--omp-history")
         return QTest::qExec(&test, QStringList{app.applicationName(), "ompHistory"});
     if (test.panes.size() == 3 && test.panes.first() == "--linked-continuation")

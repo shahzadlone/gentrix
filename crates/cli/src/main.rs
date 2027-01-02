@@ -58,6 +58,7 @@ use std::{
 const USAGE: &str = "Gentrix · local runtime\n\
   gentrix help\n\
   gentrix omp scan | omp read  (local v3 JSONL history only, exact path or page request on stdin; no OMP startup)\n\
+  gentrix omp references  (private local task and branch index only; keyring may prompt)\n\
   gentrix omp linked | omp check | omp unlink-review | omp unlink REVIEW  (exact private reference on stdin; keyring may prompt)\n\
   gentrix omp link-review --instance BOOT KEEPER | omp link REVIEW --instance BOOT KEEPER  (exact task, source and branch on stdin)\n\
   gentrix programs [--stdin]  (offline; local executable checks only, or one JSON command on stdin)\n\

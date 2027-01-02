@@ -1073,7 +1073,9 @@ Review and save a reference to keep **one exact end point** for this task and ru
 
 `gentrix-desktop/omp-links` holds up to 128 references under a separate Secret Service key. It stores identifiers, source paths and checksums, not conversation text. Looking up or changing a reference can prompt for your keyring. Nothing is saved to a portable profile, shared checkpoint or terminal report. A saved reference is a personal choice, not proof that OMP occupied the terminal. If a save reply is lost, look up the reference again before making another change.
 
-All `gentrix omp` commands take a JSON object on **stdin**. Keep private results out of logs.
+If the original layout is gone, run `gentrix-qt --settings` and choose **Device data… → OMP references…**. This reads private reference metadata, not the files. Select the original task and compare its run, path, UUID and leaf. **Check & open saved branch** reads that file. **Review unlink…** works even if it’s missing. Removing a reference never removes the file. Saving or replacing still requires the original task in a live or interrupted layout.
+
+`gentrix omp references` lists the collection `revision` and `entries` (each with `scope` and `link`) without checking files or starting services. Keep private results out of logs. All other `gentrix omp` commands take a JSON object on **stdin**.
 
 - `scan` takes `{"path":"/absolute/path/session.jsonl"}`. It lists metadata and branch heads, not messages. `read` takes the returned `source` object and a specific `leaf` string. Pages contain up to 24 entries in chronological order. To read the preceding page pass `earlier` as `before`, keeping the same source and leaf. Rescan after any file change.
 - `linked` takes a scope: `task` (full ID without a prefix) and `target` from `gentrix address PANE` or the original checkpoint. It returns the collection revision and any saved link without opening the file. `check` takes `scope` and `revision`. Read the checked `link.source` and `link.head.leaf`, not the current tip. These commands work with both services stopped.

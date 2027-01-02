@@ -6,6 +6,7 @@
 #include "tree_place.h"
 #include "gentrix.h"
 #include "list_activation.h"
+#include "omp_history.h"
 #include "private_copy.h"
 #include "recovery.h"
 #include "resource_overview.h"
@@ -138,7 +139,7 @@ public:
         limits->setWordWrap(true);
         box->addWidget(limits);
         auto *textActions = new QHBoxLayout;
-        auto *privacy = new QLabel("Checking or opening saved text may prompt for keyring access. The check shows slot status, not private text or IDs.");
+        auto *privacy = new QLabel("Saved text and OMP references may prompt for keyring access. Check text storage shows slot status only.");
         privacy->setWordWrap(true);
         textActions->addWidget(privacy, 1);
         verify->setObjectName("deviceTextCheck");
@@ -153,6 +154,13 @@ public:
             manageSavedOutput(this);
         });
         textActions->addWidget(saved);
+        auto *omp = new QPushButton("OMP references…");
+        omp->setObjectName("deviceOmp");
+        omp->setAutoDefault(false);
+        omp->setToolTip("Read private task IDs, session paths and branch details. No history file is opened by listing references.");
+        omp->setAccessibleDescription(omp->toolTip());
+        activation.bind(omp, [this] { manageOmpReferences(this); });
+        textActions->addWidget(omp);
         box->addLayout(textActions);
         room->setTextFormat(Qt::PlainText);
         room->setObjectName("deviceRoom");

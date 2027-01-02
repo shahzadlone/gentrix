@@ -192,17 +192,22 @@ struct Links {
 }
 
 impl Links {
-    fn load(scope: Scope) -> Result<Self, Refusal> {
+    fn open() -> Result<Collection<Entry>, Refusal> {
         let book = Collection::<Entry>::open(Store::OmpLinks, MAX_LINKS)?;
-        let mut matching = book
+        if book
             .entries
             .iter()
             .enumerate()
-            .filter(|(_, entry)| entry.scope == scope);
-        let index = matching.next().map(|(i, _)| i);
-        if matching.next().is_some() {
+            .any(|(i, entry)| book.entries[..i].iter().any(|old| old.scope == entry.scope))
+        {
             return Err(Refusal::StorageBlocked);
         }
+        Ok(book)
+    }
+
+    fn load(scope: Scope) -> Result<Self, Refusal> {
+        let book = Self::open()?;
+        let index = book.entries.iter().position(|entry| entry.scope == scope);
         Ok(Self { scope, book, index })
     }
 
@@ -296,6 +301,11 @@ fn local(args: &[String]) -> Result<Value, Refusal> {
                 }
                 doc.read(&leaf, before.as_deref())
             })
+        }
+        [verb] if verb == "references" => {
+            // Reading the index must not probe any of the recorded paths.
+            let book = Links::open()?;
+            Ok(json!({"revision":book.revision, "entries":book.entries}))
         }
         [verb] if verb == "linked" => {
             let links = Links::load(request()?)?;

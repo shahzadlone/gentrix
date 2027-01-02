@@ -7,11 +7,36 @@ import subprocess as sp
 import unittest
 
 from archive import KEYRING, isolated_keyring
-from runtime import LocalDesk, stop
+from omp_history import HistoryDesk
+from runtime import stop
 
 
 @unittest.skipUnless(KEYRING, 'set GENTRIX_TEST_KEYRING to an absolute gnome-keyring-daemon executable')
-class OmpDesktop(LocalDesk):
+class OmpDesktop(HistoryDesk):
+    def test_device_references_read_one_original_and_unlink_only_missing_neighbor_without_services(self):
+        isolated_keyring(self)
+        first, sibling = self.scope(), self.scope()
+        source = self.scan(self.fixture())['source']
+        original = self.path.read_bytes()
+        twin = self.sessions / 'same conversation.jsonl'
+        twin.write_bytes(original)
+        saved = self.apply(*self.review(first, source, 2))
+        self.apply(*self.review(sibling, self.scan(twin)['source'], 3, dict(revision=saved['revision'], link=None)))
+        twin.unlink()
+        stop(self.node)
+        stop(self.keeper)
+        layouts = self.root / 'state/gentrix/layouts'
+        layouts.rename(self.root / 'disconnected-layouts')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        sp.run([self.bin / 'gentrix-qt-test', '--omp-references', first['task'], sibling['task']],
+               cwd=self.root, env=env, timeout=30, check=True)
+        result = json.loads(self.cli('omp', 'references'))
+        self.assertEqual(result['entries'], [dict(scope=first, link=saved['link'])])
+        self.assertEqual(self.path.read_bytes(), original)
+        self.assertFalse(twin.exists())
+        self.assertFalse(layouts.exists())
     def test_recovery_reads_the_reviewed_branch_not_newer_work(self):
         isolated_keyring(self)
         other = self.cli('open', '--', '/bin/cat')

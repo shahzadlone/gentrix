@@ -72,8 +72,8 @@ QString refusal(const QString &reason)
 
 class OmpHistory final : public QDialog {
 public:
-    OmpHistory(QWidget *parent, const QJsonObject &owner, const QString &task, const QJsonObject &target)
-        : QDialog(parent), instance(owner), scope{{"task", task}, {"target", target}}
+    explicit OmpHistory(QWidget *parent, const QJsonObject &owner = {}, const QJsonObject &selection = {})
+        : QDialog(parent), instance(owner), scope(selection)
     {
         setAttribute(Qt::WA_DeleteOnClose);
         setAttribute(Qt::WA_WindowPropagation);
@@ -81,7 +81,7 @@ public:
         setWindowTitle("OMP history · Local · Read only");
         resize(790, 625);
         auto *box = new QVBoxLayout(this);
-        auto *title = new QLabel("task:" + task + " · Run " + target["run"].toString() +
+        auto *title = new QLabel((scope.isEmpty() ? QString("Saved OMP references · This device only") : address()) +
             "\nUnverified local history, not proof of authorship or approval. Nothing runs, resumes or sends input.");
         title->setTextFormat(Qt::PlainText);
         title->setWordWrap(true);
@@ -106,7 +106,25 @@ public:
         navigation->addWidget(branch, 1);
         for (auto *action : {read, earlier, later}) navigation->addWidget(action);
         box->addLayout(navigation);
-        metadata->setMaximumHeight(5 * metadata->fontMetrics().lineSpacing() + 18);
+        if (scope.isEmpty()) {
+            setWindowTitle("OMP references · Local · History is read only");
+            library = new QComboBox;
+            library->setObjectName("ompReferences");
+            library->setAccessibleName("Saved OMP reference by task, leaf and time");
+            library->setPlaceholderText("Choose a saved reference");
+            library->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
+            navigation->insertWidget(0, library, 1);
+            lookup->setText("Reload references");
+            connect(library, &QComboBox::currentIndexChanged, this, [this] {
+                invalidate();
+                const auto entry = library->currentData().toJsonObject();
+                scope = entry["scope"].toObject();
+                saved = entry["link"];
+                clearSource();
+                showState("Reference selected. Check the file to read this branch, or review unlinking without opening it.");
+            });
+        }
+        metadata->setMaximumHeight((library ? 6 : 5) * metadata->fontMetrics().lineSpacing() + 18);
         box->addWidget(metadata);
         auto *notice = new QLabel("Only inline user and assistant text. Tools, commands, hidden reasoning, attachments and other non-message content are omitted.");
         notice->setWordWrap(true);
@@ -156,7 +174,7 @@ public:
         activation.bind(read, [this] { readPage({}); });
         activation.bind(earlier, [this] { readPage(previous); });
         activation.bind(later, [this] { readPage(cursors.at(cursors.size() - 2)); });
-        activation.bind(lookup, [this] { lookupReference(); });
+        activation.bind(lookup, [this] { if (library) loadReferences(); else lookupReference(); });
         activation.bind(check, [this] { checkReference(); });
         activation.bind(save, [this] { reviewChange(false); });
         activation.bind(unlink, [this] { reviewChange(true); });
@@ -164,9 +182,17 @@ public:
         activation.bind(apply, [this] { applyChange(); });
         activation.bind(closeButton, [this] { QDialog::reject(); });
         showMetadata();
-        showState("Choose a file or look up this run’s saved reference. Neither has been read.");
-        path->setFocus();
-        open();
+        if (library) {
+            path->hide();
+            for (auto *action : {browse, scan, read, save}) action->hide();
+            branch->hide();
+            open();
+            loadReferences();
+        } else {
+            showState("Choose a file or look up this run’s saved reference. Neither has been read.");
+            path->setFocus();
+            open();
+        }
     }
 
 private:
@@ -219,17 +245,18 @@ private:
         activation.cancel();
         const bool ready = !pending;
         const bool reviewing = !proposal.isEmpty();
-        path->setEnabled(!writing);
-        browse->setEnabled(ready);
-        scan->setEnabled(ready && !path->text().isEmpty());
-        branch->setEnabled(!writing && branch->count() > 0);
-        read->setEnabled(ready && branch->currentIndex() >= 0);
+        if (library) library->setEnabled(!writing && library->count() > 0);
+        path->setEnabled(!library && !writing);
+        browse->setEnabled(!library && ready);
+        scan->setEnabled(!library && ready && !path->text().isEmpty());
+        branch->setEnabled(!library && !writing && branch->count() > 0);
+        read->setEnabled(!library && ready && branch->currentIndex() >= 0);
         earlier->setEnabled(ready && !previous.isEmpty());
         later->setEnabled(ready && cursors.size() > 1);
         lookup->setEnabled(ready);
         check->setEnabled(ready && saved.isObject());
         save->setText(saved.isObject() ? "Review replacement…" : "Review save…");
-        save->setEnabled(ready && !saved.isUndefined() && !candidate.isEmpty() && !matchesSaved(candidate));
+        save->setEnabled(!library && ready && !saved.isUndefined() && !candidate.isEmpty() && !matchesSaved(candidate));
         unlink->setEnabled(ready && saved.isObject());
         pages->setCurrentWidget(reviewing ? review : text);
         apply->setVisible(reviewing);
@@ -259,6 +286,11 @@ private:
 
     QJsonObject head() const { return branch->currentData(Qt::UserRole + 1).toJsonObject(); }
 
+    QString address() const
+    {
+        return "task:" + scope["task"].toString() + " · Run " + scope["target"]["run"].toString();
+    }
+
     void showMetadata(bool savedFirst = false)
     {
         QString selected, pin;
@@ -268,7 +300,7 @@ private:
             if (savedFirst) selected.swap(pin);
             selected += "\n\n";
         }
-        metadata->setPlainText(selected + pin);
+        metadata->setPlainText((library && !scope.isEmpty() ? address() + '\n' : QString()) + selected + pin);
         metadata->setVisible(!selected.isEmpty() || !pin.isEmpty());
     }
 
@@ -293,15 +325,19 @@ private:
             QString message = refusal(result["refused"].toString());
             if (verb == "check" || verb == "read") {
                 clearSource();
-                message += saved.isObject() ? " Scan a verified file to review a replacement, or unlink the reference."
-                                            : " Scan the file again and choose a branch.";
+                if (library) message += " Reload references to check for changes. Unlinking does not require the file.";
+                else message += saved.isObject() ? " Scan a verified file to review a replacement, or unlink the reference."
+                                                 : " Scan the file again and choose a branch.";
+            } else if (library) {
+                clearLibrary();
+                message += dispatched ? " Reload references to verify the outcome." : " Reload references to try again.";
             } else if (verb != "scan") {
                 saved = QJsonValue::Undefined;
                 showMetadata();
                 message += dispatched ? " Look up the saved reference to verify the outcome." : " Look up the saved reference again.";
             }
             showState(message);
-        }, QJsonDocument(body).toJson(QJsonDocument::Compact));
+        }, body.isEmpty() ? QByteArray() : QJsonDocument(body).toJson(QJsonDocument::Compact));
     }
 
     void addHead(const QJsonObject &entry, const QString &note)
@@ -362,6 +398,37 @@ private:
                 (cursors.size() > 1 ? " · Later entries available" : " · Through selected leaf") +
                 (saved.isUndefined() ? " · Look up the saved reference before saving." : ""));
             text->setFocus();
+            return true;
+        });
+    }
+
+    void clearLibrary()
+    {
+        const QSignalBlocker block(library);
+        library->clear();
+        scope = {};
+        revision = saved = QJsonValue::Undefined;
+        clearSource();
+    }
+
+    void loadReferences()
+    {
+        clearLibrary();
+        request("references", {}, "Reading private references, not history files…", [this](const QJsonObject &result) {
+            if (!result["entries"].isArray()) return false;
+            const auto entries = result["entries"].toArray();
+            revision = result["revision"];
+            if (!revision.isString() && !(revision.isNull() && entries.isEmpty())) return false;
+            const QSignalBlocker block(library);
+            for (const auto &value : entries) {
+                const auto entry = value.toObject();
+                const auto task = entry["scope"]["task"].toString();
+                if (task.isEmpty() || !entry["link"].isObject()) return false;
+                library->addItem("task:" + task + " · " + branchLabel(entry["link"]["head"].toObject()), entry);
+            }
+            library->setCurrentIndex(-1);
+            showState(entries.isEmpty() ? "No saved OMP references on this device." : "Choose a reference. No history file has been checked.");
+            if (!entries.isEmpty()) library->setFocus();
             return true;
         });
     }
@@ -439,16 +506,22 @@ private:
                 [this, proposed](const QJsonObject &result) {
             if (result["scope"] != scope || result["revision"].toString().isEmpty() || result["revision"] == revision ||
                 result["link"] != proposed) return false;
-            saved = result["link"];
-            revision = result["revision"];
-            showMetadata(true);
-            showState(saved.isNull() ? "Reference removed. The history file is unchanged." : "Reference saved for this run. No messages copied.");
+            if (library) {
+                clearLibrary();
+                showState("Reference removed. The history file is unchanged. Reload references to see the remaining list.");
+            } else {
+                saved = result["link"];
+                revision = result["revision"];
+                showMetadata(true);
+                showState(saved.isNull() ? "Reference removed. The history file is unchanged." : "Reference saved for this run. No messages copied.");
+            }
             return true;
         }, token);
     }
 
-    const QJsonObject instance, scope;
-    QJsonObject source, candidate, proposal;
+    const QJsonObject instance;
+    QJsonObject scope, source, candidate, proposal;
+    QComboBox *library = nullptr;
     QJsonValue saved{QJsonValue::Undefined}, revision;
     QStringList cursors;
     QString previous;
@@ -480,5 +553,10 @@ QPushButton *ompHistoryButton(const QString &name)
 
 void inspectOmpHistory(QWidget *parent, const QJsonObject &instance, const QString &task, const QJsonObject &target)
 {
-    new OmpHistory(parent, instance, task, target);
+    new OmpHistory(parent, instance, {{"task", task}, {"target", target}});
+}
+
+void manageOmpReferences(QWidget *parent)
+{
+    new OmpHistory(parent);
 }
