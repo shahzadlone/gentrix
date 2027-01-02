@@ -132,6 +132,21 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
             self.assertEqual(self.status(pane)['grants'], grants)
             self.assertEqual(json.loads(self.cli('address', pane))['space'], space)
 
+    def test_output_reader_hears_only_coverage_until_focusing_each_matching_terminal(self):
+        source = self.cli('open', '--', '/bin/cat')
+        group = self.cli('space-new', 'Group')
+        twins = [self.cli('open', '--space', group, '--purpose', 'Twin', '--', '/bin/sh', '-c',
+                          f'echo privatecontent{suffix}; exec /bin/cat') for suffix in ('one', 'two')]
+        for p in twins:
+            self.cli('wait-output', p, '3', '--screen', 'privatecontent')
+        locations = [json.loads(self.cli('address', p)) for p in twins]
+        grants = [self.status(p)['grants'] for p in twins]
+        run_reader(self, 'output', source, json.dumps(locations))
+        self.assertEqual(self.cli('capture', source), 'ab')
+        self.assertEqual(self.status(source)['grants']['writer']['generation'], '1')
+        self.assertEqual([self.status(p)['grants'] for p in twins], grants)
+        self.assertEqual([self.cli('capture', p) for p in twins], ['privatecontentone', 'privatecontenttwo'])
+
     def test_process_coverage_omits_names_and_only_the_scoped_cell_reports_the_pid(self):
         private = self.root / 'privatepath'
         private.mkdir()
@@ -1195,6 +1210,52 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         type_keys(screen, ['b'])
         wait_for(lambda: 'ab' in current().text, 'uninterrupted draft')
         return
+    if journey == 'output':
+        first, second = json.loads(tab)
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        type_keys(screen, ['Control_L+Shift_L+p'])
+        search = focus_window(screen, 'Search · Local')
+        press('Find in output…')
+        focus_window(screen, 'Find in terminal output · Local')
+        query = find('Case-sensitive terminal text')
+        wait_for(lambda: read_node(bus, query).focused, 'blank private search')
+        type_keys(screen, [*'absent'])
+        wait_for(lambda: read_node(bus, query).text == 'absent', 'not scanned until requested')
+        assert announcements() == []
+        type_keys(screen, ['Return'])
+        messages = ['0 matched · 3 of 3 scanned']
+        expect(messages)
+        def rescan(text, count):
+            type_keys(screen, ['Control_L+a', *text, 'Return'])
+            messages.append(f'{count} matched · 3 of 3 scanned · Enter on a selected row reads the match')
+            expect(messages)
+            assert read_node(bus, query).focused
+        def choose(place, rank, total):
+            cell = focused_cell(screen, bus, events, 'Down', 'Twin')
+            detail = prop(cell.obj, 'Accessible', 'Description')
+            assert detail.startswith(f'Result {rank} of {total} · Local · Group · Open · Screen 1 · Frame '), detail
+            for value in (place['space'], place['tab'], 'task:' + place['task'], place['target']['pane']):
+                assert value in detail, (value, detail)
+            assert 'privatecontent' not in detail and announcements() == messages, (detail, announcements())
+        rescan('privatecontent', 2)
+        choose(first, 1, 2)
+        choose(second, 2, 2)
+        capture_desktop(screen, '.output-matches.png')
+        type_keys(screen, ['Up', 'Up'])
+        wait_for(lambda: read_node(bus, query).focused, 'return to private query')
+        rescan('privatecontenttwo', 1)
+        choose(second, 1, 1)
+        type_keys(screen, ['Escape'])
+        search.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
+        screen.conn.sync()
+        find('Search local tasks and spaces')
+        type_keys(screen, ['Escape'])
+        return_to_desk()
+        wait_for(lambda: current().focused, 'original terminal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'input continued on the writer')
+        return
     if journey == 'processes':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'original draft')
@@ -1601,7 +1662,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source, journey == 'alternate')
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked', 'overflow', 'checkpoint'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'output', 'pressure', 'placement', 'docked', 'overflow', 'checkpoint'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']

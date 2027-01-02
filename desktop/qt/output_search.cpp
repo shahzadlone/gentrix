@@ -1,4 +1,5 @@
 #include "output_search.h"
+#include "announce.h"
 #include "colors.h"
 #include "fetch.h"
 #include "keys.h"
@@ -7,6 +8,7 @@
 #include "visible_choice.h"
 #include "visible_message.h"
 
+#include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialog>
@@ -45,6 +47,21 @@ public:
             QString(hit["alternate"].toBool() ? "Alternate %1" : "Screen %1").arg(anchor.start.y() + 1));
         setText(4, ticket.task.left(10));
     }
+
+    QVariant data(int column, int role) const override
+    {
+        if (column != 0 || role != Qt::AccessibleDescriptionRole || !treeWidget())
+            return QTreeWidgetItem::data(column, role);
+        // Equal purposes need exact addresses on the result cell, not in the
+        // scan announcement. Neither surface includes the matched text.
+        auto description = QString("Result %1 of %2 · Local · ").arg(treeWidget()->indexFromItem(this).row() + 1)
+            .arg(treeWidget()->topLevelItemCount()) + text(1) + " · " + text(2) + " · " + text(3);
+        if (pin.isEmpty()) description += " · Frame " + anchor.frame;
+        description += " · Space " + ticket.space + " · Tab " + ticket.tab + " · task:" + ticket.task + " · Pane " + ticket.pane();
+        if (!active) description += " · Read only";
+        return description;
+    }
+
     Ticket ticket;
     OutputAnchor anchor;
     QJsonObject pin;
@@ -328,12 +345,18 @@ private:
         status->setText("Choose Scan or release Enter in the query. No automatic searches.");
     }
 
+    void reportScan(const QString &message)
+    {
+        status->setText(message);
+        if (isActiveWindow() && QApplication::activeModalWidget() == this) announce(status, message);
+    }
+
     void start()
     {
         const auto literal = query->text();
         const auto input = literal.toUtf8();
         if (input.size() > 4096 || std::any_of(literal.cbegin(), literal.cend(), [](QChar c) { return c.category() == QChar::Other_Control; })) {
-            status->setText("Use up to 4096 UTF-8 bytes without control characters.");
+            reportScan("Use up to 4096 UTF-8 bytes without control characters.");
             return;
         }
         invalidate();
@@ -360,7 +383,7 @@ private:
             if (data["instance"] != instance || data["revision"] != revision || !data["results"].isArray() ||
                 (kind == "command") != data.contains("missingCommands") || (kind == "output") != data.contains("missingOutputs") ||
                 prompts() != data.contains("unlinked") || data["tab"].toString() != tab) {
-                status->setText(data["refused"] == "stale" ? "Layout changed. Reopen Search before scanning again." :
+                reportScan(data["refused"] == "stale" ? "Layout changed. Reopen Search before scanning again." :
                     prompts() ? gentsRepair(data["refused"].toString()) :
                     !kind.isEmpty() && data["refused"] == "unsupported" ? "This keeper does not support marked ranges." :
                     "Scan unavailable. No verified results.");
@@ -381,7 +404,7 @@ private:
                     hit["target"] != entry["target"] || hit["space"] != entry["space"] ||
                     hit["tab"] != entry["tab"] || hit["tabRevision"] != revisions.value(hit["tab"].toString())) {
                     invalidate();
-                    status->setText("The original tasks could not be verified. Reopen Search.");
+                    reportScan("The original tasks could not be verified. Reopen Search.");
                     return;
                 }
                 new Match(rows, entry, hit, kind, start, end);
@@ -405,7 +428,8 @@ private:
             if (data["historyGaps"].toInt()) summary += " · Earlier history lost";
             if (recent->isChecked() && data["alternateScreens"].toInt()) summary += " · Alternate screens have no history";
             if (rows->currentItem()) summary += " · Enter on a selected row reads the match";
-            status->setText(summary);
+            else if (rows->topLevelItemCount()) summary += " · Press Down to choose a task";
+            reportScan(summary);
         }, input);
     }
 

@@ -28257,6 +28257,9 @@ private slots:
         QVERIFY(rows->hasFocus() && details->text().contains(panes[2]));
         QTest::keyClick(rows, Qt::Key_Down);
         QVERIFY(details->text().contains(panes[3]) && !details->text().contains("private-phrase"));
+        const auto spoken = rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(spoken.startsWith("Result 2 of 2") && spoken.contains("Linked prompt") && spoken.contains(panes[3]));
+        QVERIFY(!spoken.contains("Frame") && !spoken.contains("private-phrase"));
         QTRY_VERIFY(details->visibleRegion().boundingRect().height() >= 2 * details->fontMetrics().lineSpacing());
         QVERIFY(read->isEnabled() && jump->isEnabled());
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -28422,6 +28425,8 @@ private slots:
         QCOMPARE(chosen.size(), 1);
         rows->setCurrentItem(chosen.first());
         QCOMPARE(rows->currentItem()->text(3), "Last " + kind);
+        const auto spoken = rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(spoken.contains("Last " + kind + " · Frame ") && spoken.contains(panes[2]) && !spoken.contains(literal));
         oneVisibleRow(rows);
         revealSelectedRow(rows, {read, jump});
         QVERIFY(dialog->findChild<QLabel *>("outputMatchDetails")->text().contains(panes[2]));
@@ -28546,6 +28551,8 @@ private slots:
         QVERIFY(!jump->isEnabled() && details->text().contains(panes[3]));
         QCOMPARE(rows->currentItem()->text(0), "Old build");
         QCOMPARE(rows->currentItem()->text(3), "History -1");
+        const auto parkedInfo = rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY(parkedInfo.contains("Parked · History -1 · Frame ") && parkedInfo.contains(panes[3]) && parkedInfo.endsWith("Read only"));
         QVERIFY(!details->text().contains("quiet"));
         rows->setFocus();
         QTest::keyPress(rows, Qt::Key_Return);
