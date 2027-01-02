@@ -14969,6 +14969,24 @@ private slots:
         QCOMPARE(rules->topLevelItem(0)->checkState(0), Qt::Checked);
         QCOMPARE(rules->topLevelItem(1)->checkState(0), Qt::Unchecked);
         QVERIFY(rules->topLevelItem(1)->text(3).contains("global"));
+        format->setCurrentText("Herdr · TUI / Desktop");
+        paste("[keys]\nprefix=['ctrl+b', 'meta+Q']\nswitch_tab='prefix+5'\n[keys.indexed]\nagents='meta'\n");
+        read->click();
+        QTRY_VERIFY(read->isEnabled() && rules->topLevelItemCount() == 12);
+        dialog->findChild<QPushButton *>("shortcutMapped")->click();
+        QCOMPARE(rules->topLevelItem(0)->checkState(0), Qt::Checked);
+        QCOMPARE(rules->topLevelItem(1)->text(1), "alt+shift+q");
+        QCOMPARE(rules->topLevelItem(1)->checkState(0), Qt::Unchecked);
+        QCOMPARE(rules->topLevelItem(2)->text(2), "tab.5");
+        QCOMPARE(rules->topLevelItem(2)->checkState(0), Qt::Checked);
+        auto *ninth = rules->topLevelItem(11);
+        QCOMPARE(ninth->text(1), "alt+9");
+        QCOMPARE(ninth->text(2), "agent.9");
+        QCOMPARE(ninth->checkState(0), Qt::Unchecked);
+        rules->setCurrentItem(ninth);
+        rules->scrollToItem(ninth);
+        if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+            QVERIFY(dialog->grab().save(capture + ".herdr-indexed.png", "PNG"));
         format->setCurrentText("tmux");
         QVERIFY(!stage->isEnabled());
         QCOMPARE(mode->currentData().toString(), "merge");

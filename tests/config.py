@@ -1231,6 +1231,67 @@ focus_pane_left = ["prefix+h","alt+h"]
         ]:
             self.config('shortcuts', 'read', fmt, '-', data=text, failure=reason)
 
+    def test_herdr_tui_preserves_prefix_arrays_and_exact_indexed_triggers(self):
+        def read(text):
+            return self.config('shortcuts', 'read', 'herdr', '-', data=text.encode())['rows']
+        source = '''[keys]
+prefix = ["ctrl+b", "meta+Q", "super+l"]
+switch_tab = ["prefix+3", "5+control"]
+switch_workspace = "prefix+shift+7"
+focus_agent = "option+9"
+zoom = "prefix+Z"
+next_agent = "meta+j"
+previous_agent = "cmd+k"
+[keys.indexed]
+tabs = "super+shift"
+workspaces = "control+option"
+agents = "meta+shift"
+'''
+        rows = read(source)
+        expected = {'ctrl+b':'leader', 'alt+shift+q':'leader.alternate', 'meta+l':'leader.alternate',
+                    'leader 3':'tab.3', 'ctrl+5':'tab.5', 'leader shift+7':'task.7', 'alt+9':'agent.9',
+                    'leader shift+z':'pane.zoom', 'alt+j':'agent.next', 'meta+k':'agent.previous'}
+        for prefix, action, group in [('meta+shift', 'tab', 'tabs'), ('ctrl+alt', 'task', 'workspaces'),
+                                      ('alt+shift', 'agent', 'agents')]:
+            expected.update({f'{prefix}+{i}': f'{action}.{i}' for i in range(1, 10)})
+            origins = [source.splitlines()[int(r['location'].split()[1]) - 1] for r in rows
+                       if r['chord'].startswith(prefix + '+') and r['chord'][-1].isdigit()]
+            self.assertEqual([line.split()[0] for line in origins], [group] * 9)
+        self.assertEqual({row['chord']: row['action'] for row in rows}, expected)
+        for row in rows:
+            held = row['action'].startswith(('agent.', 'task.', 'leader.alternate'))
+            self.assertEqual((row['held'], row['selected']), (held, not held))
+        chosen = [dict(chord=k, action=v) for k, v in expected.items()]
+        stage = dict(source='schema=1\n', rows=chosen)
+        plan = self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(stage).encode())
+        self.assertEqual(plan['keyboard']['leader'], 'ctrl+b')
+        winners = {r['source']: r['action'] for r in plan['keyboard']['rules'] if r['origin'] == 'profile'}
+        self.assertEqual(winners, expected)
+        duplicates = read('[keys]\nswitch_tab="alt+4"\n[keys.indexed]\nagents="meta"')
+        stage['rows'] = [dict(chord=r['chord'], action=r['action']) for r in duplicates]
+        self.config('shortcuts', 'stage', 'merge', '-', data=json.dumps(stage).encode(), failure='duplicate shortcut')
+        self.assertFalse(self.path.exists())
+
+    def test_herdr_tui_never_expands_invalid_groups_or_exposes_unknown_source(self):
+        rows = self.config('shortcuts', 'read', 'herdr', '-', data=b'''[keys]
+prefix = ["prefix+q", "super+v", "ctrl+y"]
+focus_agent = ["prefix+0", "alt+10", "alt+11..9", "1..9+1..9", "primary+1..9"]
+tabs = "ctrl"
+[keys.indexed]
+agents = "prefix+alt"
+workspaces = ["alt"]
+tabs = "hyper"
+private-token = "secret-value"
+''')['rows']
+        self.assertEqual(len(rows), 13)
+        self.assertFalse(any(r['selected'] for r in rows))
+        self.assertEqual([(r['chord'], r['action']) for r in rows if r['chord']], [('ctrl+y', 'leader.alternate')])
+        self.assertNotIn('private-token', str(rows))
+        self.assertNotIn('secret-value', str(rows))
+        self.assertIn('protected', rows[1]['note'])
+        many = b'[keys]\nfocus_agent = [' + b'"prefix+1..9",' * 57 + b']'
+        self.config('shortcuts', 'read', 'herdr', '-', data=many, failure='512')
+
     def test_shortcut_revision_preserves_comments_crlf_and_symlink(self):
         self.path.parent.mkdir(parents=True)
         managed = self.home / 'dotfile'

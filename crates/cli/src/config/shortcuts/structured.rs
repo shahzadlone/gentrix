@@ -269,20 +269,116 @@ fn tui_action(id: &str) -> &'static str {
     }
 }
 
-fn tui_key(rows: &mut Rows, location: &str, id: &str, key: &str) -> io::Result<()> {
-    let actions = match id {
-        "switch_tab" => &TABS,
-        "switch_workspace" => &TASKS,
-        "focus_agent" => &AGENTS,
-        _ => return rows.add(location, key, tui_action(id), "", false),
+// Herdr TUI's Meta means Alt, unlike Gentrix and desktop JSON. An uppercase
+// character (not a named key) also carries Shift. Translate before canonical().
+fn tui_chord(raw: &str, legacy: bool) -> Option<(String, &str)> {
+    if raw.len() > 96 || raw.chars().any(char::is_control) {
+        return None;
+    }
+    let raw = raw.trim();
+    let mut chord = String::new();
+    let mut key = None;
+    let mut body = raw;
+    if !legacy {
+        if let Some(rest) = raw.strip_prefix("prefix+") {
+            chord.push_str("leader ");
+            body = rest;
+        }
+        if body == "+" {
+            return Some((chord, "+"));
+        }
+        if let Some(rest) = body.strip_suffix("++") {
+            key = Some("+");
+            body = rest;
+        }
+    } else {
+        // [keys.indexed] accepts only modifiers and implies all nine keys.
+        key = Some("1..9");
+    }
+    for part in body.split('+').map(str::trim) {
+        let modifier = match part.to_ascii_lowercase().as_str() {
+            "ctrl" | "control" => "ctrl+",
+            "alt" | "meta" | "option" => "alt+",
+            "cmd" | "command" | "super" => "meta+",
+            "shift" => "shift+",
+            _ if part.is_empty() || key.is_some() => return None,
+            _ => {
+                key = Some(part);
+                continue;
+            }
+        };
+        if !chord.contains(modifier) {
+            chord.push_str(modifier);
+        }
+    }
+    let key = key?;
+    if matches!(key.as_bytes(), [b'A'..=b'Z']) && !chord.contains("shift+") {
+        chord.push_str("shift+");
+    }
+    let key = match key.to_ascii_lowercase().as_str() {
+        "bs" => "backspace",
+        "double_quote" | "double-quote" => "\"",
+        "colon" => ":",
+        "percent" => "%",
+        "ampersand" => "&",
+        "backtick" => "backquote",
+        "space" | "enter" | "return" | "tab" | "backspace" | "left" | "right" | "up" | "down"
+        | "minus" | "comma" | "period" | "slash" | "backslash" | "quote" | "semicolon" | "plus"
+        | "1..9" => key,
+        k if k.len() == 1 || k.strip_prefix('f').is_some_and(|n| n.parse::<u8>().is_ok()) => key,
+        _ => return None,
     };
-    let Some(prefix) = key.strip_suffix("1..9") else {
-        return rows.add(location, key, "", "Expected a 1..9 key range.", false);
-    };
-    for (i, action) in actions.iter().enumerate() {
-        rows.add(location, &format!("{prefix}{}", i + 1), action, "", false)?;
+    Some((chord, key))
+}
+
+fn tui_indexed(
+    rows: &mut Rows,
+    location: &str,
+    actions: &[&'static str; 9],
+    mut chord: String,
+    key: &str,
+) -> io::Result<()> {
+    if key == "1..9" {
+        for (i, action) in actions.iter().enumerate() {
+            chord.push(char::from(b'1' + i as u8));
+            rows.add(location, &chord, action, "", false)?;
+            chord.pop();
+        }
+    } else {
+        let action = numbered(key, actions);
+        if action.is_empty() {
+            return rows.skip(
+                location,
+                "Expected a digit from 1 to 9 or a 1..9 key range.",
+            );
+        }
+        chord.push_str(key);
+        rows.add(location, &chord, action, "", false)?;
     }
     Ok(())
+}
+
+fn tui_key(rows: &mut Rows, location: &str, id: &str, raw: &str, index: usize) -> io::Result<()> {
+    let Some((mut chord, key)) = tui_chord(raw, false) else {
+        return rows.skip(location, "Unsupported Herdr key or modifier.");
+    };
+    match id {
+        "switch_tab" => tui_indexed(rows, location, &TABS, chord, key),
+        "switch_workspace" => tui_indexed(rows, location, &TASKS, chord, key),
+        "focus_agent" => tui_indexed(rows, location, &AGENTS, chord, key),
+        _ => {
+            if key == "1..9" || (id == "prefix" && chord.starts_with("leader ")) {
+                return rows.skip(location, "Expected a single key, direct for a prefix.");
+            }
+            let action = if id == "prefix" && index > 0 {
+                "leader.alternate"
+            } else {
+                tui_action(id)
+            };
+            chord.push_str(key);
+            rows.add(location, &chord, action, "", false)
+        }
+    }
 }
 
 pub(super) fn herdr(text: &str, rows: &mut Rows) -> io::Result<()> {
@@ -309,7 +405,46 @@ pub(super) fn herdr(text: &str, rows: &mut Rows) -> io::Result<()> {
             )?;
         }
     }
-    for (name, value) in keys.iter() {
+    // TOML tables iterate by name. Keep the excerpt's order in review,
+    // including indexed sections that otherwise precede the prefix.
+    let mut fields: Vec<_> = keys.iter().collect();
+    fields.sort_unstable_by_key(|(name, _)| name.span().start);
+    for (name, value) in fields {
+        let id: &str = name.get_ref();
+        if id == "indexed" {
+            let Some(groups) = value.get_ref().as_table() else {
+                rows.skip(
+                    format!("line {}", line(name.span().start)),
+                    "Expected a [keys.indexed] table.",
+                )?;
+                continue;
+            };
+            let mut groups: Vec<_> = groups.iter().collect();
+            groups.sort_unstable_by_key(|(name, _)| name.span().start);
+            for (group, modifiers) in groups {
+                let location = format!("line {}", line(group.span().start));
+                let group: &str = group.get_ref();
+                let actions = match group {
+                    "tabs" => Some(&TABS),
+                    "workspaces" => Some(&TASKS),
+                    "agents" => Some(&AGENTS),
+                    _ => None,
+                };
+                let trigger = modifiers
+                    .get_ref()
+                    .as_str()
+                    .and_then(|s| tui_chord(s, true));
+                if let (Some(actions), Some((chord, key))) = (actions, trigger) {
+                    tui_indexed(rows, &location, actions, chord, key)?;
+                } else {
+                    rows.skip(
+                        location,
+                        "Expected modifiers for tabs, workspaces or agents.",
+                    )?;
+                }
+            }
+            continue;
+        }
         let items = match value.get_ref().as_array() {
             Some(items) if items.is_empty() => {
                 rows.skip(
@@ -321,10 +456,10 @@ pub(super) fn herdr(text: &str, rows: &mut Rows) -> io::Result<()> {
             Some(items) => items.as_ref(),
             None => std::slice::from_ref(value),
         };
-        for item in items {
+        for (i, item) in items.iter().enumerate() {
             let location = format!("line {}", line(item.span().start));
             if let Some(key) = item.get_ref().as_str() {
-                tui_key(rows, &location, name.get_ref(), key)?;
+                tui_key(rows, &location, id, key, i)?;
             } else {
                 rows.skip(location, "Expected a literal shortcut key.")?;
             }
