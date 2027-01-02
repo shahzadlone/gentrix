@@ -1227,11 +1227,17 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
         wait_for(lambda: 'a' in current().text, 'original draft')
         desk.configure(width=1000)
         screen.conn.sync()
-        type_keys(screen, ['F6', 'm', 'End'])
+        type_keys(screen, ['F6', 'Next'])
 
         def row(ident, prefix=''):
             return next((a for a, n in scan(bus)[0].items() if n.showing and n.name.startswith(prefix)
                          and n.name.endswith(' · ' + ident)), None)
+        nearest = wait_for(lambda: row(ids[1]), 'first hidden tab')
+        wait_for(lambda: read_node(bus, nearest).focused and read_node(bus, nearest).selected, 'nearest highlighted')
+        parent = prop(read_node(bus, nearest).obj, 'Accessible', 'Parent')
+        assert read_node(bus, parent).name == 'Hidden on the right at opening · Nearest first'
+        assert not current().focused and 'a' in current().text
+        type_keys(screen, ['Escape', 'm', 'End'])
         selected = wait_for(lambda: row(ids[-1]), 'highlighted original ID')
         wait_for(lambda: read_node(bus, selected).focused and read_node(bus, selected).selected, 'last tab highlighted')
         listing = prop(read_node(bus, selected).obj, 'Accessible', 'Parent')

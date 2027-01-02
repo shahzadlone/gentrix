@@ -1811,6 +1811,8 @@ In **Rename tab**, press and release Enter to save. If the text changes or anoth
 
 When tabs overflow, the arrows count partly or fully hidden tabs on each side. Click an arrow, scroll over the strip, or hold a dragged tab over an arrow to reveal more without switching terminals. A long tab fits between the arrows. With short IDs enabled, the name shortens first. Resizing keeps the tab you explored in view. `F6` then Home or End explores the first or last tab. `F6` then `M` opens **More tabs**. The list keeps its order while open. In either view, release Enter or Space to open the focused tab. Moving focus or losing the tab during the press cancels the choice rather than opening a different job.
 
+Right-click an overflow arrow to list just the tabs partly or fully hidden on that side, nearest first. Or press `F6` then `Page Up` for earlier tabs or `Page Down` for later ones. The list keeps the tabs from when you opened it, even if you resize the window. Escape returns without switching. Reopen to see the new order.
+
 If another window changes a tab’s splits, **More tabs** marks its preview **Updated**. A press already in progress on that tab is cancelled. Review the new layout and press again. A change to a different tab doesn’t cancel your choice.
 
 While **More tabs** is open, its screen-reader description tracks the strip’s current hidden counts as you resize. A change to the highlighted layout or loss of the highlighted tab is announced without its name or ID. An unavailable row retains the original ID for inspection but can’t be opened or copied.

@@ -5,6 +5,7 @@
 #include "tab_button.h"
 #include <QHBoxLayout>
 #include <QKeyEvent>
+#include <QLabel>
 #include <QListWidget>
 #include <QMouseEvent>
 #include <QPointer>
@@ -15,11 +16,17 @@
 // continue while the user is reading. Keep row positions pinned until closed.
 class TabList final : public QListWidget {
 public:
-    TabList(QWidget *strip, QBoxLayout *tabs, QPushButton *highlight, QWidget *origin)
+    TabList(QWidget *strip, QBoxLayout *tabs, QPushButton *highlight, QWidget *origin,
+            const QString &edge = {}, bool reverse = false)
         : QListWidget(strip->window()), strip(strip), tabs(tabs), origin(origin)
     {
         setObjectName("moreTabsList");
-        setAccessibleName("More tabs");
+        setAccessibleName(edge.isEmpty() ? "More tabs" : edge + " at opening · Nearest first");
+        if (!edge.isEmpty()) {
+            heading = new QLabel(accessibleName(), this);
+            heading->setMargin(6);
+            setViewportMargins(0, heading->sizeHint().height(), 0, 0);
+        }
         const auto preview = static_cast<TabButton *>(highlight)->previewPanes ? QString(" J previews panes without switching.") : QString();
         help = ". Ctrl+C copies the tab ID." + preview + " Release Enter or Space to open the highlighted tab. Escape returns.";
         updateCounts();
@@ -31,7 +38,10 @@ public:
         setTextElideMode(Qt::ElideMiddle);
         setUniformItemSizes(true);
         setSelectionMode(SingleSelection);
-        for (int i = 0; i < tabs->count(); ++i) {
+        // Overflow is contiguous in strip order. Capture just this side;
+        // later resizes change the counts, never the rows under the pointer.
+        const int first = edge.isEmpty() ? 0 : tabs->indexOf(highlight);
+        for (int i = first; i >= 0 && i < tabs->count(); i += reverse ? -1 : 1) {
             auto *button = static_cast<TabButton *>(tabs->itemAt(i)->widget());
             auto *item = new QListWidgetItem(button->icon(), button->fullTitle(), this);
             item->setData(Qt::UserRole, button->id);
@@ -102,7 +112,9 @@ public:
         auto *desk = parentWidget();
         const auto bounds = QRect(strip->mapTo(desk, QPoint()), strip->size());
         const int width = qMin(preferredWidth, desk->width() - 16);
-        const int height = qMin(sizeHintForRow(0) * qMin(10, count()) + 4, desk->height() - 16);
+        const int header = viewportMargins().top();
+        const int height = qMin(header + sizeHintForRow(0) * qMin(10, count()) + 4, desk->height() - 16);
+        if (heading) heading->setGeometry(frameWidth(), frameWidth(), width - 2 * frameWidth(), header);
         const bool rail = tabs->direction() == QBoxLayout::TopToBottom;
         const int x = !rail ? bounds.left() : bounds.right() + width + 8 < desk->width()
             ? bounds.right() + 1 : bounds.left() - width;
@@ -215,6 +227,7 @@ private:
     TabActivation activation;
     int preferredWidth;
     QString help;
+    QLabel *heading = nullptr;
     QWidget *strip;
     QBoxLayout *tabs;
     QPointer<QWidget> origin;

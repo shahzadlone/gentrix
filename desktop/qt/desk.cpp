@@ -101,6 +101,10 @@ public:
                                 "QToolButton:disabled { color: palette(shadow); }");
             edge->hide();
             connect(edge, &QToolButton::clicked, this, [this, left] { reveal(left); });
+            edge->setContextMenuPolicy(Qt::CustomContextMenu);
+            connect(edge, &QToolButton::customContextMenuRequested, this, [this, left] {
+                showHidden(left, QApplication::focusWidget());
+            });
         }
         more->setObjectName("moreTabs");
         more->setText("▾");
@@ -195,7 +199,7 @@ public:
     TabButton *add(const QString &id, QWidget *page)
     {
         auto *tab = new TabButton(id, widget());
-        tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for more tabs, release Enter or Space to open, Ctrl+Left or Ctrl+Right to move");
+        tab->describe(id.toHtmlEscaped(), "Arrows to explore, M for all tabs, Page Up or Page Down for hidden tabs before or after, release Enter or Space to open, Ctrl+Left or Ctrl+Right to move");
         tab->setCheckable(true);
         // A sole autoExclusive button can toggle itself off when a space
         // restores its active tab. A group keeps even one tab selected.
@@ -514,6 +518,12 @@ private:
             case Qt::Key_M:
                 if (!key->isAutoRepeat() && key->modifiers() == Qt::NoModifier && !pressed)
                     showList(tab);
+                return true;
+            case Qt::Key_PageUp:
+            case Qt::Key_PageDown:
+                if (!key->isAutoRepeat() && key->modifiers() == Qt::NoModifier &&
+                    activation.available(tab, tab) && !layoutCommit(*key))
+                    showHidden(key->key() == Qt::Key_PageUp, tab);
                 return true;
             case Qt::Key_Home: next = 0; break;
             case Qt::Key_End: next = row->count() - 1; break;
@@ -847,7 +857,8 @@ private:
             const auto name = QString("%1 tabs partly or fully hidden ").arg(n) +
                 (vertical ? (left ? "above" : "below") : (left ? "on the left" : "on the right"));
             button->setAccessibleName(name);
-            button->setToolTip(name + " · Reveal without switching");
+            button->setToolTip(name + " · Click to reveal · Right-click to list nearest first · F6 then " +
+                               (button == before ? "Page Up" : "Page Down"));
         };
         describe(mirrored() ? after : before, left, true);
         describe(mirrored() ? before : after, right, false);
@@ -855,19 +866,31 @@ private:
         describeCounts(summary.arg(left).arg(right) + " · Home and End reveal the first and last");
     }
 
-    void reveal(bool left)
+    TabButton *nearestHidden(bool earlier) const
     {
-        auto *bar = axis();
-        const int span = extent(viewport()->size());
-        const int start = bar->value(), end = start + span;
+        const int start = axis()->value(), end = start + extent(viewport()->size());
         for (int i = 0; i < row->count(); ++i) {
-            auto *item = row->itemAt(left ? row->count() - 1 - i : i);
+            auto *item = row->itemAt(earlier ? row->count() - 1 - i : i);
             const auto rect = item->geometry();
-            if (left ? leading(rect) < start : trailing(rect) >= end) {
-                revealTab(item->widget());
-                return;
-            }
+            if (earlier ? leading(rect) < start : trailing(rect) >= end)
+                return static_cast<TabButton *>(item->widget());
         }
+        return nullptr;
+    }
+
+    void reveal(bool earlier)
+    {
+        if (auto *tab = nearestHidden(earlier)) revealTab(tab);
+    }
+
+    void showHidden(bool earlier, QWidget *origin)
+    {
+        if (pressed || middle || (choices && choices->isVisible())) return;
+        const auto side = vertical ? (earlier ? "above" : "below") : (earlier != mirrored() ? "on the left" : "on the right");
+        if (auto *tab = before->isHidden() ? nullptr : nearestHidden(earlier))
+            choices = new TabList(this, row, tab, origin, QString("Hidden %1").arg(side), earlier);
+        else if (origin)
+            announce(origin, QString("No tabs hidden %1.").arg(side));
     }
 
     void wheelEvent(QWheelEvent *event) override
