@@ -12,6 +12,7 @@
 #include "list_activation.h"
 #include "list_editor.h"
 #include "shortcuts.h"
+#include "shortcut_lookup.h"
 #include "tab_display.h"
 #include "tree_place.h"
 #include "typography.h"
@@ -292,17 +293,34 @@ void describeEffects(QTreeWidget *tree, const QHash<QString, QString> &effects, 
     }
 }
 
-QTreeWidgetItem *matchingShortcuts(QLineEdit *shortcutSearch, FilteredTree *shortcuts)
+QTreeWidgetItem *matchingShortcuts(QLineEdit *shortcutSearch, FilteredTree *shortcuts, const ShortcutLookup &lookup)
 {
-    const auto terms = shortcutSearch->text().simplified().split(' ', Qt::SkipEmptyParts);
+    const auto query = shortcutSearch->text().simplified();
+    const auto trigger = lookup.find(query);
+    const auto binding = "binding:" + trigger.source;
+    const auto terms = query.split(' ', Qt::SkipEmptyParts);
     QTreeWidgetItem *first = nullptr;
     int matches = 0;
     for (int i = 0; i < shortcuts->topLevelItemCount(); ++i) {
         auto *row = shortcuts->topLevelItem(i);
-        const auto text = row->data(0, Qt::UserRole + 1).toString();
-        const bool match = std::all_of(terms.cbegin(), terms.cend(), [&](const QString &term) {
-            return text.contains(term, Qt::CaseInsensitive);
-        });
+        bool match;
+        if (trigger.sequence) {
+            match = !trigger.source.isEmpty() && row->data(0, Qt::UserRole) == binding;
+        } else {
+            const auto text = row->data(0, Qt::UserRole + 1).toString();
+            match = std::all_of(terms.cbegin(), terms.cend(), [&](const QString &term) {
+                return text.contains(term, Qt::CaseInsensitive);
+            });
+        }
+        // Keep the portable source (including reset authority) unchanged.
+        const auto original = row->data(0, Qt::UserRole + 4);
+        if (trigger.sequence && match) {
+            if (!original.isValid()) row->setData(0, Qt::UserRole + 4, row->text(0));
+            row->setText(0, trigger.label);
+        } else if (original.isValid()) {
+            row->setText(0, original.toString());
+            row->setData(0, Qt::UserRole + 4, {});
+        }
         row->setHidden(!match);
         matches += match;
         if (!first && match)
@@ -349,7 +367,7 @@ int populateShortcuts(FilteredTree *shortcuts, const QJsonObject &keyboard, cons
         if (!notes.isEmpty())
             row->setForeground(2, shortcuts->palette().color(QPalette::LinkVisited));
         if (leaf || action == "leader" || action == "leader.alternate")
-            notes << "Release " + (leaf ? leader : chord) + " first. " + timeout + " s · Esc cancels.";
+            notes << "Release " + (leaf ? QString("the leader") : chord) + " first. " + timeout + " s · Esc cancels.";
         if (leaf && !alternates.isEmpty())
             notes << (source == "leader leader" ? "Or repeat the same alternate leader: " : "Also after: ")
                      + alternates.join(", ") + '.';
@@ -807,7 +825,7 @@ private:
 
     void filterShortcuts(const SettingsPlace *previousPlace = nullptr)
     {
-        auto *first = matchingShortcuts(shortcutSearch, shortcuts);
+        auto *first = matchingShortcuts(shortcutSearch, shortcuts, shortcutLookup);
         if (!previousPlace) shortcuts->setCurrentItem(first);
         else if (!previousPlace->restore(shortcuts))
             shortcutInfo->setText(previousPlace->selected.isValid() ? "Previous binding no longer listed. Select another shortcut."
@@ -834,6 +852,7 @@ private:
     {
         const SettingsPlace place(shortcuts);
         const bool initial = !shortcuts->topLevelItemCount();
+        shortcutLookup = ShortcutLookup(keyboard);
         const int issues = populateShortcuts(shortcuts, keyboard, &origins);
         tabs->setTabText(2, (preview ? QString("Proposed shortcuts") : QString("Shortcuts")) +
                          (issues ? QString(" · %1 to check").arg(issues) : QString()));
@@ -1217,6 +1236,7 @@ private:
     QLineEdit *search = new QLineEdit;
     FilteredTree *keys = table("profileKeys", "Effective settings", {"Key", "Value", "Origin"});
     QLineEdit *shortcutSearch = new QLineEdit;
+    ShortcutLookup shortcutLookup;
     QPushButton *editKeys = button("profileEditKeys", "Edit or import…");
     QPushButton *probe = button("profileProbeKey", "Check a key…");
     QPushButton *resetKey = button("profileResetKey", "Reset selected key…");
@@ -1283,8 +1303,8 @@ void openShortcutHelp(QWidget *parent, const QJsonObject &keyboard, bool safeKey
     });
     installListKeys(query, rows, {}, ListEntry::FirstIfEmpty);
     populateShortcuts(rows, keyboard, nullptr);
-    const auto filter = [query, rows, info] {
-        auto *first = matchingShortcuts(query, rows);
+    const auto filter = [query, rows, info, lookup = ShortcutLookup(keyboard)] {
+        auto *first = matchingShortcuts(query, rows, lookup);
         rows->setCurrentItem(first);
         if (!first) info->setText("No matching shortcuts");
     };

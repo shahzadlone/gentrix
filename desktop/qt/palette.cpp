@@ -1,6 +1,7 @@
 #include "palette.h"
 #include "fetch.h"
 #include "keys.h"
+#include "shortcut_lookup.h"
 #include "filtered_tree.h"
 #include "announce.h"
 #include "visible_choice.h"
@@ -26,48 +27,6 @@ QString words(QString text)
     return text.toLower().replace('.', ' ').replace('_', ' ').simplified();
 }
 
-// Index the physical winners at opening, not a profile draft or displaced
-// defaults. Resolve a prefix and a leaf separately; never simulate input.
-struct Trigger {
-    QString action, label;
-};
-
-class ShortcutLookup {
-public:
-    explicit ShortcutLookup(const QJsonObject &keyboard)
-    {
-        for (const auto &item : keyboard["rules"].toArray()) {
-            const auto rule = item.toObject();
-            if (!rule["available"].toBool()) continue;
-            const auto chord = rule["chord"].toString();
-            const auto action = rule["action"].toString();
-            if (action == "leader.send") continue; // Repeating a leader is not a palette action.
-            const Trigger trigger{action, shortcutLegend(chord)};
-            auto &table = rule["afterLeader"].toBool() ? leaves : direct;
-            table.insert(chord, trigger);
-            const auto label = trigger.label.toLower();
-            if (!label.isEmpty() && label != chord) table.insert(label, trigger);
-        }
-    }
-
-    Trigger find(QString text) const
-    {
-        text = text.replace(QChar(0x2192), ' ').simplified().toLower();
-        const auto at = text.indexOf(' ');
-        if (at < 0) return direct.value(text);
-        const auto leaf = leaves.value(text.mid(at + 1));
-        if (leaf.action.isEmpty()) return {};
-        const auto prefix = text.left(at);
-        if (prefix == "leader") return {leaf.action, "Leader → " + leaf.label};
-        const auto first = direct.value(prefix);
-        if (first.action != "leader" && first.action != "leader.alternate") return {};
-        return {leaf.action, first.label + " → " + leaf.label};
-    }
-
-private:
-    QHash<QString, Trigger> direct, leaves;
-};
-
 class Choice final : public QTreeWidgetItem {
 public:
     Choice(QTreeWidget *rows, DeskCommand command, bool setting, const QStringList &recent)
@@ -82,7 +41,7 @@ public:
             setForeground(0, rows->palette().color(QPalette::Light));
     }
 
-    void match(const QString &query, const QStringList &terms, const Trigger &trigger)
+    void match(const QString &query, const QStringList &terms, const ShortcutMatch &trigger)
     {
         const bool hit = !setting && !trigger.action.isEmpty() && trigger.action == command.id;
         if (hit || matchedShortcut) {

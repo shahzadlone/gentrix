@@ -164,6 +164,17 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual(self.cli('address', pane), address)
         self.assertEqual(self.cli('journal'), journal)
 
+    def test_reader_reports_exact_alternate_sequence_in_help_and_settings(self):
+        path = self.root / '.config/gentrix/gentrix.toml'
+        path.parent.mkdir(parents=True)
+        text = 'schema=1\n[bindings]\n"ctrl+a"="leader.alternate"\n"leader f"="tab.rename"\n'
+        path.write_text(text)
+        pane = self.cli('open', '--', '/bin/cat')
+        run_reader(self, 'alternate', pane)
+        self.assertEqual(self.cli('capture', pane), 'ab')
+        self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
+        self.assertEqual(path.read_text(), text)
+
     def test_settings_reader_reaches_filtered_origins_and_shortcuts_without_running_them(self):
         path = self.root / '.config/gentrix/gentrix.toml'
         path.parent.mkdir(parents=True)
@@ -598,7 +609,7 @@ def actions_journey(screen, desk, bus, events, source, locations):
     wait_for(lambda: 'ab' in read_node(bus, terminal).text, 'returned input')
 
 
-def settings_journey(screen, desk, bus, events, source):
+def settings_journey(screen, desk, bus, events, source, alternate):
     from Xlib import X
     from input.probe import type_keys
     from observer import prop, read_node, scan
@@ -625,6 +636,22 @@ def settings_journey(screen, desk, bus, events, source):
     wait_for(lambda: read_node(bus, help_filter).text == 'reload', 'refresh filter')
     key = focused_cell(screen, bus, events, 'Down', 'Unbound')
     assert 'Reload the local profile' in prop(key.obj, 'Accessible', 'Description')
+
+    def check_sequence(field):
+        type_keys(screen, ['Control_L+a', *'ctrl', 'Shift_L+equal', 'a', 'space', 'f'])
+        wait_for(lambda: read_node(bus, field).text == 'ctrl+a f' and description(field).startswith('1 matching '),
+                 'exact alternate sequence')
+        key = focused_cell(screen, bus, events, 'Down', 'Ctrl+A → F')
+        detail = prop(key.obj, 'Accessible', 'Description')
+        assert detail.startswith('tab.rename · ') and detail.endswith(' · profile'), detail
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, field).focused, 'return to sequence filter')
+
+    if alternate:
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, help_filter).focused, 'return to help filter')
+        check_sequence(help_filter)
+        capture_desktop(screen, '.help-alternate.png')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -633,16 +660,17 @@ def settings_journey(screen, desk, bus, events, source):
     focus_window(screen, 'Settings · Profile')
     settings = find('Search keys, values and origins')
     wait_for(lambda: read_node(bus, settings).focused, 'settings filter')
-    type_keys(screen, [*'zzzz'])
-    wait_for(lambda: description(settings) == 'No matches', 'no settings')
-    type_keys(screen, ['Down', 'Control_L+a', *'park', 'Shift_L+minus', *'seconds'])
-    wait_for(lambda: description(settings).startswith('1 matching '), 'one setting')
-    item = focused_cell(screen, bus, events, 'Down', 'navigation.park_seconds')
-    assert prop(item.obj, 'Accessible', 'Description') == 'Origin · profile'
-    tree = bus.get_object(*prop(item.obj, 'Accessible', 'Parent'), introspect=False)
-    assert prop(tree, 'Table', 'NRows') == 1
-    type_keys(screen, ['Up'])
-    wait_for(lambda: read_node(bus, settings).focused, 'return to setting filter')
+    if not alternate:
+        type_keys(screen, [*'zzzz'])
+        wait_for(lambda: description(settings) == 'No matches', 'no settings')
+        type_keys(screen, ['Down', 'Control_L+a', *'park', 'Shift_L+minus', *'seconds'])
+        wait_for(lambda: description(settings).startswith('1 matching '), 'one setting')
+        item = focused_cell(screen, bus, events, 'Down', 'navigation.park_seconds')
+        assert prop(item.obj, 'Accessible', 'Description') == 'Origin · profile'
+        tree = bus.get_object(*prop(item.obj, 'Accessible', 'Parent'), introspect=False)
+        assert prop(tree, 'Table', 'NRows') == 1
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, settings).focused, 'return to setting filter')
     type_keys(screen, ['Control_L+Tab'])
     shortcuts = find('Search shortcuts, actions and conflicts')
     for _ in range(7):
@@ -650,14 +678,18 @@ def settings_journey(screen, desk, bus, events, source):
             break
         type_keys(screen, ['Tab'])
     assert read_node(bus, shortcuts).focused
-    type_keys(screen, [*'ctrl', 'Shift_L+equal', 'g'])
-    wait_for(lambda: description(shortcuts).startswith('1 matching '), 'one shortcut')
-    key = focused_cell(screen, bus, events, 'Down', 'ctrl+g')
-    detail = prop(key.obj, 'Accessible', 'Description')
-    assert detail.startswith('split.right · ') and detail.endswith(' · profile'), detail
-    capture_desktop(screen, '.profile-filter.png')
-    type_keys(screen, ['Up'])
-    wait_for(lambda: read_node(bus, shortcuts).focused, 'return to shortcut filter')
+    if alternate:
+        check_sequence(shortcuts)
+        capture_desktop(screen, '.settings-alternate.png')
+    else:
+        type_keys(screen, [*'ctrl', 'Shift_L+equal', 'g'])
+        wait_for(lambda: description(shortcuts).startswith('1 matching '), 'one shortcut')
+        key = focused_cell(screen, bus, events, 'Down', 'ctrl+g')
+        detail = prop(key.obj, 'Accessible', 'Description')
+        assert detail.startswith('split.right · ') and detail.endswith(' · profile'), detail
+        capture_desktop(screen, '.profile-filter.png')
+        type_keys(screen, ['Up'])
+        wait_for(lambda: read_node(bus, shortcuts).focused, 'return to shortcut filter')
     type_keys(screen, ['Escape'])
     desk.set_input_focus(X.RevertToPointerRoot, X.CurrentTime)
     screen.conn.sync()
@@ -1461,8 +1493,8 @@ def reader(binary, journey, source, tab=None, other=None):
                 return search_journey(screen, window, bus, events, binary, source, json.loads(tab), other)
             if journey in ('activity', 'methods'):
                 return actions_journey(screen, window, bus, events, source, json.loads(tab) if tab else None)
-            if journey == 'settings':
-                return settings_journey(screen, window, bus, events, source)
+            if journey in ('settings', 'alternate'):
+                return settings_journey(screen, window, bus, events, source, journey == 'alternate')
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
             if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked', 'overflow'):
