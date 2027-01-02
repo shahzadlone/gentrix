@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{collections::HashMap, fs, os::unix::fs::MetadataExt};
 
+pub(super) mod preference;
+
 #[derive(serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 struct Leader {
@@ -123,6 +125,7 @@ pub(super) struct Folder {
     pub budget: Option<MemoryBudget>,
     project: Option<ProjectId>,
     leader: Option<Leader>,
+    preference: Option<String>,
 }
 
 impl Folder {
@@ -149,6 +152,7 @@ impl Folder {
             budget: None,
             project: None,
             leader: None,
+            preference: None,
         })
     }
 
@@ -191,6 +195,7 @@ impl Folder {
                 budget,
                 project: Some(id),
                 leader: None,
+                preference: None,
             });
         }
         let mut directory = Self::placed(client, layout, space, source)?;
@@ -242,6 +247,9 @@ impl Folder {
         source: &[String],
     ) -> io::Result<Self> {
         let (task, target, foreground) = match source {
+            [flag, revision] if flag == "--preferred" => {
+                return preference::resolve(client, revision);
+            }
             [flag, path] if flag == "--cwd" && !path.is_empty() => {
                 return Self::resolve(client, path);
             }
@@ -347,6 +355,9 @@ impl Folder {
         );
         let mut hash = Sha256::new();
         serde_json::to_writer(&mut hash, &intent)?;
+        if let Some(revision) = &self.preference {
+            serde_json::to_writer(&mut hash, &("starting-folder", revision))?;
+        }
         if let Some(leader) = &self.leader {
             serde_json::to_writer(&mut hash, leader)?;
         }
@@ -493,6 +504,9 @@ pub(super) fn review(client: &mut Client, args: &[String]) -> io::Result<()> {
         "instance":layout.instance, "layout":layout.revision, "space":space, "spaceName":name,
         "cwd":directory.root, "program":program, "shell":info, "leader":directory.leader, "review":review,
     });
+    if let Some(revision) = &directory.preference {
+        preview["preference"] = json!(revision);
+    }
     if let Some(leader) = &directory.leader {
         preview["otherProcess"] = leader.alternative(client).ok().flatten().into();
     }

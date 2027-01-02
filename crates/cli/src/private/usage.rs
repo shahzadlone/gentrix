@@ -124,6 +124,7 @@ pub(crate) fn show() -> io::Result<()> {
         [
             REMINDERS,
             FOCUS,
+            STARTING_FOLDER,
             ROUTES,
             GUIDE,
             MAP,

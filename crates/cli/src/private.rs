@@ -53,6 +53,11 @@ pub(super) const FOCUS: Kind = Kind {
     // One mark, including at most 127 full-width fork IDs and shares.
     limit: 8 << 10,
 };
+pub(super) const STARTING_FOLDER: Kind = Kind {
+    name: "starting-folder",
+    // Source and resolved paths, each under PATH_MAX, including JSON escapes.
+    limit: 17 << 10,
+};
 pub(super) const GUIDE: Kind = Kind {
     name: "guide",
     limit: 256,

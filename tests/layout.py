@@ -195,6 +195,49 @@ class Layout(LocalDesk):
         self.assertEqual(self.status(pane)['foreground'], replacement)
         self.assertEqual(child['grants']['writer']['generation'], '0')
 
+    def test_preferred_folder_pins_revision_identity_and_budget_but_not_explicit_overrides(self):
+        pane = self.cli('open', '--', '/bin/cat')
+        layout = json.loads(self.cli('tabs'))['layout']
+        owner, space = layout['instance'], layout['space']
+        place = (pane, 'below', '1')
+        allocate = ('allocate', owner['boot'], owner['keeper'], space, layout['revision'])
+        review = ('directory-review', space)
+        root = self.root / 'private default'
+        root.mkdir()
+        def prefer(*args):
+            rev = json.loads(self.cli('starting-folder'))['revision']
+            token = json.loads(self.cli('starting-folder', 'review', rev, *args))['review']
+            return json.loads(self.cli('starting-folder', 'save', rev, *args, '--review', token))['revision']
+        self.cli(*review, '--preferred', 'none', failure='current pane')
+        home = prefer('home')
+        self.assertEqual(json.loads(self.cli(*review, '--preferred', home))['cwd'], str(self.root))
+        rev = prefer('fixed', root)
+        args = ('--preferred', rev)
+        first = json.loads(self.cli(*review, *args))
+        self.assertEqual((first['preference'], first['cwd']), (rev, str(root)))
+        self.cli(*allocate, '--cwd', root, '--review', first['review'], failure='Review again')
+        cap = ('--managed', '64', '96', '0')
+        managed = json.loads(self.cli(*review, *cap, *place, *args))
+        self.cli(*allocate, *place, *args, '--review', managed['review'], failure='Review again')
+        self.cli(*allocate, *cap, *args, '--review', managed['review'], failure='Review again')
+        explicit = json.loads(self.cli(*review, '--cwd', self.root))
+        prefer('pane')
+        new = prefer('fixed', root)
+        self.cli(*allocate, *args, '--review', first['review'], failure='Starting folder changed')
+        self.cli(*allocate, '--preferred', new, '--review', first['review'], failure='Review again')
+        root.rename(self.root / 'moved')
+        self.cli(*review, '--preferred', new, failure='Starting folder unavailable')
+        root.mkdir()
+        self.cli(*review, '--preferred', new, failure='Starting folder changed')
+        self.assertEqual(json.loads(self.cli('reminders'))['reminders'], [])
+        self.assertEqual(len(json.loads(self.cli('list'))), 1)
+        launched = json.loads(self.cli(*allocate, '--cwd', self.root, '--review', explicit['review']))
+        child = self.status(launched['target']['pane'])
+        self.assertEqual(os.readlink(f"/proc/{child['pid']}/cwd"), str(self.root))
+        self.assertNotIn(str(root), self.cli('footprint', '--device'))
+        records = json.loads(self.cli('footprint', '--device'))['desktop']['records']
+        self.assertEqual(next(row for row in records if row['name'] == 'starting-folder')['state'], 'measured')
+
     def test_explicit_directory_review_is_bound_to_destination_and_resolved_alias(self):
         left = self.cli('space-new', 'One')
         right = self.cli('space-new', 'Two')

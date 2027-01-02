@@ -1,6 +1,10 @@
 #include "workspace_settings.h"
 #include "colors.h"
 #include "draft_request.h"
+#include "fetch.h"
+#include "folder_browse.h"
+#include "list_activation.h"
+#include "visible_message.h"
 #include "profile.h"
 #include "profile_import.h"
 
@@ -8,6 +12,7 @@
 #include <QDialog>
 #include <QFormLayout>
 #include <QLabel>
+#include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
 #include <QStandardItemModel>
@@ -25,6 +30,139 @@ void showUnavailable(QComboBox *box, const QString &value)
     static_cast<QStandardItemModel *>(box->model())->item(index)->setEnabled(false);
     box->setCurrentIndex(index);
 }
+
+// Saved separately from the portable profile. A fixed local path must never
+// become part of a draft, import, setup comparison or agent request.
+class StartingFolderSettings final : public QDialog {
+public:
+    explicit StartingFolderSettings(QWidget *parent) : QDialog(parent)
+    {
+        setWindowTitle("New shells · Starting folder");
+        setObjectName("startingFolderSettings");
+        setAttribute(Qt::WA_WindowPropagation);
+        setAttribute(Qt::WA_DeleteOnClose);
+        resize(560, 380);
+        auto *box = new QVBoxLayout(this);
+        auto *scope = ProfileUi::label("startingFolderScope");
+        scope->setText("This device only · Initial choice in Choose folder for new tabs and splits. "
+                       "Explicit paths, Plain shell at Home, startup and project roots are unchanged.");
+        box->addWidget(scope);
+        mode->setObjectName("startingFolderMode");
+        mode->setAccessibleName("Default folder source");
+        mode->addItem("Focused pane · Original process", "pane");
+        mode->addItem("Home directory", "home");
+        mode->addItem("Fixed folder", "fixed");
+        box->addWidget(mode);
+        auto *line = new QHBoxLayout;
+        path->setObjectName("startingFolderPath");
+        path->setAccessibleName("Fixed local folder");
+        path->setPlaceholderText("Absolute path to an existing directory");
+        line->addWidget(path);
+        line->addWidget(browse);
+        box->addLayout(line);
+        details->setObjectName("startingFolderPreview");
+        details->setAccessibleName("Starting folder review");
+        details->setTabChangesFocus(true);
+        details->setReadOnly(true);
+        box->addWidget(details, 1);
+        box->addWidget(status);
+        auto *buttons = new QHBoxLayout;
+        auto *cancel = ProfileUi::button("cancelStartingFolder", "Cancel");
+        buttons->addWidget(review);
+        buttons->addStretch();
+        buttons->addWidget(cancel);
+        buttons->addWidget(save);
+        box->addLayout(buttons);
+        connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
+        connect(browse, &QPushButton::clicked, this, [this] { browseStartingFolder(this, path); });
+        connect(path, &QLineEdit::returnPressed, review, &QPushButton::click);
+        connect(mode, &QComboBox::currentIndexChanged, this, &StartingFolderSettings::changed);
+        connect(path, &QLineEdit::textChanged, this, &StartingFolderSettings::changed);
+        connect(review, &QPushButton::clicked, this, [this] { request(false); });
+        activation.bind(save, [this] { if (!token.isEmpty()) request(true); });
+        changed();
+        status->setText("Reading this device’s folder choice…");
+        fetch(this, {"starting-folder"}, [this](const QJsonObject &data) {
+            const int index = mode->findData(data["mode"].toString());
+            if (index < 0 || data["revision"].toString().isEmpty()) {
+                status->setText("Cannot read this device’s starting folder. Nothing changed.");
+                return;
+            }
+            mode->setCurrentIndex(index);
+            path->setText(data["source"].toString());
+            revision = data["revision"].toString();
+            changed();
+            if (data["mode"] == "fixed")
+                details->setPlainText("Saved folder: " + visibleMessage(data["cwd"].toString()) +
+                                      "\nReview to check the current path before saving again.");
+            mode->setFocus();
+        });
+    }
+
+private:
+    bool fixed() const { return mode->currentData() == "fixed"; }
+
+    void changed()
+    {
+        activation.cancel();
+        token.clear();
+        ++generation;
+        save->setEnabled(false);
+        mode->setEnabled(!revision.isEmpty());
+        path->setEnabled(mode->isEnabled() && fixed());
+        browse->setEnabled(path->isEnabled());
+        review->setEnabled(mode->isEnabled() && (!fixed() || (path->text().startsWith('/') && !path->text().contains(QChar::Null))));
+        details->setPlainText(fixed() ? "Review the resolved path. A moved or replaced folder must be reviewed again." :
+            mode->currentData() == "pane" ? "Use the original process in the focused pane. Without a live pane, choose a folder." :
+                                           "Use your Home directory at the time of the next folder review.");
+        status->setText("Save on device changes this preference immediately, outside the profile draft. No shell will start.");
+    }
+
+    void request(bool commit)
+    {
+        QStringList args{"starting-folder", commit ? "save" : "review", revision, mode->currentData().toString()};
+        if (fixed()) args << path->text();
+        if (commit) {
+            args << "--review" << token;
+            mode->setEnabled(false);
+            path->setEnabled(false);
+            browse->setEnabled(false);
+        }
+        status->setText(commit ? "Saving this device’s choice…" : "Checking folder…");
+        review->setEnabled(false);
+        save->setEnabled(false);
+        fetch(this, args, [this, commit, issued = ++generation](const QJsonObject &data) {
+            if (generation != issued) return;
+            const auto rev = data["revision"].toString();
+            if (data["mode"].toString() != mode->currentData().toString() || rev.isEmpty() ||
+                (fixed() && (data["source"] != path->text() || !data["cwd"].toString().startsWith('/'))) ||
+                (commit ? rev == revision : rev != revision || data["review"].toString().size() != 64)) {
+                changed();
+                status->setText(commit ? "Save not confirmed. Reopen Starting folder to check this device before trying again." :
+                    "Cannot verify this choice. Check the folder or reopen Starting folder if the preference changed.");
+                return;
+            }
+            if (commit) return accept();
+            token = data["review"].toString();
+            if (fixed())
+                details->setPlainText("Fixed folder · " + visibleMessage(path->text()) + "\nResolves to " + visibleMessage(data["cwd"].toString()));
+            status->setText("Reviewed · " + mode->currentText() + ". Save on this device only?");
+            review->setEnabled(true);
+            save->setEnabled(true);
+        });
+    }
+
+    ButtonActivation activation{this};
+    QString revision, token;
+    quint64 generation = 0;
+    QComboBox *mode = new QComboBox;
+    QLineEdit *path = new QLineEdit;
+    QPlainTextEdit *details = new QPlainTextEdit;
+    QLabel *status = ProfileUi::label("startingFolderStatus");
+    QPushButton *browse = ProfileUi::button("browseStartingFolder", "Browse…");
+    QPushButton *review = ProfileUi::button("reviewStartingFolder", "Review");
+    QPushButton *save = ProfileUi::button("saveStartingFolder", "Save on device");
+};
 
 class WorkspaceSettings final : public QDialog {
 public:
@@ -63,6 +201,9 @@ public:
         environment->addItem("Host", "Host");
         form->addRow("&Terminal default", environment);
         content->addLayout(form);
+        auto *folder = ProfileUi::button("editStartingFolder", "Starting folder… · This device");
+        connect(folder, &QPushButton::clicked, this, [this] { (new StartingFolderSettings(this))->open(); });
+        content->addWidget(folder);
         content->addWidget(preview);
         content->addWidget(warning);
         content->addSpacing(8);

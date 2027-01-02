@@ -33422,6 +33422,63 @@ private slots:
         if (tool) QTRY_VERIFY(origin->toPlainText().contains("tool-ready"));
         QTest::keyClicks(origin, "echo original-draft");
         QTRY_VERIFY(origin->toPlainText().contains("echo original-draft"));
+        const bool fixed = panes[3] == "fixed";
+        const bool missing = panes[3] == "override";
+        if (fixed) {
+            QTest::keyClick(origin, Qt::Key_Comma, Qt::ControlModifier);
+            QTRY_VERIFY(QApplication::activeModalWidget());
+            auto *settings = QApplication::activeModalWidget();
+            auto *edit = settings->findChild<QPushButton *>("editWorkspace");
+            auto *draft = settings->findChild<QPlainTextEdit *>("profileSource");
+            QTRY_VERIFY(edit && edit->isEnabled());
+            const auto original = draft->toPlainText();
+            edit->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "workspaceSettings");
+            auto *workspace = QApplication::activeModalWidget();
+            auto *folder = workspace->findChild<QPushButton *>("editStartingFolder");
+            QTRY_VERIFY(folder && folder->isEnabled());
+            folder->click();
+            QTRY_VERIFY(QApplication::activeModalWidget() && QApplication::activeModalWidget()->objectName() == "startingFolderSettings");
+            auto *dialog = QApplication::activeModalWidget();
+            auto *mode = dialog->findChild<QComboBox *>("startingFolderMode");
+            auto *path = dialog->findChild<QLineEdit *>("startingFolderPath");
+            auto *review = dialog->findChild<QPushButton *>("reviewStartingFolder");
+            auto *save = dialog->findChild<QPushButton *>("saveStartingFolder");
+            auto *preview = dialog->findChild<QPlainTextEdit *>("startingFolderPreview");
+            QTRY_VERIFY(mode->hasFocus() && mode->currentData() == "pane");
+            QTest::keyClick(mode, Qt::Key_Down);
+            QVERIFY(mode->currentData() == "home" && !path->isEnabled());
+            review->click();
+            QTRY_VERIFY(save->isEnabled());
+            QTest::keyClick(mode, Qt::Key_Down);
+            QVERIFY(path->isEnabled() && !save->isEnabled());
+            path->setText("file://other-host/tmp");
+            QVERIFY(!review->isEnabled());
+            path->setText(panes[2]);
+            QTest::keyClick(path, Qt::Key_Return);
+            QTRY_VERIFY(save->isEnabled() && preview->toPlainText().contains("Resolves to " + panes[2]));
+            QTest::mousePress(save, Qt::LeftButton);
+            path->setText(QDir::homePath());
+            path->setText(panes[2]);
+            QVERIFY(!save->isEnabled());
+            review->click();
+            QTRY_VERIFY(save->isEnabled());
+            QTest::mouseRelease(save, Qt::LeftButton);
+            QCOMPARE(QApplication::activeModalWidget(), dialog);
+            if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".starting-folder-settings.png", "PNG"));
+            save->setFocus();
+            QTest::keyClick(save, Qt::Key_Space);
+            QTRY_COMPARE(QApplication::activeModalWidget(), workspace);
+            QVERIFY(!workspace->findChild<QPushButton *>("stageWorkspace")->isEnabled());
+            QTest::keyClick(workspace, Qt::Key_Escape);
+            QTRY_COMPARE(QApplication::activeModalWidget(), settings);
+            QCOMPARE(draft->toPlainText(), original);
+            QTest::keyClick(settings, Qt::Key_Escape);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            desk->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(desk.get()));
+            origin->setFocus();
+        }
         for (bool cancel : {true, false}) {
             if (split) {
                 desk->findChild<QPushButton *>("splitPane")->click();
@@ -33462,7 +33519,18 @@ private slots:
                 QVERIFY(destination && destination->text().contains(panes[1]) &&
                         destination->text().contains("right") && destination->text().contains("37%"));
             }
-            QVERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
+            QTRY_VERIFY(!create->isEnabled() && review->isEnabled() && !path->isEnabled());
+            if (fixed || missing) {
+                auto *preferred = dialog->findChild<QRadioButton *>("folderPreferred");
+                QVERIFY(preferred && preferred->isVisible() && preferred->isChecked());
+                if (missing) {
+                    review->click();
+                    QTRY_VERIFY(details->toPlainText().contains("Cannot verify the saved folder"));
+                    QVERIFY(!create->isEnabled());
+                } else {
+                    QVERIFY(details->toPlainText().contains(panes[2]));
+                }
+            }
             auto *foreground = dialog->findChild<QRadioButton *>("folderForeground");
             if (!cancel && tool) {
                 review->click();
@@ -33480,7 +33548,7 @@ private slots:
                 QTRY_VERIFY(details->toPlainText().contains("Cannot verify a separate foreground"));
                 QVERIFY(!create->isEnabled());
             }
-            if (!project && (cancel || panes[3] == "choose")) {
+            if (!project && (cancel || missing || panes[3] == "choose")) {
                 QTest::keyClick(dialog->findChild<QRadioButton *>("folderChoose"), Qt::Key_Space);
                 QVERIFY(!create->isEnabled() && !review->isEnabled() && path->isEnabled());
                 path->setText("missing");
@@ -33565,6 +33633,9 @@ private slots:
                             details->toPlainText().contains(": \"" + QDir::homePath() + "\""));
                     if (!capture.isEmpty())
                         QVERIFY(dialog->grab().save(capture + (split ? ".tool-split.png" : ".tool-tab.png"), "PNG"));
+                } else if (fixed) {
+                    QVERIFY(!details->toPlainText().contains("Using original process"));
+                    if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".preferred-folder.png", "PNG"));
                 } else if (panes[3] == "inherit") {
                     QVERIFY(details->toPlainText().contains(panes[1]));
                     if (!capture.isEmpty())

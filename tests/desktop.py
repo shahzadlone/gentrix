@@ -4442,6 +4442,12 @@ with open('typed', 'wb', buffering=0) as out:
         path = self.root / 'here with spaces'
         path.mkdir()
         command = ['--', '/bin/sh', '-i']
+        if mode == 'override':
+            old = self.root / 'old preference'
+            old.mkdir()
+            change = json.loads(self.cli('starting-folder', 'review', 'none', 'fixed', old))
+            self.cli('starting-folder', 'save', 'none', 'fixed', old, '--review', change['review'])
+            old.rmdir()
         if mode == 'foreground':
             command += ['-c', '''/bin/sh -c 'cd "here with spaces"; echo tool-ready; exec /bin/cat'; exit''']
         pane = self.cli('open', '--cwd', path if mode == 'inherit' else self.root, *command)
@@ -4460,6 +4466,18 @@ with open('typed', 'wb', buffering=0) as out:
             tab, = json.loads(self.cli('tabs'))['layout']['tabs']
             branch, = tab['splits']
             self.assertEqual((branch['anchor'], branch['side']), (pane, 'right'))
+
+    def test_new_tab_from_private_fixed_folder_without_export_or_adoption(self):
+        self.new_shell_folder('fixed')
+        setting = json.loads(self.cli('starting-folder'))
+        self.assertEqual((setting['mode'], setting['cwd']), ('fixed', str(self.root / 'here with spaces')))
+        self.assertFalse((self.root / '.config/gentrix/gentrix.toml').exists())
+
+    def test_split_from_private_fixed_folder_preserves_the_anchor(self):
+        self.new_shell_folder('fixed', split=True)
+
+    def test_missing_fixed_folder_requires_an_explicit_override(self):
+        self.new_shell_folder('override')
 
     def test_new_tab_in_foreground_tool_folder_keeps_original_input(self):
         self.new_shell_folder('foreground')

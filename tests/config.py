@@ -178,6 +178,61 @@ class Config(unittest.TestCase):
         self.assertEqual({p.name: p.read_bytes() for p in state.iterdir()},
                          {name: b'damaged' for name in ('guide', 'route-bindings', 'session-map')})
 
+    def test_starting_folder_is_separate_from_the_profile_and_rechecks_the_real_local_folder(self):
+        def run(*args, failure=False):
+            result = sp.run([BIN / 'gentrix', 'starting-folder', *args], env=self.env, cwd=self.home,
+                            capture_output=True, timeout=4)
+            if failure:
+                self.assertNotEqual(result.returncode, 0, args)
+                self.assertFalse(result.stdout)
+                return
+            self.assertEqual(result.returncode, 0, (args, result.stderr))
+            return json.loads(result.stdout)
+        default = dict(mode='pane', revision='none')
+        self.assertEqual(run(), default)
+        root = self.home / 'private fixed root'
+        alias = self.home / 'alias'
+        root.mkdir()
+        alias.symlink_to(root)
+        run('review', 'none', 'home', '/', failure=True)
+        for bad in ['relative', 'file://remote/directory', str(self.home / 'missing')]:
+            run('review', 'none', 'fixed', bad, failure=True)
+        before = run('review', 'none', 'fixed', alias)
+        self.assertEqual((before['source'], before['cwd']), (str(alias), str(root)))
+        save = ('save', 'none', 'fixed', alias, '--review', before['review'])
+        run('save', 'none', 'fixed', root, '--review', before['review'], failure=True)
+        alias.unlink()
+        alias.symlink_to(self.home)
+        run(*save, failure=True)
+        alias.unlink()
+        alias.symlink_to(root)
+        root.rename(self.home / 'gone')
+        root.mkdir()
+        run(*save, failure=True)
+        self.assertEqual(run(), default)
+        current = run(*save[:-1], run('review', 'none', 'fixed', alias)['review'])
+        state = self.home / '.local/state/gentrix-desktop/starting-folder'
+        self.assertEqual(state.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(current, run())
+        run(*save, failure=True)
+        self.assertFalse(self.path.exists())
+        self.config('init')
+        self.assertNotIn(str(root), json.dumps(self.config('show')))
+        exported = self.invoke('export', '--exact')
+        self.assertEqual(exported.returncode, 0, exported.stderr)
+        self.assertNotIn(bytes(root), exported.stdout)
+        for mode in ['home', 'pane']:
+            rev = current['revision']
+            change = run('review', rev, mode)
+            current = run('save', rev, mode, '--review', change['review'])
+            self.assertEqual(current['mode'], mode)
+            self.assertNotEqual(current['revision'], rev)
+            self.assertNotIn(bytes(root), state.read_bytes())
+        state.write_bytes(b'torn')
+        run(failure=True)
+        run('review', current['revision'], 'home', failure=True)
+        self.assertEqual(state.read_bytes(), b'torn')
+
     def test_guide_is_offline_private_and_cannot_rewind_another_window(self):
         def run(*args):
             return sp.run([BIN / 'gentrix', 'guide', *args], cwd=self.home, env=self.env,

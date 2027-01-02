@@ -6,7 +6,7 @@
 #include "managed_budget.h"
 #include "visible_message.h"
 
-#include <QFileDialog>
+#include "folder_browse.h"
 #include <QLineEdit>
 #include <QPlainTextEdit>
 #include <QRadioButton>
@@ -65,6 +65,9 @@ public:
         chosen->setObjectName("folderChoose");
         choices->addWidget(inherit);
         choices->addWidget(foreground);
+        preferred->setObjectName("folderPreferred");
+        preferred->hide();
+        choices->addWidget(preferred);
         choices->addWidget(chosen);
         auto *pathLine = new QHBoxLayout;
         path->setObjectName("newFolderPath");
@@ -116,7 +119,7 @@ public:
         buttons->addWidget(create);
         outer->addLayout(buttons);
         connect(cancel, &QPushButton::clicked, this, &QDialog::reject);
-        for (auto *choice : {inherit, foreground, chosen})
+        for (auto *choice : {inherit, foreground, preferred, chosen})
             connect(choice, &QRadioButton::toggled, this, [this, browse, chosen](bool checked) {
                 if (!checked) return;
                 browse->setEnabled(chosen->isChecked());
@@ -125,16 +128,7 @@ public:
             });
         connect(path, &QLineEdit::textChanged, this, &NewFolder::invalidate);
         connect(path, &QLineEdit::returnPressed, review, &QPushButton::click);
-        connect(browse, &QPushButton::clicked, this, [this] {
-            auto *dialog = new QFileDialog(this, "Choose an existing folder", QDir::homePath());
-            dialog->setAttribute(Qt::WA_DeleteOnClose);
-            dialog->setFileMode(QFileDialog::Directory);
-            dialog->setOption(QFileDialog::ReadOnly);
-            dialog->setOption(QFileDialog::DontResolveSymlinks);
-            dialog->setSupportedSchemes({"file"});
-            connect(dialog, &QFileDialog::fileSelected, path, &QLineEdit::setText);
-            dialog->open();
-        });
+        connect(browse, &QPushButton::clicked, this, [this] { browseStartingFolder(this, path); });
         connect(review, &QPushButton::clicked, this, &NewFolder::inspect);
         connect(review, &QPushButton::clicked, this, [this, scroll] { scroll->ensureWidgetVisible(details); });
         activation.bind(create, [this] {
@@ -145,15 +139,39 @@ public:
             auto *catalog = !this->project.isEmpty() && placement.isEmpty() ? qobject_cast<QDialog *>(parentWidget()) : nullptr;
             if (acceptLayer(this, catalog)) launch(std::move(args));
         });
-        if (!project.isEmpty()) limits->requireLimits();
-        else if (inherit->isEnabled()) inherit->setChecked(true);
-        else chosen->setChecked(true);
-        invalidate();
-        open();
-        if (project.isEmpty()) {
-            if (inherit->isChecked()) review->setFocus();
-            else path->setFocus();
+        if (!project.isEmpty()) {
+            limits->requireLimits();
+            invalidate();
+            open();
+            return;
         }
+        sources->setEnabled(false);
+        limits->setEnabled(false);
+        review->setEnabled(false);
+        create->setEnabled(false);
+        details->setPlainText("Checking this device’s starting folder…");
+        open();
+        fetch(this, {"starting-folder"}, [this, sources, chosen](const QJsonObject &data) {
+            sources->setEnabled(true);
+            limits->setEnabled(true);
+            const auto mode = data["mode"].toString();
+            if ((mode == "home" || (mode == "fixed" && data["cwd"].toString().startsWith('/'))) &&
+                !data["revision"].toString().isEmpty()) {
+                preference = data["revision"].toString();
+                preferred->setText(mode == "home" ? "&Home directory · This device" : "&Fixed folder · This device");
+                saved = mode == "home" ? QDir::homePath() : data["cwd"].toString();
+                preferred->show();
+                preferred->setChecked(true);
+            } else if (mode == "pane" && inherit->isEnabled()) {
+                inherit->setChecked(true);
+            } else {
+                chosen->setChecked(true);
+                if (mode != "pane")
+                    details->setPlainText("Saved preference unavailable. Select a source or enter an existing directory. Nothing started.");
+            }
+            if (path->isEnabled()) path->setFocus();
+            else review->setFocus();
+        });
     }
 
 private:
@@ -174,6 +192,11 @@ private:
                                   "Review the project root and limits before starting a shell.");
             return;
         }
+        if (preferred->isChecked()) {
+            review->setEnabled(true);
+            details->setPlainText("Starting folder: " + visibleMessage(saved) + "\nReview to check this folder on the local machine.");
+            return;
+        }
         review->setEnabled(inherit->isChecked() || foreground->isChecked() ||
                            (!path->text().isEmpty() && !path->text().contains(QChar::Null)));
         details->setPlainText(foreground->isChecked()
@@ -187,7 +210,8 @@ private:
         invalidate();
         review->setEnabled(false);
         details->setPlainText("Checking the original desk and directory…");
-        const auto source = !project.isEmpty() ? QStringList{"--project", project} : (inherit->isChecked() || foreground->isChecked())
+        const auto source = !project.isEmpty() ? QStringList{"--project", project} :
+            preferred->isChecked() ? QStringList{"--preferred", preference} : (inherit->isChecked() || foreground->isChecked())
             ? QStringList{foreground->isChecked() ? "--foreground" : "--from", "task:" + origin.task,
                           "--target", QString::fromUtf8(QJsonDocument(origin.target).toJson(QJsonDocument::Compact))}
             : QStringList{"--cwd", path->text()};
@@ -201,6 +225,10 @@ private:
             const auto mode = hostShellMode(data);
             if (data["shell"].isObject() && mode.isEmpty()) {
                 details->setPlainText(hostShellIssue(data) + "\nCheck SHELL and review again. Nothing started.");
+                return;
+            }
+            if (preferred->isChecked() ? data["preference"] != preference : data.contains("preference")) {
+                details->setPlainText("Cannot verify the saved folder or preference. Choose another source or reopen Starting folder in Workspace settings. Nothing started.");
                 return;
             }
             const auto leader = data["leader"].toObject();
@@ -263,6 +291,8 @@ private:
     quint64 generation = 0;
     QRadioButton *inherit = new QRadioButton("Original &process in this pane");
     QRadioButton *foreground = new QRadioButton("&Foreground tool (separate group leader)");
+    QRadioButton *preferred = new QRadioButton;
+    QString preference, saved;
     QLineEdit *path = new QLineEdit;
     ManagedBudgetEditor *limits;
     QPlainTextEdit *details = new QPlainTextEdit;
