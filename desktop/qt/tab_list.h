@@ -1,5 +1,6 @@
 #pragma once
 
+#include "announce.h"
 #include "colors.h"
 #include "tab_button.h"
 #include <QHBoxLayout>
@@ -20,8 +21,8 @@ public:
         setObjectName("moreTabsList");
         setAccessibleName("More tabs");
         const auto preview = static_cast<TabButton *>(highlight)->previewPanes ? QString(" J previews panes without switching.") : QString();
-        setAccessibleDescription(strip->accessibleDescription() + ". Ctrl+C copies the tab ID." + preview +
-                                 " Release Enter or Space to open the highlighted tab. Escape returns.");
+        help = ". Ctrl+C copies the tab ID." + preview + " Release Enter or Space to open the highlighted tab. Escape returns.";
+        updateCounts();
         deskStyle(this, "QListWidget { border: 1px solid palette(link); background: palette(window); }"
                       "QListWidget::item { padding: 6px; } QListWidget::item:selected { background: palette(highlight); color: palette(highlighted-text); }"
                       "QListWidget::item:disabled { color: palette(shadow); }");
@@ -34,15 +35,19 @@ public:
             auto *button = static_cast<TabButton *>(tabs->itemAt(i)->widget());
             auto *item = new QListWidgetItem(button->icon(), button->fullTitle(), this);
             item->setData(Qt::UserRole, button->id);
-            if (button->isChecked())
-                item->setText("Current · " + item->text());
             item->setData(Qt::UserRole + 1, item->text());
             targets.append(button);
-            connect(button, &QObject::destroyed, this, [item] {
+            connect(button, &QObject::destroyed, this, [this, item] {
+                const bool highlighted = item == currentItem() && item->isSelected() && hasFocus();
+                const auto id = item->data(Qt::UserRole).toString();
                 item->setText("Unavailable · " + item->data(Qt::UserRole + 1).toString());
-                item->setToolTip(item->data(Qt::UserRole).toString());
-                item->setData(Qt::AccessibleTextRole, item->text());
+                item->setToolTip(id);
+                item->setData(Qt::AccessibleTextRole, item->text() + " · " + id);
                 item->setFlags(Qt::NoItemFlags);
+                if (highlighted) {
+                    cancel();
+                    announce(this, "Highlighted tab unavailable. Choose another tab or press Escape.");
+                }
             });
             if (button == highlight)
                 setCurrentItem(item);
@@ -61,6 +66,11 @@ public:
 
     bool pointing() const { return !pointer.isNull(); }
 
+    void updateCounts()
+    {
+        setAccessibleDescription(strip->accessibleDescription() + help);
+    }
+
     void revised(TabButton *button)
     {
         const int index = targets.indexOf(button);
@@ -69,10 +79,10 @@ public:
         if (pointer == button) pointer.clear();
         auto *entry = item(index);
         entry->setIcon(button->icon());
-        auto title = QStringLiteral("Updated · ") + button->fullTitle();
-        if (button->isChecked()) title.prepend("Current · ");
-        entry->setData(Qt::UserRole + 1, title);
+        entry->setData(Qt::UserRole + 1, QStringLiteral("Updated · ") + button->fullTitle());
         describe(entry, button);
+        if (entry == currentItem() && entry->isSelected() && hasFocus())
+            announce(this, "Highlighted tab layout updated. Review before opening.");
     }
 
     void refreshBindings()
@@ -174,7 +184,8 @@ protected:
 private:
     static void describe(QListWidgetItem *entry, TabButton *button)
     {
-        const auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
+        auto text = entry->data(Qt::UserRole + 1).toString() + " · " + button->positionLabel();
+        if (button->isChecked()) text.prepend("Current · ");
         entry->setText(text);
         entry->setData(Qt::AccessibleTextRole, text + " · " + button->id);
         entry->setToolTip(button->toolTip());
@@ -199,6 +210,7 @@ private:
     }
 
     TabActivation activation;
+    QString help;
     QWidget *strip;
     QBoxLayout *tabs;
     QPointer<QWidget> origin;

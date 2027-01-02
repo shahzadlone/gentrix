@@ -1616,6 +1616,8 @@ When tabs overflow, the arrows count partly or fully hidden tabs on each side. C
 
 If another window changes a tab’s splits, **More tabs** marks its preview **Updated**. A press already in progress on that tab is cancelled. Review the new layout and press again. A change to a different tab doesn’t cancel your choice.
 
+While **More tabs** is open, its screen-reader description tracks the strip’s current hidden counts as you resize. A change to the highlighted layout or loss of the highlighted tab is announced without its name or ID. An unavailable row retains the original ID for inspection but can’t be opened or copied.
+
 Left and Right follow the displayed tabs, including on a mirrored horizontal strip. When dragging a tab, wait for the insertion line before releasing. Releasing before the line appears or pressing another mouse button cancels the move. If another tab takes its place, move the pointer to choose a new destination. If the held tab or marked tab leaves the space, the drag is cancelled.
 
 **Settings → Tabs** previews the strip using the current draft. Choose top, bottom, left or right. Stretch horizontal tabs evenly or use their natural widths. For a vertical strip, set its preferred width (140–400 logical pixels). Tab text can be 75–150% of the system size. Restore defaults changes the preview; **Review changes** and **Apply** publish it.

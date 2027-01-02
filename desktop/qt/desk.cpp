@@ -259,7 +259,6 @@ public:
         row->removeWidget(tab);
         delete tab;
         totalsChanged = true;
-        refreshPositions(qMax(0, index - 1));
         // The workspace retains parked pages, including private selections and
         // split proportions. Removing a strip entry is not a lifecycle event.
         pages->removeWidget(page);
@@ -269,6 +268,7 @@ public:
             pages->setCurrentWidget(pages->findChild<QWidget *>(active->id, Qt::FindDirectChildrenOnly));
             window()->setWindowTitle("Gentrix · " + active->id);
         }
+        refreshPositions(qMax(0, index - 1));
         updateVisibility();
         relayout.start(0);
     }
@@ -821,12 +821,17 @@ private:
         counts();
     }
 
+    void describeCounts(const QString &summary)
+    {
+        if (summary == accessibleDescription()) return;
+        setAccessibleDescription(summary);
+        more->setAccessibleDescription(summary);
+        if (choices && choices->isVisible()) choices->updateCounts();
+    }
+
     void counts()
     {
-        if (before->isHidden()) {
-            setAccessibleDescription("All tabs visible");
-            return;
-        }
+        if (before->isHidden()) return describeCounts("All tabs visible");
         const auto start = axis()->value();
         const auto end = start + extent(viewport()->size());
         int left = 0, right = 0;
@@ -848,8 +853,7 @@ private:
         describe(mirrored() ? after : before, left, true);
         describe(mirrored() ? before : after, right, false);
         const QString summary = vertical ? "%1 tabs hidden above, %2 below" : "%1 tabs hidden left, %2 right";
-        setAccessibleDescription(summary.arg(left).arg(right) + " · Home and End reveal the first and last");
-        more->setAccessibleDescription(accessibleDescription());
+        describeCounts(summary.arg(left).arg(right) + " · Home and End reveal the first and last");
     }
 
     void reveal(bool left)

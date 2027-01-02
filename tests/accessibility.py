@@ -226,6 +226,19 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         self.assertEqual((recovered['id'], recovered['revision']), (tab, '3'))
         self.assertIsNone(recovered.get('hold'))
 
+    def test_more_tabs_keeps_the_readers_choice_and_announces_only_its_revision_and_loss(self):
+        panes = [self.cli('open', '--', '/bin/cat') for _ in range(5)]
+        tabs = [tab['id'] for tab in json.loads(self.cli('tabs'))['layout']['tabs']]
+        destination = self.cli('space-new', 'Elsewhere')
+        run_reader(self, 'overflow', panes[0], json.dumps([tabs, destination, panes[-1]]), str(self.bin / 'gentrix'))
+        self.assertEqual(self.cli('capture', panes[0]), 'ab')
+        layout = json.loads(self.cli('tabs'))['layout']['tabs']
+        self.assertEqual([t['id'] for t in layout if t.get('space') == destination], [tabs[1], tabs[-1]])
+        split, = layout[-1]['splits']
+        other = split['target']['pane']
+        self.assertEqual(self.status(other)['grants']['writer']['generation'], '0')
+        self.assertTrue(all(not self.cli('capture', pane) for pane in panes[1:] + [other]))
+
     def test_placement_and_paused_input_are_announced_once_without_speaking_receipt_ids(self):
         profile = self.root / '.config/gentrix/gentrix.toml'
         profile.parent.mkdir(parents=True)
@@ -912,6 +925,53 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'overflow':
+        ids, destination, pane = json.loads(tab)
+        cli = ended_pane
+        def move(ident, revision):
+            plan = json.loads(sp.check_output([cli, 'move-review', ident, revision, destination], timeout=4))
+            sp.check_output([cli, 'move', ident, revision, plan['source'], destination, plan['layout']], timeout=4)
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        desk.configure(width=1000)
+        screen.conn.sync()
+        type_keys(screen, ['F6', 'm', 'End'])
+
+        def row(ident, prefix=''):
+            return next((a for a, n in scan(bus)[0].items() if n.showing and n.name.startswith(prefix)
+                         and n.name.endswith(' · ' + ident)), None)
+        selected = wait_for(lambda: row(ids[-1]), 'highlighted original ID')
+        wait_for(lambda: read_node(bus, selected).focused and read_node(bus, selected).selected, 'last tab highlighted')
+        listing = prop(read_node(bus, selected).obj, 'Accessible', 'Parent')
+        def description():
+            return prop(read_node(bus, listing).obj, 'Accessible', 'Description')
+        wait_for(lambda: 'tabs hidden' in description(), 'narrow strip count')
+        desk.configure(width=2300)
+        screen.conn.sync()
+        wait_for(lambda: description().startswith('All tabs visible'), 'wide strip count')
+        desk.configure(width=1000)
+        screen.conn.sync()
+        wait_for(lambda: 'tabs hidden' in description(), 'overflow restored')
+        move(ids[1], '1')
+        wait_for(lambda: row(ids[1], 'Unavailable'), 'neighbor unavailable')
+        assert read_node(bus, selected).focused and not announcements()
+        sp.check_output([cli, 'split', pane, 'right', '1', '--', '/bin/cat'], timeout=4)
+        wait_for(lambda: row(ids[-1], 'Updated'), 'revised split')
+        wait_for(announcements, 'announced current layout change')
+        assert read_node(bus, selected).focused
+        move(ids[-1], '2')
+        wait_for(lambda: row(ids[-1], 'Unavailable'), 'chosen tab unavailable')
+        wait_for(lambda: len(announcements()) == 2, 'announced highlighted loss')
+        assert announcements() == ['Highlighted tab layout updated. Review before opening.',
+                                   'Highlighted tab unavailable. Choose another tab or press Escape.'], events.announcements
+        type_keys(screen, ['Return'])
+        assert read_node(bus, selected).showing and current().showing and not current().focused
+        capture_desktop(screen, '.unavailable-tab.png')
+        type_keys(screen, ['Escape', 'Escape'])
+        wait_for(lambda: current().focused, 'original writer after dismissal')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'continued draft after tab loss')
+        return
     if journey == 'docked':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'original draft')
@@ -1378,7 +1438,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked', 'overflow'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']
