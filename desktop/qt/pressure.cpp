@@ -1,6 +1,6 @@
 #include "pressure.h"
 #include "announce.h"
-#include "list_activation.h"
+#include "visible_choice.h"
 #include "search.h"
 #include "colors.h"
 #include "fetch.h"
@@ -99,6 +99,7 @@ public:
         review->setToolTip("Review one open job. No other group member is included.");
         affected->addWidget(review);
         detail->addLayout(affected);
+        detail->addWidget(hint);
         review->setVisible(bool(feed->reviewStop));
         auto *note = new QLabel("Shared groups do not identify the cause. Inspect a build separately; its caller is not a stop target for that build.");
         note->setWordWrap(true);
@@ -114,7 +115,7 @@ public:
         builds->addWidget(change);
         box->addLayout(builds);
         change->setVisible(feed->writable);
-        connect(change, &QPushButton::clicked, this, &Warnings::changeGate);
+        admission.bind(change, [this] { changeGate(); });
         auto *buttons = new QHBoxLayout;
         auto *compare = new QPushButton("Compare all tasks…");
         auto *close = new QPushButton("Close");
@@ -124,8 +125,8 @@ public:
         buttons->addWidget(close);
         box->addLayout(buttons);
         connect(compare, &QPushButton::clicked, this, [this] { showResourceOverview(this, instance()); });
-        activation.bind(inspect, [this] { inspectMember(); });
-        activation.bind(review, [this] {
+        visible.bind(inspect, hint, [this] { inspectMember(); });
+        visible.bind(review, hint, [this] {
             const auto run = runs->currentText();
             if (!this->feed->reviewStop || !this->feed->current() || run.isEmpty() || runs->currentData().isValid()) return;
             auto current = [this, generation = choice, run] {
@@ -152,6 +153,7 @@ private:
     void cancelInspection()
     {
         activation.cancel();
+        hint->clear();
         delete std::exchange(reading, nullptr);
         status->setText(watchState);
     }
@@ -216,7 +218,12 @@ private:
             pending.clear();
             uncertain = false;
         }
-        change->setDown(false);
+        // A competing defer/allow can restore the same label during a
+        // single press. An unrelated warning update leaves the policy alone.
+        if (revision != shownRevision) {
+            admission.cancel();
+            shownRevision = revision;
+        }
         change->setEnabled(available && pending.isEmpty());
         change->setText(deferred ? "Allow new builds" : "Defer new builds");
         if (!available) {
@@ -340,13 +347,16 @@ private:
     QString watchState;
     QLabel *status = new QLabel;
     QTreeWidget *rows = new QTreeWidget;
+    VisibleChoice visible{rows, activation};
+    QLabel *hint = choiceHint(rows);
     QComboBox *runs = new QComboBox;
     QPushButton *inspect = new QPushButton("Inspect run…");
     QPushButton *review = new QPushButton("Review stop…");
     quint64 choice = 0;
     QLabel *policy = new QLabel;
     QPushButton *change = new QPushButton;
-    QString pending;
+    ButtonActivation admission{this};
+    QString shownRevision, pending;
     bool uncertain = false;
 };
 } // namespace

@@ -19839,7 +19839,32 @@ private slots:
         auto *change = modal()->findChild<QPushButton *>("buildAdmission");
         QVERIFY(change && change->isVisible() && change->isEnabled());
         QCOMPARE(change->text(), "Defer new builds");
-        change->click();
+        QVERIFY(QTest::qWaitForWindowActive(modal()));
+        coverConfirmation(modal(), change);
+        QVERIFY(!holdClient(qApp, "build-gate"));
+        const auto owner = live->report()["instance"].toObject();
+        const auto competing = [&](const QString &action, int prior) {
+            QProcess cli;
+            cli.start(QCoreApplication::applicationDirPath() + "/gentrix",
+                      {"build-gate", action, QString::number(prior), "--instance",
+                       owner["boot"].toString(), owner["keeper"].toString()});
+            QVERIFY(cli.waitForFinished(3000));
+            QCOMPARE(cli.exitCode(), 0);
+            QTRY_COMPARE(live->report()["builds"].toObject()["revision"].toString(), QString::number(prior + 1));
+            QTRY_COMPARE(deferred(observer), action == "defer");
+        };
+        QTest::mousePress(change, Qt::LeftButton);
+        competing("defer", 0);
+        QCOMPARE(change->text(), "Allow new builds");
+        competing("allow", 1);
+        QCOMPARE(change->text(), "Defer new builds");
+        for (const auto &at : {QPoint(-8, -8), change->rect().center()}) {
+            QMouseEvent move(QEvent::MouseMove, at, change->mapToGlobal(at), Qt::NoButton, Qt::LeftButton, {});
+            QApplication::sendEvent(change, &move);
+        }
+        QTest::mouseRelease(change, Qt::LeftButton);
+        QVERIFY(change->isEnabled() && !holdClient(qApp, "build-gate"));
+        QTest::keyClick(change, Qt::Key_Space);
         QVERIFY(!change->isEnabled());
         QTRY_VERIFY(deferred(live) && deferred(observer) && change->isEnabled());
         QCOMPARE(change->text(), "Allow new builds");
@@ -19863,7 +19888,7 @@ private slots:
         QTRY_VERIFY(modal() && modal()->objectName() == "pressureWarnings");
         change = modal()->findChild<QPushButton *>("buildAdmission");
         QCOMPARE(change->text(), "Allow new builds");
-        change->click();
+        QTest::mouseClick(change, Qt::LeftButton);
         QTRY_VERIFY(!deferred(live) && !deferred(observer) && change->isEnabled());
         QCOMPARE(live->isVisible(), !live->report()["alerts"].toArray().isEmpty());
         QTest::keyClick(modal(), Qt::Key_Escape);
@@ -20008,8 +20033,15 @@ private slots:
             QJsonObject group{{"device", "9"}, {"inode", "43"}, {"keeper", false}, {"runs", members}};
             QJsonObject reason{{"signal", "max"}, {"phase", members.isEmpty() ? "unknown" : "critical"}, {"sinceMs", "1000"}};
             QJsonObject alert{{"group", group}, {"openedMs", "7000"}, {"critical", true}, {"reasons", QJsonArray{reason}}};
+            QJsonArray alerts{alert};
+            for (int i = 0; i < 8; ++i) {
+                group["inode"] = QString::number(50 + i);
+                group["runs"] = QJsonArray{};
+                alert["group"] = group;
+                alerts.append(alert);
+            }
             return watch->receive(owner, {{"instance", owner}, {"revision", QString::number(base + revision)},
-                {"sampledMs", QString::number(8000 + revision * 2000)}, {"alerts", QJsonArray{alert}}});
+                {"sampledMs", QString::number(8000 + revision * 2000)}, {"alerts", alerts}});
         };
         const QString absent(32, 'b');
         QVERIFY(update(1, {absent, run}));
@@ -20026,6 +20058,12 @@ private slots:
         QCOMPARE(modal(), warning);
         QVERIFY(warning->findChild<QLabel *>("pressureState")->text().contains("No signal sent"));
         QVERIFY(editor->testAttribute(Qt::WA_InputMethodEnabled));
+        runs->setCurrentText(run);
+        auto *rows = warning->findChild<QTreeWidget *>("pressureRows");
+        QVERIFY(QTest::qWaitForWindowActive(warning));
+        oneVisibleRow(rows);
+        revealSelectedRow(rows, {warning->findChild<QPushButton *>("pressureInspect"), review});
+        QVERIFY(!holdClient(qApp, "address") && editor->testAttribute(Qt::WA_InputMethodEnabled));
         for (int pass = 0; pass < 3; ++pass) {
             runs->setCurrentText(run);
             QVERIFY(review->isEnabled());

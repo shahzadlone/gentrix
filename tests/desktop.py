@@ -5248,7 +5248,7 @@ with open('typed', 'wb', buffering=0) as out:
         if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
             env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
         sp.run([self.bin / 'gentrix-qt-test', '--build-gate', pane], cwd=self.root, env=env, timeout=25, check=True)
-        self.assertEqual(json.loads(self.cli('build-gate'))['builds'], {'revision': '2', 'deferred': False})
+        self.assertEqual(json.loads(self.cli('build-gate'))['builds'], {'revision': '4', 'deferred': False})
         self.assertEqual(self.cli('capture', pane), 'guarded-draft')
         self.assertEqual(self.status(pane)['pid'], before['pid'])
         self.assertEqual(self.status(pane)['grants']['writer']['generation'], '1')
