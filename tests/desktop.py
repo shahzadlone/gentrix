@@ -3892,6 +3892,38 @@ with open('gate') as f:
                 anchor, peer, dest['id'], space, facts['resume']], cwd=self.root, env=env, timeout=15, check=True)
         self.assertEqual((self.cli('journal'), self.cli('events'), self.cli('list')), untouched)
 
+    def test_watch_retirement_stops_only_the_source_and_cannot_reconstruct_a_missing_transfer(self):
+        from events import Events
+        from layout import transfer_args
+        moving, anchor = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        cut = json.loads(self.cli('events'))
+        layout = cut['snapshot']['layout']
+        src, dst = [t['id'] for t in layout['tabs']]
+        plan = json.loads(self.cli('move-pane-review', src, '1', moving, 'beside', dst, '1', anchor, 'left'))
+        self.cli(*transfer_args(plan['request']))
+        self.cli('resize', moving, '111', '35')
+        env = dict(self.env, QT_QPA_PLATFORM='offscreen')
+        if capture := os.environ.get('GENTRIX_QT_CAPTURE'):
+            env['GENTRIX_QT_CAPTURE'] = str(Path(capture).resolve())
+        def watch(mode, cursor):
+            before = self.cli('list'), self.cli('events'), self.cli('journal')
+            sp.run([self.bin / 'gentrix-qt-test', '--watch-retirement', mode, json.dumps(layout['instance']),
+                    cut['resume'], src, dst, cursor], env=env, cwd=self.root, timeout=18, check=True)
+            self.assertEqual((self.cli('list'), self.cli('events'), self.cli('journal')), before)
+        original = cut['resume'] + ':' + src
+        last = json.loads(self.cli('events', '--after', original, '--wait-change'))
+        watch('live', last['resume'])
+        rpc = Events.connect(self, ['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=self.status(anchor)['target']))['attached']['view']
+        generation = rpc(grant=dict(view=view, right='size', expected='0'))['granted']['generation']
+        for i in range(257):
+            size = dict(cols=90 + i % 2, rows=31)
+            self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        watch('lost', original)
+        for cursor, reason in [(original, 'Gap'), (last['resume'], 'retired')]:
+            refused = self.cli('events', '--after', cursor, '--wait-change', '--explain', failure=reason)
+            self.assertEqual(json.loads(refused), {'refused': reason.lower()})
+
     def test_watch_tab_keeps_the_snapshot_subscription_after_transfer_gap_and_replacement(self):
         from events import Events
         from layout import transfer_args

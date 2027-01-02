@@ -25725,6 +25725,53 @@ private slots:
         watch->close();
     }
 
+    void watchRetirement()
+    {
+        const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
+        const bool lost = panes[1] == "lost";
+        QWidget host;
+        const auto instance = QJsonDocument::fromJson(panes[2].toUtf8()).object();
+        watchActivity(&host, instance, panes[3], panes[4]);
+        auto *source = host.findChild<QDialog *>("activityWatch");
+        QVERIFY(source && QTest::qWaitForWindowActive(source));
+        auto *status = source->findChild<QLabel *>("watchStatus");
+        auto *reset = source->findChild<QPushButton *>("watchReset");
+        auto *rows = source->findChild<QTreeWidget *>("watchRows");
+        if (lost) {
+            QTRY_VERIFY(status->text().startsWith("Gap after") && reset->isVisible());
+            reset->click();
+        }
+        QTRY_VERIFY2(status->text().contains("Tab retired"), qPrintable(status->text()));
+        QVERIFY(status->text().contains("not End"));
+        QCOMPARE(status->text().contains("Prior interval unavailable"), lost);
+        QVERIFY(!reset->isVisible() && !source->findChild<QPushButton *>("watchPause")->isEnabled());
+        QVERIFY(!source->findChild<QPushButton *>("watchFollow")->isEnabled());
+        source->findChild<QPushButton *>("watchCopy")->click();
+        QCOMPARE(QApplication::clipboard()->text(), panes[6]);
+        QCOMPARE(rows->topLevelItemCount(), lost ? 0 : 1);
+        if (!lost) {
+            rows->setCurrentItem(rows->topLevelItem(0));
+            QCOMPARE(rows->currentItem()->text(1), "Pane transferred");
+            auto *detail = source->findChild<QPlainTextEdit *>("watchDetails");
+            QVERIFY(detail->toPlainText().contains(panes[5]) && detail->toPlainText().contains("Retired"));
+            QVERIFY(source->findChild<QPushButton *>("watchReceipt")->isEnabled());
+        }
+        if (!capture.isEmpty())
+            QVERIFY(source->grab().save(capture + (lost ? ".watch-retired-gap.png" : ".watch-retired.png"), "PNG"));
+        if (lost) return;
+        watchActivity(&host, instance, panes[3], panes[5]);
+        const auto windows = host.findChildren<QDialog *>("activityWatch");
+        QCOMPARE(windows.size(), 2);
+        auto *dest = windows.first() == source ? windows.last() : windows.first();
+        auto *incoming = dest->findChild<QTreeWidget *>("watchRows");
+        QTRY_COMPARE(incoming->topLevelItemCount(), 2);
+        QCOMPARE(incoming->topLevelItem(0)->text(1), "Pane transferred");
+        QCOMPARE(incoming->topLevelItem(1)->text(1), "Program observation");
+        QVERIFY(dest->findChild<QPushButton *>("watchPause")->isEnabled());
+        QVERIFY(dest->findChild<QPushButton *>("watchFollow")->isEnabled());
+        QVERIFY(!source->findChild<QPushButton *>("watchFollow")->isEnabled());
+    }
+
     void watchOneTab()
     {
         const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
@@ -26195,8 +26242,7 @@ private slots:
         reset->click();
         int snapshots = 0;
         for (auto *client : qApp->findChildren<QProcess *>(QString(), Qt::FindDirectChildrenOnly)) {
-            if (client->arguments().mid(0, 2) != QStringList{"events", "--instance"} ||
-                client->state() == QProcess::NotRunning) continue;
+            if (client->arguments() != QStringList{"observe"} || client->state() == QProcess::NotRunning) continue;
             ++snapshots;
             client->closeReadChannel(QProcess::StandardOutput);
         }
@@ -40382,6 +40428,8 @@ int main(int argc, char **argv)
         return QTest::qExec(&test, QStringList{app.applicationName(), "activityWait"});
     if (test.panes.size() == 8 && test.panes.first() == "--watch-addresses")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchAddresses"});
+    if (test.panes.size() == 7 && test.panes.first() == "--watch-retirement")
+        return QTest::qExec(&test, QStringList{app.applicationName(), "watchRetirement"});
     if (test.panes.size() == 5 && test.panes.first() == "--watch-tab")
         return QTest::qExec(&test, QStringList{app.applicationName(), "watchOneTab"});
     if (test.panes.size() == 2 && test.panes.first() == "--watch-activity")

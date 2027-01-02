@@ -245,13 +245,22 @@ impl Keeper {
         if after.keeper != self.instance.keeper {
             return Err(Refusal::Stale);
         }
-        // A cursor acquired before retirement still needs its final event.
-        if let Some(id) = after.tab
-            && !tab_id_in_use(&self.state.lock().unwrap().layout, id)
-        {
-            return Err(Refusal::Missing);
-        }
+        // Take membership and the feed at the same cut, in publication
+        // order. A prior source cursor must still drain its transfer page.
+        let state = after.tab.map(|_| self.state.lock().unwrap());
+        let retired = if let Some((id, state)) = after.tab.zip(state.as_ref()) {
+            if state.layout.tabs.iter().any(|tab| tab.id == id) {
+                false
+            } else if tab_id_in_use(&state.layout, id) {
+                true
+            } else {
+                return Err(Refusal::Missing);
+            }
+        } else {
+            false
+        };
         let journal = self.feed.journal.lock().unwrap();
+        drop(state);
         if after.sequence > journal.sequence {
             return Err(Refusal::Gap);
         }
@@ -269,6 +278,11 @@ impl Keeper {
         };
         let mut journal = journal;
         while wait.pending() && pending(&journal) {
+            // No live source remains to follow. Polls still expose the
+            // cursor, and lost history always takes precedence over absence.
+            if retired && matches!(wait, edge::Wait::Change(_)) {
+                return Err(Refusal::Missing);
+            }
             let wake = journal.subscribers.listen()?;
             drop(journal);
             wait.sleep(&wake)?;

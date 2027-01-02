@@ -2147,6 +2147,42 @@ os.read(0, 1)
         self.assertEqual(rpc(inspect=dict(operation=last['operation'])), merged)
         self.assertEqual(rpc(tabs={})['tabs']['layout'], final)
 
+    def test_retired_tab_follow_drains_queued_pages_before_refusing_a_quiet_cursor(self):
+        from layout import transfer_args
+        pane, anchor = [self.cli('open', '--', '/bin/cat') for _ in range(2)]
+        layout = self.events()['snapshot']['layout']
+        src, dst = [t['id'] for t in layout['tabs']]
+        cut = self.events('--tab', src)
+        rpc = self.connect(['view.attach', 'terminal.resize'])
+        view = rpc(attach=dict(target=self.status(pane)['target']))['attached']['view']
+        generation = rpc(grant=dict(view=view, right='size', expected='0'))['granted']['generation']
+        for i in range(64):
+            size = dict(cols=90 + i % 2, rows=31)
+            self.assertEqual(rpc(resize=dict(view=view, generation=generation, size=size))['status']['size'], size)
+        plan = json.loads(self.cli('move-pane-review', src, '1', pane, 'beside', dst, '1', anchor, 'left'))
+        self.cli(*transfer_args(plan['request']))
+        scope = dict(tab=dict(instance=layout['instance'], id=src))
+        request = dict(version=1, capability='events.subscribe', scope=scope)
+        def observe(read, failure=None):
+            return json.loads(self.cli('observe', data=json.dumps(read).encode(), failure=failure))
+        first = observe(dict(request, page=dict(after=cut['resume'], waitChange=True)))
+        self.assertEqual(len(first['events']), 64)
+        self.assertTrue(all('program' in event['activity'] and event['tab'] == src for event in first['events']))
+        final = observe(first['next'])
+        transfer, = final['events']
+        self.assertEqual(transfer['tab'], src)
+        self.assertEqual(transfer['activity']['transferred']['operation'], plan['request']['operation'])
+        self.assertTrue(transfer['activity']['transferred']['retired'])
+        self.assertEqual(final['next']['scope'], scope)
+        for read in (final['next'], request):
+            self.assertEqual(observe(read, 'retired'), {'refused': 'retired'})
+        self.assertEqual(self.events('--after', final['resume'])['events'], [])
+        self.assertEqual(self.cli('events', '--after', final['resume'], '--wait-change', failure='retired'), '')
+        unknown = dict(request, scope=dict(tab=dict(instance=layout['instance'], id='f' * 32)))
+        self.assertEqual(observe(unknown, 'Missing'), {'refused': 'missing'})
+        absent = dict(unknown, page=dict(after=final['resume'].rsplit(':', 1)[0] + ':' + 'f' * 32, waitChange=True))
+        self.assertEqual(observe(absent, 'Missing'), {'refused': 'missing'})
+
     def test_transfer_requires_writable_storage_before_dispatch(self):
         pane = self.cli('open', '--', '/bin/cat')
         self.cli('split', pane, 'below', '1', '--', '/bin/cat')

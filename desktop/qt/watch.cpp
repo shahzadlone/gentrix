@@ -204,12 +204,12 @@ private:
     static constexpr auto hint = "Select an event. Press F1 or right-click → Explain for the exact record.";
     QString scopeName() const { return tab.isEmpty() ? QStringLiteral("All tabs") : "Tab " + tab; }
 
-    QByteArray request() const
+    QByteArray request(bool snapshot = false) const
     {
         const auto scope = tab.isEmpty() ? QJsonObject{{"host", instance}} :
             QJsonObject{{"tab", QJsonObject{{"instance", instance}, {"id", tab}}}};
-        const QJsonObject read{{"version", 1}, {"capability", "events.subscribe"}, {"scope", scope},
-                               {"page", QJsonObject{{"after", cursor}, {"waitChange", true}}}};
+        QJsonObject read{{"version", 1}, {"capability", "events.subscribe"}, {"scope", scope}};
+        if (!snapshot) read.insert("page", QJsonObject{{"after", cursor}, {"waitChange", true}});
         return QJsonDocument(read).toJson(QJsonDocument::Compact);
     }
 
@@ -412,9 +412,7 @@ private:
     {
         reset->setEnabled(false);
         status->setText("Reading a new snapshot. The missing interval cannot be reconstructed.");
-        QStringList args{"events"};
-        if (!tab.isEmpty()) args << "--tab" << tab;
-        fetch(this, args + pin(), [this](const QJsonObject &data) {
+        fetch(this, {"observe"}, [this](const QJsonObject &data) {
             const auto snapshot = data["snapshot"].toObject();
             const auto layout = snapshot["layout"].toObject();
             if (layout["instance"] != instance || snapshot["cursor"].toObject()["tab"].toString() != tab ||
@@ -422,6 +420,7 @@ private:
                 !layout["tabs"].isArray() || !snapshot["programs"].isArray()) {
                 reset->setEnabled(true);
                 if (data["refused"] == "stale") return stop("stale");
+                if (data["refused"] == "retired") return stop("retired");
                 // An interrupted reset is not a resumable subscription.
                 status->setText("Gap after " + sequence() + ". New snapshot unavailable. Previous events kept. Try New snapshot again.");
                 return;
@@ -442,7 +441,7 @@ private:
             reset->setEnabled(true);
             pause->setEnabled(true);
             resume();
-        });
+        }, request(true));
     }
 
     void stop(const QString &reason)
@@ -453,14 +452,23 @@ private:
         }
         const bool gap = reason == "gap";
         const bool stale = reason == "stale";
-        pause->setText("Resume");
-        pause->setEnabled(!gap && !stale);
-        follow->setEnabled(!gap && !stale);
-        if (gap || stale) handoff->clear();
+        const bool retired = reason == "retired";
+        const bool resumable = !gap && !stale && !retired;
+        const bool lost = !reset->isHidden();
+        pause->setText(retired ? "Stopped" : "Resume");
+        pause->setEnabled(resumable);
+        follow->setEnabled(resumable);
+        if (!resumable) handoff->clear();
         reset->setVisible(gap);
-        status->setText(gap ? "Gap after " + sequence() + ". New snapshot clears this list and starts after the lost interval." :
-                        stale ? "Keeper changed. This watch cannot follow a replacement. Reopen Activity." :
-                        "Watch interrupted after " + sequence() + ". Resume checks the same cursor. No completion inferred.");
+        if (retired) {
+            const auto prefix = lost ? "Gap after " + sequence() + ". Prior interval unavailable. " : baseline;
+            status->setText(prefix + "Tab retired when its last pane moved. This was not End. Watch stopped. "
+                                     "Open Activity to choose another tab.");
+        } else {
+            status->setText(gap ? "Gap after " + sequence() + ". New snapshot clears this list and starts after the lost interval." :
+                            stale ? "Keeper changed. This watch cannot follow a replacement. Reopen Activity." :
+                            "Watch interrupted after " + sequence() + ". Resume checks the same cursor. No completion inferred.");
+        }
         if (isActiveWindow()) announce(status, status->text());
     }
 
@@ -492,12 +500,21 @@ private:
             // including hidden events, and preserve the reader's top sequence.
             const auto place = rows->topLevelItemCount() + events.size() > limit
                 ? TreePlace::capture(rows) : TreePlace{};
-            for (int i = 0; i < events.size(); ++i)
-                append(events[i].toObject(), explanations[i].toObject());
+            bool retired = false;
+            for (int i = 0; i < events.size(); ++i) {
+                const auto event = events[i].toObject();
+                append(event, explanations[i].toObject());
+                if (!tab.isEmpty()) {
+                    // Both sides report this move. Only the source retires.
+                    const auto transfer = event["activity"].toObject()["transferred"].toObject();
+                    if (transfer["retired"].toBool() && transfer["source"].toObject()["tab"] == tab) retired = true;
+                }
+            }
             if (!events.isEmpty() && trimmed) rows->publishOrder();
             updateCount();
             place.restore(rows);
             advance(next);
+            if (retired) return stop("retired");
             status->setText(baseline + "Watching after " + sequence() +
                             (trimmed ? " · Latest 256 loaded. Earlier rows left this window." : " · Up to 256 rows."));
             QTimer::singleShot(0, subscription, [this] { read(); });

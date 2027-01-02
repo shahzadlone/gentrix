@@ -100,6 +100,11 @@ fn next(
             _ => return Err(invalid()),
         }
     };
+    if refusal == Refusal::Missing
+        && let Some(tab) = after.tab
+    {
+        return Err(missing_tab(client, tab, explain));
+    }
     if explain {
         report_refusal(refusal);
     }
@@ -123,13 +128,7 @@ pub fn read(client: &mut Client, args: &[String], typed: bool) -> io::Result<()>
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, id] if flag == "--tab" => {
-            let cut = observe(client, Some(id.parse().map_err(io::Error::other)?)).inspect_err(
-                |err| {
-                    if typed && err.kind() == io::ErrorKind::NotFound {
-                        report_refusal(Refusal::Missing);
-                    }
-                },
-            )?;
+            let cut = snapshot(client, Some(id.parse().map_err(io::Error::other)?), typed)?;
             (cut.cursor, Some(cut), Vec::new())
         }
         [flag, key, rest @ ..] if flag == "--after" => {
@@ -200,6 +199,29 @@ fn retired(report: bool) -> io::Error {
     io::Error::other("Tab retired by a pane transfer, not ended")
 }
 
+// Missing is a wire refusal, not by itself evidence of retirement. Only the
+// original keeper's retained layout can distinguish a transferred last pane.
+fn missing_tab(client: &mut Client, tab: TabId, report: bool) -> io::Error {
+    if client.supports("pane.transfer")
+        && let Ok((layout, _)) = tabs::tabs(client)
+        && layout.instance == client.instance()
+        && layout.retired.iter().flatten().any(|t| t.tab == tab)
+    {
+        return retired(report);
+    }
+    if report {
+        report_refusal(Refusal::Missing);
+    }
+    io::Error::new(io::ErrorKind::NotFound, "Missing")
+}
+
+fn snapshot(client: &mut Client, tab: Option<TabId>, report: bool) -> io::Result<Box<Observation>> {
+    observe(client, tab).map_err(|err| match tab {
+        Some(id) if err.kind() == io::ErrorKind::NotFound => missing_tab(client, id, report),
+        _ => err,
+    })
+}
+
 // Resolve from the same cut as the cursor, including removed jobs. A label
 // is not an identity and a tab that once held a pane may no longer exist.
 fn close_target(snapshot: &Observation, selection: Selector, report: bool) -> io::Result<Target> {
@@ -255,24 +277,7 @@ pub fn wait_close(client: &mut Client, args: &[String], report: bool) -> io::Res
     let start = Instant::now();
     // A pane can move out of its original tab while waiting. Follow the global
     // cursor from the same cut; a retired source is not a closed pane.
-    let snapshot = observe(client, filter).map_err(|err| {
-        // A scoped snapshot cannot include a retired tab. Only classify it
-        // when this keeper still has the original retirement record.
-        if err.kind() == io::ErrorKind::NotFound
-            && let Some(id) = filter
-            && client.supports("pane.transfer")
-            && let Ok((layout, _)) = tabs::tabs(client)
-            && layout.instance == client.instance()
-        {
-            if layout.retired.iter().flatten().any(|t| t.tab == id) {
-                return retired(report);
-            }
-            if report && !layout.tabs.iter().any(|t| t.id == id) {
-                report_refusal(Refusal::Missing);
-            }
-        }
-        err
-    })?;
+    let snapshot = snapshot(client, filter, report)?;
     let mut after = snapshot.cursor;
     let target = if let Some((selection, options)) = selection {
         let target = close_target(&snapshot, selection, report)?;
