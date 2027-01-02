@@ -19,6 +19,28 @@ QJsonObject tabTarget(const QJsonObject &tab, QLatin1StringView field, const QSt
     return {};
 }
 
+static QString dockEdge(const QString &side, bool incoming)
+{
+    const bool first = incoming == targetFirst(side);
+    if (side == "left" || side == "right") return first ? "Left" : "Right";
+    return first ? "Top" : "Bottom";
+}
+
+// A split replaces one leaf. Extend its route for both children, once
+// per branch, before any query hides or reorders the resulting leaves.
+void indexDockedRoutes(const QJsonObject &tab, QHash<QString, QString> &routes)
+{
+    for (const auto &value : tab["splits"].toArray()) {
+        const auto branch = value.toObject();
+        const auto side = branch["side"].toString();
+        auto &anchor = routes[branch["anchor"].toString()];
+        if (!anchor.isEmpty()) anchor += " › ";
+        const auto incoming = anchor + dockEdge(side, true);
+        anchor += dockEdge(side, false);
+        routes.insert(branch["target"].toObject()["pane"].toString(), incoming);
+    }
+}
+
 // Walk only this leaf's ancestors in reverse replay order. Coordinate
 // rounding can erase an entire subtree on a deep or uneven miniature.
 QString dockedPanePath(const QJsonObject &tab, QString pane)
@@ -30,10 +52,7 @@ QString dockedPanePath(const QJsonObject &tab, QString pane)
         const auto anchor = branch["anchor"].toString();
         const bool incoming = pane == branch["target"].toObject()["pane"].toString();
         if (!incoming && pane != anchor) continue;
-        const auto side = branch["side"].toString();
-        const bool horizontal = side == "left" || side == "right";
-        const bool first = incoming == (side == "left" || side == "above");
-        const auto edge = horizontal ? (first ? "Left" : "Right") : (first ? "Top" : "Bottom");
+        const auto edge = dockEdge(branch["side"].toString(), incoming);
         path.prepend(QString("Divider %1 · %2").arg(forkId(branch, i), edge));
         pane = anchor;
     }

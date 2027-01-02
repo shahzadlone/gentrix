@@ -89,6 +89,21 @@ with open(sys.argv[1], 'xb', buffering=0) as record:
         for peer in (right, bottom):
             self.assertEqual(self.cli('capture', peer), '')
 
+    def test_docked_path_for_an_unnamed_split_survives_filtering_without_entering_it(self):
+        origin = self.cli('open', '--purpose', 'Origin', '--', '/bin/cat')
+        space = self.cli('space-new', 'Group')
+        root = self.cli('open', '--space', space, '--', '/bin/cat')
+        left = self.cli('split', root, 'left', '1', '--', '/bin/cat')
+        upper = self.cli('split', root, 'above', '2', '--', '/bin/cat')
+        lower = self.cli('split', left, 'below', '3', '--', '/bin/cat')
+        positions = {root: 'Right › Bottom', left: 'Left › Top', upper: 'Right › Top', lower: 'Left › Bottom'}
+        grants = {pane: self.status(pane)['grants'] for pane in positions}
+        tab = json.loads(self.cli('address', root))['tab']
+        run_reader(self, 'docked', origin, tab, json.dumps(positions))
+        self.assertEqual(self.cli('capture', origin), 'ab')
+        self.assertEqual({pane: self.status(pane)['grants'] for pane in positions}, grants)
+        self.assertTrue(all(not self.cli('capture', pane) for pane in positions))
+
     def test_search_focus_tracks_duplicate_tasks_and_announces_a_moved_choice(self):
         source = self.cli('open', '--', '/bin/cat')
         group = self.cli('space-new', 'Group')
@@ -897,6 +912,35 @@ def review_journey(screen, desk, bus, events, journey, source, tab, ended_pane=N
     wait_for(lambda: current().focused and 'Input enabled' in mode(), 'writer ready')
     if journey == 'focus':
         return focus_journey(screen, bus, events, current, press, find, return_to_desk, announcements)
+    if journey == 'docked':
+        type_keys(screen, ['a'])
+        wait_for(lambda: 'a' in current().text, 'original draft')
+        type_keys(screen, ['Control_L+Shift_L+p'])
+        focus_window(screen, 'Search · Local')
+        query = find('Search local tasks and spaces')
+        preview = find('Destination preview')
+        positions = json.loads(ended_pane)
+        type_keys(screen, list('group'))
+        wait_for(lambda: 'Result 1 of 4' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'one split tab')
+        for number, (pane, route) in enumerate(positions.items(), 1):
+            cell = focused_cell(screen, bus, events, 'Down', 'Terminal')
+            detail = prop(cell.obj, 'Accessible', 'Description')
+            assert detail.startswith(f'Result {number} of 4') and tab in detail and pane in detail, detail
+            assert 'Docked: ' + route in detail and 'Docked: ' + route in read_node(bus, preview).text, detail
+        capture_desktop(screen, '.docked-search.png')
+        type_keys(screen, ['Up'] * len(positions))
+        wait_for(lambda: read_node(bus, query).focused, 'back to filter')
+        type_keys(screen, ['Control_L+a', *'pane', 'Shift_L+semicolon', *pane])
+        wait_for(lambda: 'Result 1 of 1' in prop(read_node(bus, query).obj, 'Accessible', 'Description'), 'only one sibling matches')
+        cell = focused_cell(screen, bus, events, 'Down', 'Terminal')
+        detail = prop(cell.obj, 'Accessible', 'Description')
+        assert pane in detail and 'Docked: Left › Bottom' in detail, detail
+        type_keys(screen, ['Escape'])
+        return_to_desk()
+        wait_for(lambda: current().focused, 'original writer')
+        type_keys(screen, ['b'])
+        wait_for(lambda: 'ab' in current().text, 'original draft continued')
+        return
     if journey == 'placement':
         type_keys(screen, ['a'])
         wait_for(lambda: 'a' in current().text, 'original draft')
@@ -1334,7 +1378,7 @@ def reader(binary, journey, source, tab=None, other=None):
                 return settings_journey(screen, window, bus, events, source)
             if journey == 'map':
                 return map_journey(screen, window, bus, events, source)
-            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement'):
+            if journey in ('park', 'end', 'focus', 'panels', 'folders', 'processes', 'pressure', 'placement', 'docked'):
                 return review_journey(screen, window, bus, events, journey, source, tab, other)
             assert journey in ('split', 'pinyin', 'accent')
             names = ['Terminal ' + source, 'Terminal ' + other, 'Terminal · ' + tab[:6], 'Column divider']

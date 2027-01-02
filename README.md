@@ -744,6 +744,8 @@ In Search and `gentrix search`, a full 32-digit hexadecimal ID matches only a ta
 
 When a pasted ID or an exact private name matches more than one destination in Search, press Down to choose. In **All tabs**, choose the matching pane too. **Parked** requires a choice when several held tabs share that address or private name. Matching two panes of one held tab still means recovering that whole tab.
 
+For identical terminals, read the **Pane** column or the pane chooser from the outside in: **Right › Top** means the top pane within the right side of the tab. **Docked** describes the shared layout, even if your window is zoomed or floating a pane. Filtering hides other matches without changing those positions. For an empty space, **Open launcher** takes you there without starting a job.
+
 Use `pane:`, `run:`, `tab:`, `space:` or `project:` followed by a full ID or prefix to search just that kind of address. These filters also work in **All tabs** and `gentrix browse`. A shared address can match several panes, even in one tab. Select a result and, if needed, choose the pane before jumping. `space:` also finds empty spaces in Search.
 
 Use `label:Build server` for an exact, case-sensitive purpose. Spaces after the colon count. Tab titles, space names and the default **Terminal** text don’t qualify. On a result with a purpose, `purposeMatches` counts every task with that purpose on the desk, including removed panes. Search only lists tasks still in tabs. If several match, choose a result explicitly, then a pane if needed. To inspect IDs including removed panes, use `gentrix address --explain "label:Build server"`.

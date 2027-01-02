@@ -22414,6 +22414,7 @@ private slots:
         QCOMPARE(pane->count(), 2);
         pane->setCurrentIndex(1);
         QVERIFY(preview->toPlainText().contains(panes[2]));
+        QVERIFY(preview->toPlainText().contains("Docked: Right"));
         const auto selected = pane->currentData();
         const QStringList request{"search", "--instance", panes[4], panes[5]};
         auto *back = desk->findChild<QPushButton *>("navigateBack");
@@ -22481,6 +22482,7 @@ private slots:
         query->setFocus();
         query->setText(panes[2]);
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[2]));
+        QVERIFY(preview->toPlainText().contains("Docked: Left") && !preview->toPlainText().contains("Docked: Right"));
         QTest::keyClick(query, Qt::Key_F5);
         query->setText("Twin");
         QTRY_VERIFY(refresh->isEnabled() && jump->isEnabled());
@@ -22615,12 +22617,16 @@ private slots:
         const auto group = header->text(QAccessible::Description);
         QVERIFY(group.startsWith("Result 1 of 1") && group.contains(panes[4]) && group.contains("Matching panes: 2"));
         QVERIFY(!group.contains("task:") && !group.contains(panes[2]) && !group.contains(panes[3]));
+        QVERIFY(!group.contains("Docked:"));
+        QVERIFY(pane->itemText(0).contains("Left · " + panes[2].left(10)));
+        QVERIFY(pane->itemText(1).contains("Right · " + panes[3].left(10)));
         auto *chooser = QAccessible::queryAccessibleInterface(pane);
         QVERIFY(chooser->text(QAccessible::Description).contains("No matching pane selected"));
         pane->setCurrentIndex(1);
         QVERIFY(jump->isEnabled() && preview->toPlainText().contains(panes[3]));
         const auto chosen = chooser->text(QAccessible::Description);
         QVERIFY(chosen.startsWith("Pane 2 of 2") && chosen.contains("task:" + pane->currentData().toString()) && chosen.endsWith(panes[3]));
+        QVERIFY(chosen.contains("Docked: Right") && preview->toPlainText().contains("Docked: Right"));
         query->setFocus();
         query->clear();
         space->setCurrentText("Vacant");
@@ -22650,13 +22656,14 @@ private slots:
         QTest::keyClick(query, Qt::Key_Return);
         QCOMPARE(QApplication::activeModalWidget(), dialog);
         QTest::keyClick(query, Qt::Key_Down);
-        QCOMPARE(rows->currentItem()->text(3), panes[2].left(10));
+        QCOMPARE(rows->currentItem()->text(3), "Left · " + panes[2].left(10));
         QCOMPARE(table->rowCount(), 2);
         for (int i = 0; i < 2; ++i) {
             auto *cell = table->cellAt(i, 0);
             QCOMPARE(cell->text(QAccessible::Name), "Twin");
             const auto task = cell->text(QAccessible::Description);
             QVERIFY(task.startsWith(QString("Result %1 of 2").arg(i + 1)) && task.endsWith(panes[2 + i]));
+            QVERIFY(task.contains(i ? "Docked: Right" : "Docked: Left"));
             QVERIFY(task.contains("task:" + rows->topLevelItem(i)->data(0, Qt::UserRole).toString()));
         }
         kind->setCurrentText("All tabs");
@@ -23253,7 +23260,7 @@ private slots:
         query->setText("label:Same");
         QVERIFY(!results->currentItem() && preview->toPlainText().contains("Ambiguous purpose"));
         query->clear();
-        QCOMPARE(results->topLevelItem(0)->text(3), rightId.left(10));
+        QCOMPARE(results->topLevelItem(0)->text(3), "Right · " + rightId.left(10));
         QCOMPARE(results->topLevelItem(1)->text(3), originId.left(10));
         QVERIFY(!results->topLevelItem(1)->isHidden() && results->topLevelItem(2)->isHidden());
         if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".search-recent.png", "PNG"));
@@ -23368,6 +23375,8 @@ private slots:
             QTRY_VERIFY(jump->isEnabled());
             preview = dialog->findChild<QPlainTextEdit *>("searchPreview");
             QVERIFY(preview->toPlainText().contains("No open or parked tabs"));
+            QCOMPARE(jump->text(), "Open launcher");
+            QVERIFY(preview->toPlainText().contains("without starting a job") && !preview->toPlainText().contains("Docked:"));
             QVERIFY(!dialog->findChild<QPushButton *>("searchResources")->isEnabled());
             QVERIFY(!dialog->findChild<QPushButton *>("searchObserver")->isEnabled());
             QVERIFY(!preview->toPlainText().contains("task:"));
@@ -27558,14 +27567,14 @@ private slots:
         space->setCurrentText("Group");
         check->click();
         QTRY_VERIFY(check->isEnabled() && coverage->text().contains("1/1 checked"));
-        QVERIFY(visible().contains(panes[3].left(10)) && !visible().contains(panes[1].left(10)));
+        QVERIFY(visible().contains("Left · " + panes[3].left(10)) && !visible().contains(panes[1].left(10)));
         space->setCurrentIndex(0);
         QVERIFY(!check->isEnabled() && !jump->isEnabled());
         space->setCurrentText("Home");
         check->click();
         query->setText("Twin");
         QTRY_VERIFY(jump->isEnabled() && coverage->text().contains("3/3 checked"));
-        QCOMPARE(visible(), QStringList({panes[1].left(10), panes[2].left(10), panes[4].left(10)}));
+        QCOMPARE(visible(), QStringList({panes[1].left(10), "Right · " + panes[2].left(10), panes[4].left(10)}));
         QVERIFY(preview->toPlainText().contains("Reports not checked"));
         QVERIFY(rows->currentItem()->data(0, Qt::AccessibleDescriptionRole).toString().contains("Reports not checked"));
         state->setCurrentText("Parked");

@@ -10,6 +10,7 @@
 #include "find.h"
 #include "output_search.h"
 #include "palette.h"
+#include "pane_paths.h"
 #include "preview_find.h"
 #include "recovery.h"
 #include "saved_output.h"
@@ -93,8 +94,8 @@ namespace {
 class Destination final : public QTreeWidgetItem {
 public:
     Destination(QTreeWidget *tree, const QJsonObject &record, const QList<Ticket> &recent, const WindowNames &names,
-                const QString &machine)
-        : QTreeWidgetItem(tree), record(record), ordinal(tree->topLevelItemCount() - 1)
+                const QString &machine, const QString &route = {})
+        : QTreeWidgetItem(tree), record(record), route(route), ordinal(tree->topLevelItemCount() - 1)
     {
         const auto target = record["target"].toObject();
         const auto task = record["task"].toString();
@@ -108,7 +109,7 @@ public:
         setText(0, empty ? "Space" : purpose);
         setText(1, space);
         setText(2, tab.left(10));
-        setText(3, pane.left(10));
+        setText(3, paneColumn());
         setText(4, placement + ownerNotice());
         ids.append(record["space"].toString());
         if (!empty)
@@ -165,9 +166,16 @@ public:
         return record["ownerUnavailable"].toBool() ? QString(" · Owner unavailable") : QString();
     }
 
+    QString paneColumn() const
+    {
+        const auto id = record["target"].toObject()["pane"].toString().left(10);
+        return route.isEmpty() ? id : route + " · " + id;
+    }
+
     QString address() const
     {
-        return "task:" + record["task"].toString() + " · Pane " + record["target"].toObject()["pane"].toString() + ownerNotice();
+        const auto task = "task:" + record["task"].toString() + " · Pane " + record["target"].toObject()["pane"].toString() + ownerNotice();
+        return route.isEmpty() ? task : "Docked: " + route + " · " + task;
     }
 
     QString position() const
@@ -205,8 +213,8 @@ public:
 
     QString paneLabel() const
     {
-        return fields.first() + (alias.isEmpty() ? QString() : " · " + alias) + (reported.isEmpty() ? QString() : " · " + reported) +
-               " · " + record["target"].toObject()["pane"].toString().left(10) + ownerNotice();
+        return paneColumn() + " · " + fields.first() + (alias.isEmpty() ? QString() : " · " + alias) +
+               (reported.isEmpty() ? QString() : " · " + reported) + ownerNotice();
     }
 
     // Project only the matching occupants. The header is never a new
@@ -239,7 +247,7 @@ public:
             members.clear();
             setData(0, Qt::UserRole, task);
             setText(0, fields.first());
-            setText(3, record["target"].toObject()["pane"].toString().left(10));
+            setText(3, paneColumn());
             setText(4, placement + ownerNotice());
             setText(5, windowName());
         }
@@ -319,6 +327,7 @@ public:
     }
 
     const QJsonObject record;
+    const QString route;
     QString fixed, reported, alias, processPreview;
     // Undefined: excluded. Null: included by space. Object: blocked claim. String: branch hint.
     QJsonValue inclusion{QJsonValue::Undefined};
@@ -1007,9 +1016,11 @@ private:
                     space->setCurrentIndex(space->findData(selectedSpace));
                 }
             }
+            QHash<QString, QString> routes;
             for (const auto &v : layout["tabs"].toArray()) {
                 const auto tab = v.toObject();
                 tabs.insert(tab["id"].toString(), tab);
+                indexDockedRoutes(tab, routes);
             }
             // A saved link follows the occupant across moves, never a new
             // target at the same task address. Don't populate unrelated rows.
@@ -1024,7 +1035,8 @@ private:
                         return;
                     }
                 }
-                auto *entry = new Destination(rows, record, recent, names, machine);
+                auto *entry = new Destination(rows, record, recent, names, machine,
+                                              routes.value(record["target"].toObject()["pane"].toString()));
                 tasks.insert(entry->record["task"].toString(), entry);
             }
             if (!switching && this->linked.isEmpty()) {
@@ -1618,6 +1630,7 @@ private:
         const bool choosePane = pane->count() && pane->currentIndex() < 0;
         const bool selected = item && !item->isHidden() && item->isSelected() && !choosePane;
         const bool chosen = selected || choosePane;
+        go->setText(selected && !static_cast<Destination *>(item)->record["task"].isString() ? "Open launcher" : "Jump");
         query->setAccessibleDescription(chosen ? static_cast<Destination *>(item)->position() + " · Down to review" :
             !loaded ? QString("No destination available") : ambiguity.isEmpty() ? QString("No destination selected") :
             "No destination selected · " + ambiguity);
@@ -1671,7 +1684,7 @@ private:
             diagram->hide();
             diagram->clear();
             preview->setPlainText("Local · " + machine + " / " + item->text(1) +
-                                  "\nSpace: " + current.space + "\nEmpty space · No open or parked tabs.");
+                                  "\nSpace: " + current.space + "\nEmpty space · No open or parked tabs. Opens the launcher without starting a job.");
             go->setEnabled(!current.space.isEmpty());
             return;
         }
@@ -1681,7 +1694,9 @@ private:
         diagram->setPixmap(icon.pixmap(144, 88));
         diagram->show();
         QString text = "Local · " + machine + " / " + item->text(1) + " / " + r["purpose"].toString("Terminal")
-            + "\nTab: " + current.tab + "\nPane: " + current.pane() + "\ntask:" + current.task;
+            + "\nTab: " + current.tab;
+        if (!entry->route.isEmpty()) text += "\nDocked: " + entry->route;
+        text += "\nPane: " + current.pane() + "\ntask:" + current.task;
         if (kind->currentIndex() == SearchFilter::Processes)
             text += entry->processPreview;
         if (checkingBranches())
