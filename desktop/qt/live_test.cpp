@@ -1077,10 +1077,20 @@ private slots:
         QVERIFY(field && field->accessibleDescription().contains(pane) && field->accessibleDescription().contains("task:"));
         QTRY_VERIFY(field->hasFocus());
         QCOMPARE(field->text(), original);
+        auto *clear = dialog->findChild<QPushButton *>("clearWindowName");
+        QCOMPARE(clear != nullptr, !original.isEmpty());
         auto *save = dialog->findChild<QDialogButtonBox *>()->button(QDialogButtonBox::Save);
         field->setText("hidden\u202eother");
         QVERIFY(!save->isEnabled());
-        field->setText(replacement);
+        if (replacement.isEmpty()) {
+            QVERIFY(clear && clear->text() == "Clear pane alias");
+            clear->setFocus();
+            QTest::keyClick(clear, Qt::Key_Return);
+            QVERIFY(dialog->isVisible() && field->hasFocus() && field->text().isEmpty());
+            QVERIFY(!clear->isEnabled() && save->isEnabled());
+            QVERIFY(field->accessibleDescription().contains("No pane alias"));
+            QVERIFY(tab->accessibleName().startsWith(original));
+        } else field->setText(replacement);
         QTest::keyPress(field, Qt::Key_Return);
         field->setText("another name");
         field->setText(replacement);
@@ -3611,6 +3621,7 @@ private slots:
             QTRY_VERIFY(field->hasFocus());
             QVERIFY(field->accessibleDescription().contains(tabId(origin == a ? first : second)));
             if (origin == a && expected == "run &X") {
+                QVERIFY(!dialog->findChild<QPushButton *>("clearWindowName"));
                 QApplication::clipboard()->setText("other clipboard");
                 const auto cluster = QString::fromUcs4(U"\U00020000\u0301");
                 field->setText("e\u0301" + cluster + " next");
@@ -3706,6 +3717,20 @@ private slots:
                 const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE");
                 if (!capture.isEmpty()) QVERIFY(dialog->grab().save(capture + ".tab-rename.png", "PNG"));
             }
+            if (cancel || replacement.trimmed().isEmpty()) {
+                auto *clear = dialog->findChild<QPushButton *>("clearWindowName");
+                QVERIFY(clear && clear->text() == "Clear tab name");
+                QTest::mousePress(clear, Qt::LeftButton);
+                field->setText("revised draft");
+                QTest::mouseRelease(clear, Qt::LeftButton);
+                QCOMPARE(field->text(), "revised draft");
+                QTest::mouseClick(clear, Qt::LeftButton);
+                QVERIFY(field->hasFocus() && field->text().isEmpty() && !clear->isEnabled());
+                QCOMPARE(QApplication::activeModalWidget(), dialog);
+                QVERIFY(first->text().startsWith("Trail &&X"));
+                if (const auto capture = qEnvironmentVariable("GENTRIX_QT_CAPTURE"); !capture.isEmpty())
+                    QVERIFY(dialog->grab().save(capture + ".clear-tab-name.png", "PNG"));
+            }
             if (cancel) {
                 auto *icons = dialog->findChild<QComboBox *>("tabIcon");
                 QCOMPARE(icons->currentText(), "Diamond");
@@ -3743,6 +3768,22 @@ private slots:
         QCOMPARE(tabId(observed), id);
         QVERIFY(first->text().startsWith("Trail &&X"));
         QVERIFY(!observed->accessibleDescription().contains("Diamond icon"));
+        for (bool clear : {false, true}) {
+            observed->findChild<QAction *>("renameTab")->trigger();
+            auto *dialog = QApplication::activeModalWidget();
+            QVERIFY(dialog && QTest::qWaitForWindowActive(dialog));
+            auto *button = dialog->findChild<QPushButton *>("clearWindowName");
+            auto *field = dialog->findChild<QLineEdit *>("tabName");
+            QCOMPARE(button != nullptr, clear);
+            if (clear) button->click();
+            else field->setText("Trail &X");
+            QTest::keyClick(field, Qt::Key_Return);
+            QTRY_VERIFY(!QApplication::activeModalWidget());
+            reader->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(reader.get()));
+            QVERIFY(observed->text().startsWith(clear ? "App · new name" : "Trail &&X"));
+            QVERIFY(first->text().startsWith("Trail &&X"));
+        }
         auto search = [](QWidget *window, const QString &term) {
             window->findChild<QPushButton *>("searchTasks")->click();
             auto *dialog = QApplication::activeModalWidget();
@@ -3784,6 +3825,10 @@ private slots:
         QCOMPARE(second->accessibleName(), "Trail &X · " + tabId(second).left(6));
         QVERIFY(second->accessibleDescription().contains("Fixed name") && second->accessibleDescription().contains(tabId(second)));
         QVERIFY(tabId(second) != id);
+        rename(second, "Trail &X", "", false);
+        QVERIFY(first->isChecked() && !second->isChecked() && second->text().startsWith("Terminal · "));
+        QVERIFY(first->accessibleDescription().contains("Diamond icon"));
+        rename(second, "", "Trail &X", false);
         QTest::keyClick(second, Qt::Key_M);
         auto *list = desk->findChild<QListWidget *>("moreTabsList");
         QVERIFY(list && list->hasFocus());

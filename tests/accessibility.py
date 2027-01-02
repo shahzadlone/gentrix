@@ -2013,7 +2013,15 @@ def reader(binary, journey, source, tab=None, other=None):
                 note = prop(field.obj, 'Accessible', 'Description')
                 assert tab in note and ('50 characters' if name else 'Fixed in this window') in note, note
                 assert field.text == ('⠋ Build & Test: final verification across two terminals' if name else 'builder'), field.text
-                type_keys(screen, list(name) if name else ['BackSpace'])
+                clear = next((n for n in scan(bus)[0].values() if n.showing and n.name == 'Clear tab name'), None)
+                if name:
+                    assert not clear
+                    type_keys(screen, list(name))
+                else:
+                    assert clear and 'alias' in prop(clear.obj, 'Accessible', 'Description')
+                    action = dbus.Interface(clear.obj, AT + 'Action')
+                    press = [item[0].lower() for item in action.GetActions(timeout=1)].index('press')
+                    assert action.DoAction(press, timeout=1)
                 wait_for(lambda: ('Fixed in this window' if name else 'Follow the focused pane') in
                          prop(field.obj, 'Accessible', 'Description'), 'updated name rule')
                 type_keys(screen, ['Return'])

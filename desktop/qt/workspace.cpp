@@ -119,7 +119,6 @@ public:
         field->setObjectName(alias ? "paneAlias" : "tabName");
         field->setAccessibleName(alias ? "Pane alias in this window" : "Fixed tab name in this window");
         field->setPlaceholderText(alias ? "No alias" : "Use pane alias or live title");
-        field->setClearButtonEnabled(true);
         field->setText(fixed.isEmpty() ? live : fixed);
         field->selectAll();
         box->addWidget(field);
@@ -131,6 +130,19 @@ public:
         hint->setMinimumHeight(2 * hint->fontMetrics().lineSpacing());
         box->addWidget(hint);
         box->addWidget(buttons);
+        if (!fixed.isEmpty()) {
+            auto *clear = buttons->addButton(alias ? "Clear pane alias" : "Clear tab name", QDialogButtonBox::ResetRole);
+            clear->setObjectName("clearWindowName");
+            clear->setAccessibleDescription(alias ? "Save to remove only this alias. Any fixed tab name stays unchanged." :
+                "Save to follow the focused pane again. Its alias and the tab icon stay unchanged.");
+            clear->setAutoDefault(false);
+            clear->installEventFilter(this);
+            connect(field, &QLineEdit::textChanged, clear, [clear](const QString &draft) { clear->setEnabled(!draft.isEmpty()); });
+            activation.bind(clear, [this] {
+                field->clear();
+                field->setFocus();
+            });
+        }
         for (auto *button : {save, cancel}) {
             button->setAutoDefault(false);
             button->installEventFilter(this);
@@ -142,7 +154,8 @@ public:
             const bool valid = validName(name);
             save->setEnabled(valid);
             const QString message = !valid ? "Use up to 50 characters with a visible name and no control or direction marks." :
-                alias ? "Search and Projects can find this pane in this window only. A fixed tab name wins on the strip. Clear to remove the alias." :
+                alias && name.isEmpty() ? "No pane alias. Save to follow the program title unless the tab has a fixed name." :
+                alias ? "Search and Projects can find this pane in this window only. A fixed tab name wins on the strip." :
                 name.isEmpty() ? "Follow the focused pane’s alias or program title in this window." :
                                  "Fixed in this window only · Clear to follow the pane alias or live title.";
             if (hint->text() == message) return;
@@ -324,7 +337,7 @@ private:
 
     bool eventFilter(QObject *object, QEvent *event) override
     {
-        if (activation.filter(object, event, object == cancel ? cancel : save)) return true;
+        if (activation.filter(object, event, qobject_cast<QPushButton *>(object))) return true;
         return QDialog::eventFilter(object, event);
     }
 
